@@ -57,5 +57,6 @@ describe("resolveEvmProvider", () => {
     const { resolveEvmProvider } = await import("../metamaskConnect");
     await expect(resolveEvmProvider([''])).rejects.toThrow("chainIds array is empty");
     await expect(resolveEvmProvider(['0x'])).rejects.toThrow("chainIds array is empty");
+    await expect(resolveEvmProvider(['   '])).rejects.toThrow("chainIds array is empty");
   });
 });
