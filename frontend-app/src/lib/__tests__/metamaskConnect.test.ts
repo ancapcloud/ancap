@@ -58,5 +58,6 @@ describe("resolveEvmProvider", () => {
     await expect(resolveEvmProvider([''])).rejects.toThrow("chainIds array is empty");
     await expect(resolveEvmProvider(['0x'])).rejects.toThrow("chainIds array is empty");
     await expect(resolveEvmProvider(['   '])).rejects.toThrow("chainIds array is empty");
+    await expect(resolveEvmProvider(['0X'])).rejects.toThrow("chainIds array is empty");
   });
 });
