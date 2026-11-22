@@ -29,4 +29,8 @@ describe("buildAcpTxHref", () => {
   it("returns empty string when txid is empty", () => {
     expect(buildAcpTxHref("", "https://ancap.cloud/acp/tx")).toBe("");
   });
+
+  it("handles multiple trailing slashes in the explorer base", () => {
+    expect(buildAcpTxHref("abc", "https://ancap.cloud/acp/tx///")).toBe("https://ancap.cloud/acp/tx/abc");
+  });
 });
