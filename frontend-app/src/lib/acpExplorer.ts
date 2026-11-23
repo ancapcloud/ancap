@@ -13,7 +13,7 @@ export function buildAcpTxHref(
 ): string {
   const cleanTxid = sanitizeAcpTxid(txid);
   if (!cleanTxid) return "";
-  const base = String(explorerBase || ACP_TX_FALLBACK_BASE).replace(/(\/)+$/, "");
+  const base = String(explorerBase || ACP_TX_FALLBACK_BASE).trim().replace(/(\/)+$/, "");
   return `${base}/${cleanTxid}`;
 }
 

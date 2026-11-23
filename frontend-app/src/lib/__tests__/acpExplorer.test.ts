@@ -33,4 +33,8 @@ describe("buildAcpTxHref", () => {
   it("handles multiple trailing slashes in the explorer base", () => {
     expect(buildAcpTxHref("abc", "https://ancap.cloud/acp/tx///")).toBe("https://ancap.cloud/acp/tx/abc");
   });
+
+  it("trims whitespace from explorer base URL", () => {
+    expect(buildAcpTxHref("abc123", "  https://ancap.cloud/acp/tx/")).toBe("https://ancap.cloud/acp/tx/abc123");
+  });
 });
