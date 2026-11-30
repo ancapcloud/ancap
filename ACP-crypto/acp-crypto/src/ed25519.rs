@@ -62,7 +62,11 @@ impl<'de> Deserialize<'de> for Ed25519Signature {
 impl Ed25519SecretKey {
     /// Generates a new keypair using the given RNG.
     pub fn generate(mut rng: impl CryptoRngCore) -> Self {
-        let sk = SigningKey::generate(&mut rng);
+        // Preserve the public rand_core 0.6 API across the dalek 3 upgrade.
+        // Sampling the seed is identical to dalek 2's generate implementation.
+        let mut seed = zeroize::Zeroizing::new([0u8; ED25519_SK_LEN]);
+        rng.fill_bytes(&mut *seed);
+        let sk = SigningKey::from_bytes(&seed);
         Self { sk }
     }
 

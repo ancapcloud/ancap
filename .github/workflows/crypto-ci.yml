@@ -54,6 +54,14 @@ jobs:
       - name: Test default PQC feature set
         run: cargo test -p acp-crypto --locked
 
+      - name: Reject unsafe legacy Dilithium backend enablement
+        run: |
+          if cargo check -p ancap-pqcrypto-dilithium-portable --features avx2 --locked > portable-rejection.log 2>&1; then
+            echo "Unsafe legacy Dilithium backend unexpectedly compiled"
+            exit 1
+          fi
+          grep -q 'supports portable CLEAN verification only' portable-rejection.log
+
       - name: Test classical-only compatibility
         run: cargo test -p acp-crypto --no-default-features --locked
 
