@@ -9,6 +9,51 @@ import continuous
 
 
 class ContinuousTests(unittest.TestCase):
+    def test_noop_repair_does_not_spend_another_model_review_or_test_run(self):
+        from types import SimpleNamespace
+        (self.cwd/'app/services/sample.py').write_text('def value():\n    return 2\n')
+        task={**self.task,'baseline':self.baseline,'repair_attempt':1,
+              'instructions':'Repair the preserved task output','commit_message':'fix: sample'}
+        child=SimpleNamespace(pid=123,poll=lambda:0)
+        original_start=runtime.subprocess.Popen
+        def start(command,**kwargs):
+            return original_start(command,**kwargs) if command[0]=='git' else child
+        with patch.object(continuous,'config',return_value=dict(model='test-model')), \
+             patch.object(runtime.subprocess,'Popen',side_effect=start), \
+             patch.object(continuous,'review') as review,patch.object(continuous,'check') as check:
+            self.assertFalse(runtime.execute('hermes',task))
+        self.assertIn('no new file changes',runtime.load('hermes-quarantine')['reason'])
+        review.assert_not_called();check.assert_not_called()
+
+    def test_identical_actual_and_expected_is_not_a_bug(self):
+        source='def run(value): return divmod(value,90)'
+        proposal=dict(title='Fix division of exact multiples',instructions='Replace division result with the same output',reason='Alleged mismatch',evidence=source,failing_input='90',actual='(1, 0)',expected='(1, 0)')
+        with self.assertRaisesRegex(ValueError,'identical'):
+            continuous.validate_proposal(proposal,source)
+
+    def test_model_schema_is_sent_and_truncation_is_not_accepted(self):
+        from io import BytesIO
+        requests=[]
+        def reply(request,**kwargs):
+            requests.append(json.loads(request.data))
+            return BytesIO(json.dumps(dict(done_reason='length',message=dict(content='{"actionable":'))).encode())
+        with patch.object(continuous.urllib.request,'urlopen',side_effect=reply):
+            with self.assertRaisesRegex(ValueError,'truncated'):
+                continuous.infer(dict(model='test-model'),'plan',continuous.PLANNER_SCHEMA)
+        self.assertEqual(requests[0]['format'],continuous.PLANNER_SCHEMA)
+
+    def test_rejected_plans_are_kept_in_history(self):
+        (self.root/'continuous.json').write_text('{"enabled":true}')
+        for name in ['MASTER_ROADMAP.md','PRODUCTION_ROADMAP.md']:
+            (self.root.parent/name).write_text('roadmap')
+        proposal=dict(actionable=True,title='Change behavior in sample',instructions='Fix the concrete sample defect',reason='A hypothetical defect',evidence='not in source')
+        with patch.object(continuous,'units',return_value=[dict(source='app/services/sample.py',tests=['tests/test_sample.py'])]),patch.object(continuous,'pulse',return_value=proposal):
+            with self.assertRaisesRegex(ValueError,'evidence'):
+                continuous.next_task(runtime,'hermes')
+        event=continuous.history(runtime,'hermes')[-1]
+        self.assertEqual(event['outcome'],'planning-rejected')
+        self.assertIn('evidence',event['reason'])
+
     def test_division_diagnosis_requires_an_actual_operation(self):
         source='def run(timeout_s=90): return client(timeout=timeout_s)'
         proposal=dict(title='Fix integer division truncation',instructions='Fix timeout when divisible by 90',reason='Claimed division defect',evidence=source)
@@ -110,6 +155,7 @@ class ContinuousTests(unittest.TestCase):
         repair=continuous.next_task(runtime,'hermes')
         self.assertEqual(repair['repair_attempt'],1)
         self.assertIn('missing argument',repair['instructions'])
+        self.assertEqual(repair['original_instructions'],'Fix the real defect')
         self.assertEqual(p.read_text(),'def value():\n    return 2\n')
         self.assertFalse(runtime.load('hermes-quarantine'))
         self.assertTrue((self.root/'runtime/repair-auto-test/changes.patch').is_file())

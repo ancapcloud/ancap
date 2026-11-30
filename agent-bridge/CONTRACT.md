@@ -1,4 +1,34 @@
+# Operator stop — 2026-11-24 (still active)
+
+The operator stopped OpenClaw/Hermes and disabled their scheduled startup.
+Keep runtime/STOP and Windows startup tasks disabled. Repository review, CI,
+integration and deployment do not authorize restarting the local agents.
+This takes precedence over the historical continuous-development instructions.
+
 # Acceptance and recovery update — 2026-11-21
+
+Managed-model correction: explicitly select installed standard `ancap-qwen:9b`
+for planner, reviewer, Hermes --model and the ancap OpenClaw profile. Keep 65536
+context, one loaded model and the existing shared inference lane. This supersedes
+the managed model selection described in the historical November 7 update.
+DeepSeek/heretic weights and original configuration backups remain available;
+there is no silent provider fallback. This follows a differential native-tool
+probe where that model failed to add a missing pytest import and standard Qwen
+passed both the import and exact-whitespace-input probes. These two small probes
+are diagnostic evidence, not a general model benchmark or correctness guarantee.
+
+Runtime follow-up: planner/reviewer use bounded JSON schemas. Actionable planner
+output includes concrete failing input, actual and expected behavior; identical
+results are rejected. Truncated model output is not a task. Planner rejections
+are journaled and included in subsequent planning context and progress reports.
+Frontend test preservation compares TypeScript syntax, allowing additive cases
+and assertions while retaining existing setup, runners and checks. Independent
+baseline-red/revised-green checks and review remain mandatory. This structural
+check is a quality gate, not proof against all possible semantic test weakening.
+TypeScript is loaded from the worker's installed frontend dependencies.
+Baseline regression proof recognizes pytest.raises/pytest.fail expectation
+failures as well as AssertionError; collection/setup/runtime errors remain
+ineligible. Actual revised project checks must still pass before acceptance.
 
 Python division diagnoses require an actual division/modulo operation in the
 source. Generated Python regressions may not import inspect to assert source

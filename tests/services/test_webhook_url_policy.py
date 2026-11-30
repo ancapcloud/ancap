@@ -35,6 +35,11 @@ def test_rejects_ipv4_mapped_cgnat():
         pass
 
 
+def test_rejects_explicit_zero_port():
+    import pytest
+    with pytest.raises(UnsafeWebhookUrl, match="port"):
+        validate_webhook_url("https://hooks.example.com:0/hook", resolve_dns=False)
+
 def test_pinned_request_url_uses_literal_ip():
     target = validate_webhook_url("https://93.184.216.34/callback?x=1", resolve_dns=False)
     assert target.pinned_ip == "93.184.216.34"

@@ -1,0 +1,6 @@
+{
+  "upstream_package": "pqcrypto-dilithium",
+  "upstream_version": "0.5.0",
+  "registry_archive_sha256": "685de0fa68c6786559d5fcdaa414f0cd68ef3f5d162f61823bd7424cd276726f",
+  "upstream_commit": "2ba2d2a859c38270c9c1cd3adff8c02a1a9b0719"
+}

@@ -138,6 +138,8 @@ def validate_webhook_url(url: str, *, resolve_dns: bool = True) -> ValidatedWebh
         raise UnsafeWebhookUrl("URL must not include credentials")
 
     default_port = 443 if scheme == "https" else 80
+    if parsed.port == 0:
+        raise UnsafeWebhookUrl("URL port is not allowed")
     port = int(parsed.port or default_port)
     if port in {22, 25, 465, 587, 3306, 5432, 6379, 11211, 27017}:
         raise UnsafeWebhookUrl("URL port is not allowed")

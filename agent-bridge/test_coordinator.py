@@ -12,6 +12,29 @@ import coordinator_report as report
 from scoped_files import FilePolicy, install_guard
 
 class CoordinatorTests(unittest.TestCase):
+    def test_both_workers_explicitly_pin_the_selected_model(self):
+        model='ancap-qwen:9b'
+        for role,expected in [('openclaw','ollama/'+model),('hermes',model)]:
+            command=runtime.worker_command(role,model,'cycle','Fix this exact regression')
+            self.assertEqual(command[command.index('--model')+1],expected)
+        self.assertIn('--local',runtime.worker_command('openclaw',model,'cycle','task'))
+
+    def test_assigned_task_is_last_after_potentially_distracting_examples(self):
+        instructions="Test chainIds=['   '] as the failing input"
+        prompt=runtime.task_context("SOURCE EXAMPLE: chainIds=['0x1237']\nINBOX: another task",instructions)
+        self.assertGreater(prompt.index(instructions),prompt.index('INBOX: another task'))
+        self.assertIn('Do not substitute valid example inputs',prompt)
+
+    def test_report_includes_planner_rejections_without_counting_no_action_scans(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(report,'ROOT',Path(tmp)):
+            folder=Path(tmp)/'runtime';folder.mkdir()
+            (folder/'hermes-history.jsonl').write_text('\n'.join([
+                json.dumps(dict(at='2026-11-21T12:00:00+00:00',outcome='planning-rejected',reason='bad evidence')),
+                json.dumps(dict(at='2026-11-21T12:01:00+00:00',outcome='no-action'))]))
+            failures=report.attempts_since('hermes')
+        self.assertEqual(len(failures),1)
+        self.assertEqual(failures[0]['reason'],'bad evidence')
+
     def test_report_shows_failures_after_last_accepted_result(self):
         current=report.datetime.now(report.timezone.utc).isoformat()
         def state(name):
