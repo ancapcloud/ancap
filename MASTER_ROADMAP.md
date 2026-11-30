@@ -1,3 +1,14 @@
+## GitHub cleanup release — 2026-11-30
+
+[x] Reviewed stopped-agent commits; integrated safe wallet/webhook fixes and prior
+controller repairs. Patched Next.js/i18next and Rust advisories; portable-only
+Dilithium provenance and fail-closed acceleration gates are tested. Expo doctor
+passes 19/19. Local validation and rejected changes are recorded in
+`docs/GITHUB_CLEANUP_RELEASE_2026-11-30.md`.
+
+[ ] Exact-head GitHub CI, merge and full deployment acceptance remain separate.
+OpenClaw/Hermes remain stopped under the November 24 operator instruction.
+
 ## Agent acceptance and workspace recovery — 2026-11-21
 
 [x] Runtime follow-up: structured planner/reviewer replies, concrete behavioral

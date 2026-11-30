@@ -1,3 +1,10 @@
+# Operator stop — 2026-11-24 (still active)
+
+The operator stopped OpenClaw/Hermes and disabled their scheduled startup.
+Keep runtime/STOP and Windows startup tasks disabled. Repository review, CI,
+integration and deployment do not authorize restarting the local agents.
+This takes precedence over the historical continuous-development instructions.
+
 # Acceptance and recovery update — 2026-11-21
 
 Managed-model correction: explicitly select installed standard `ancap-qwen:9b`
