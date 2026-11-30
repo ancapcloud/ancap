@@ -6,7 +6,9 @@ Dilithium provenance and fail-closed acceleration gates are tested. Expo doctor
 passes 19/19. Local validation and rejected changes are recorded in
 `docs/GITHUB_CLEANUP_RELEASE_2026-11-30.md`.
 
-[ ] Exact-head GitHub CI, merge and full deployment acceptance remain separate.
+[x] All 21 PR checks passed; #166 merged, #163/#165 superseded. GitHub has zero
+open dependency alerts. Full deployment acceptance is tracked by the deploy
+workflow linked in the release evidence above.
 OpenClaw/Hermes remain stopped under the November 24 operator instruction.
 
 ## Agent acceptance and workspace recovery — 2026-11-21
