@@ -14,6 +14,12 @@ vi.mock("@/lib/evmProvider", () => ({
 }));
 
 describe("resolveEvmProvider", () => {
+  it.each(["123", "xyz", "0xGG", " 0x1237", "0x1237 "])("rejects malformed chain ID %s before connecting", async chainId => {
+    getPreferredEvmProvider.mockReturnValue(undefined);
+    const { resolveEvmProvider } = await import("../metamaskConnect");
+    await expect(resolveEvmProvider([chainId])).rejects.toThrow("chainIds array is empty");
+    expect(createEVMClient).not.toHaveBeenCalled();
+  });
   beforeEach(() => {
     vi.resetModules();
     connect.mockReset();

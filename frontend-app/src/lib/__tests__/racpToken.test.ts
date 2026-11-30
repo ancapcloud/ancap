@@ -5,6 +5,8 @@ import {
   parseRacpHumanToWei,
   redeemTransaction,
   RACP_CONTRACT,
+  RACP_CHAIN_ID,
+  RACP_CHAIN_HEX,
   RACP_NETWORK,
   RACP_WEI_PER_ACP_SMALLEST,
   watchRacpInWallet,
@@ -59,6 +61,10 @@ describe("rACP wallet import", () => {
 });
 
 describe("rACP redeem encoding", () => {
+  it("keeps numeric and hex chain identifiers on Robinhood Chain", () => {
+    expect(RACP_CHAIN_ID).toBe(4663);
+    expect(Number(RACP_CHAIN_HEX)).toBe(RACP_CHAIN_ID);
+  });
   it("maps 10 rACP to aligned wei and builds requestRedemption calldata", () => {
     const wei = parseRacpHumanToWei("10");
     expect(wei % RACP_WEI_PER_ACP_SMALLEST).toBe(0n);

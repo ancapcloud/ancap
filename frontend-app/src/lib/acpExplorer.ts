@@ -13,8 +13,10 @@ export function buildAcpTxHref(
 ): string {
   const cleanTxid = sanitizeAcpTxid(txid);
   if (!cleanTxid) return "";
-  const base = String(explorerBase || ACP_TX_FALLBACK_BASE).trim().replace(/(\/)+$/, "");
-  return `${base}/${cleanTxid}`;
+  const base = String(explorerBase || ACP_TX_FALLBACK_BASE).trim() || ACP_TX_FALLBACK_BASE;
+  let end = base.length;
+  while (end > 0 && base.charCodeAt(end - 1) === 47) end--;
+  return `${base.slice(0, end)}/${cleanTxid}`;
 }
 
 export function buildAcpBlockHref(id: string | number | null | undefined): string {
