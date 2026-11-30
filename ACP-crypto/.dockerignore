@@ -13,6 +13,9 @@
 !acp-wallet/**
 !acp-node/
 !acp-node/**
+!vendor/
+!vendor/pqcrypto-dilithium-portable/
+!vendor/pqcrypto-dilithium-portable/**
 
 # Exclude heavy build/runtime artifacts even inside allowed trees.
 acp-crypto/target/

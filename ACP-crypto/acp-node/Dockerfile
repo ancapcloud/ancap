@@ -18,6 +18,7 @@ COPY acp-crypto /build/acp-crypto
 COPY acp-mobile-ffi /build/acp-mobile-ffi
 COPY acp-wallet /build/acp-wallet
 COPY acp-node /build/acp-node
+COPY vendor/pqcrypto-dilithium-portable /build/vendor/pqcrypto-dilithium-portable
 
 RUN cargo build --release --locked -p acp-node --bin acp-node \
     && cargo build --release --locked -p acp-wallet --example build_and_submit_genesis
