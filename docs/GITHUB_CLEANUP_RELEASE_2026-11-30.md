@@ -16,8 +16,16 @@ operator controls, not deployment blockers or permission to restart agents.
 - [x] Rust crypto default/PQC and classical-only tests passed, including RFC 8032
   seed/public-key/signature compatibility. Enabling AVX2 fails closed.
 - [x] Cargo audit reports zero vulnerabilities without advisory ignores.
-- [ ] Exact-head GitHub CI and review resolution.
-- [ ] Merge, supersede dependency PRs, full deployment and live build verification.
+- [x] All 21 exact-head pull-request checks passed; no unresolved review threads.
+- [x] PR #166 merged as 81eaf919; dependency PRs #163/#165 superseded and closed.
+- [x] Rechecked GitHub after merge: zero open Dependabot alerts and open PRs.
+
+Pull-request acceptance: <https://github.com/ancapcloud/ancap/pull/166>.
+Production acceptance is recorded separately by the latest full deployment in
+<https://github.com/ancapcloud/ancap/actions/workflows/deploy-ancap-cloud.yml>.
+It requires matching-master CI, successful image builds and migrations, service
+readiness and matching `/internal/frontend-build` provenance. The live workflow
+result is the authority for deployment status, rather than a pre-deploy checkbox.
 
 ## Security changes
 
