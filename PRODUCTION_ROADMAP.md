@@ -1,3 +1,12 @@
+## Security CI repair — 2026-12-07
+
+[x] Diagnosed new serde_json/ws advisories behind the scheduled Crypto CI failure;
+updated the Rust and operator locks without audit ignores. Integrated reviewed
+minimatch/ws/filelock security patches, preserved Windows colorama, and aligned
+Expo SDK patch requirements behind failing mobile checks. Source changes and
+acceptance evidence: `docs/SECURITY_CI_REPAIR_2026-12-07.md`; exact-head CI and
+deployment status are recorded in the linked GitHub workflows.
+
 ## GitHub cleanup release — 2026-11-30
 
 [x] Reviewed stopped-agent commits; integrated safe wallet/webhook fixes and prior
