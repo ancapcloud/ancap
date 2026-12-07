@@ -27,12 +27,12 @@
   },
   "dependencies": {
     "deepmerge": "file:./vendor/deepmerge-safe",
-    "expo": "~58.1.0",
+    "expo": "~58.1.1",
+    "picomatch": "file:./vendor/picomatch-safe",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
-    "react-native-nfc-manager": "^4.1.0",
-    "picomatch": "file:./vendor/picomatch-safe"
+    "react-native-nfc-manager": "^4.1.0"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
@@ -44,9 +44,11 @@
       "zod": "^4.6.7"
     },
     "deepmerge": "$deepmerge",
-    "minimatch": "^11.0.3",
+    "minimatch": "^11.0.10",
     "glob": "^14.0.2",
     "vite": "^6.4.5",
-    "picomatch": "$picomatch"
+    "picomatch": "$picomatch",
+    "cross-spawn": "^7.1.1",
+    "terser": "^5.51.4"
   }
 }
