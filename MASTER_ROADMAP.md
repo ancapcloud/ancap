@@ -4,6 +4,8 @@
 GET /v1/bridge/admin/snapshots supports offset and limit (1-500, default 24)
 with a stable ID tie-breaker for equal timestamps.
 
+[x] Aligned nine mobile dependencies with Expo SDK 58. Expo Doctor passed 19/19 locally.
+
 ## Security CI repair — 2026-12-07
 
 [x] Diagnosed new serde_json/ws advisories behind the scheduled Crypto CI failure;

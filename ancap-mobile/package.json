@@ -27,11 +27,11 @@
   },
   "dependencies": {
     "deepmerge": "file:./vendor/deepmerge-safe",
-    "expo": "~58.1.1",
+    "expo": "~58.1.3",
     "picomatch": "file:./vendor/picomatch-safe",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-native": "0.88.1",
+    "react-native": "0.88.2",
     "react-native-nfc-manager": "^4.1.0"
   },
   "devDependencies": {
