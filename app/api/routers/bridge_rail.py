@@ -9,7 +9,8 @@ from datetime import datetime, timezone
 from decimal import Decimal, ROUND_DOWN
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from typing import Annotated
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,8 +58,6 @@ from app.services.bridge_reconciliation import (
     latest_reserve_snapshot,
 )
 from app.services.bridge_reconciliation import (
-    check_reconciliation_mismatch_alert,
-    check_stale_snapshots,
     run_reconciliation,
 )
 from app.services.wacp_supply import erc20_total_supply_wei
@@ -731,11 +730,12 @@ async def list_reserve_snapshots(
     session: AsyncSession = Depends(get_db),
     admin_user_id: str = Depends(require_platform_admin),
     x_bridge_operator_secret: str | None = Header(None, alias="X-Bridge-Operator-Secret"),
-    limit: int = 24,
+    limit: Annotated[int, Query(ge=1, le=500)] = 24,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ):
     """List recent bridge reserve snapshots (operator use).
 
-    Returns the most recent N snapshot records, newest first.
+    Skip offset records and return up to 500 snapshots, newest first.
     Use to observe reserve health history and detect stale periods.
     """
     _ = admin_user_id
@@ -745,7 +745,8 @@ async def list_reserve_snapshots(
 
     rows = await session.execute(
         sa_select(BridgeReserveSnapshot)
-        .order_by(desc(BridgeReserveSnapshot.snapshot_at))
+        .order_by(desc(BridgeReserveSnapshot.snapshot_at), desc(BridgeReserveSnapshot.id))
+        .offset(offset)
         .limit(limit)
     )
     snapshots = rows.scalars().all()
@@ -756,14 +757,14 @@ async def list_reserve_snapshots(
             reserve_balance_acp_smallest=int(s.reserve_balance_acp_smallest),
             total_wacp_wei_completed=str(int(s.total_wacp_wei_completed or 0)),
             total_wacp_wei_implied=str(int(s.total_wacp_wei_implied or 0)),
-            backing_ratio=float(s.backing_ratio) if s.backing_ratio else None,
+            backing_ratio=float(s.backing_ratio) if s.backing_ratio is not None else None,
             delta_wacp_wei=str(int(s.delta_wacp_wei or 0)),
             reconciliation_ok=s.reconciliation_ok,
             status=s.status,
             reserve_health=s.reserve_health,
             notes=list(s.notes) if s.notes else [],
-            last_acp_block_height=int(s.last_acp_block_height) if s.last_acp_block_height else None,
-            last_bsc_block_number=int(s.last_bsc_block_number) if s.last_bsc_block_number else None,
+            last_acp_block_height=int(s.last_acp_block_height) if s.last_acp_block_height is not None else None,
+            last_bsc_block_number=int(s.last_bsc_block_number) if s.last_bsc_block_number is not None else None,
         )
         for s in snapshots
     ]

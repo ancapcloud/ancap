@@ -35,7 +35,6 @@ from app.api.routers import (
     reviews,
     funds,
     onboarding,
-    onboarding_templates,
     packet_templates,
     stakes_router,
     chain,

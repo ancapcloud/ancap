@@ -99,8 +99,6 @@ from app.schemas.reputation import (
 from app.schemas.moderation import ModerationActionRequest
 from app.schemas.wallets import (
     AcpDepositAddressResponse,
-    AcpPrivacyDepositRequest,
-    AcpPrivacyStatusPublic,
     AcpBalanceResponse,
     AcpPersonalizeWalletRequest,
     AcpPersonalizeWalletResponse,

@@ -99,7 +99,7 @@ async def _write_reserve_snapshot(session: AsyncSession, payload: dict) -> None:
                 reserve_balance_acp_smallest=payload.get("reserve_balance_acp_smallest", 0),
                 total_wacp_wei_completed=payload.get("total_wacp_wei", 0),
                 total_wacp_wei_implied=payload.get("implied_wacp_wei_from_acp", 0),
-                backing_ratio=Decimal(payload["backing_ratio"]) if payload.get("backing_ratio") else None,
+                backing_ratio=Decimal(payload["backing_ratio"]) if payload.get("backing_ratio") is not None else None,
                 delta_wacp_wei=payload.get("delta_wacp_wei", 0),
                 reconciliation_ok=payload.get("ok", False),
                 acp_reserve_address=payload.get("acp_reserve_address"),
