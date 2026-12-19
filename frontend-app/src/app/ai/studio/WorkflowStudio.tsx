@@ -6,6 +6,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
 import { workflowOpsCopy } from "@/locales/workflowOps";
+import { aiMarket } from "@/locales/aiMarket";
 import { ResearchPanel } from "./ResearchPanel";
 import { researchPacketCopy, researchClientExportCopy } from "@/locales/researchOps";
 import {
@@ -170,6 +171,13 @@ export function WorkflowStudio() {
   const load = useCallback(async () => {
     if (isAuthenticated) setData(await apiFetch("/workflow-ops"));
   }, [isAuthenticated]);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("connect") === "anthropic") {
+      setTab("connections");
+      setKind("anthropic");
+      setTarget("claude-sonnet-4-6");
+    }
+  }, []);
   useEffect(() => {
     Promise.all([
       apiFetch("/workflow-store/templates"),
@@ -338,6 +346,7 @@ export function WorkflowStudio() {
             <Link href="/ai/workflows" className={button}>
               {c.steps}
             </Link>
+            <Link href="/ai/models" className={button}>{aiMarket[lang].title}</Link>
             <Link href="/docs/workflow-operations" className={button}>
               {c.config}
             </Link>

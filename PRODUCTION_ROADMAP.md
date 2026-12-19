@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] /ai/models passed local Chromium tests with mocked APIs. Verify the deployed API and provider billing consent before commercial rollout.
+
 [~] P1 AI catalog needs migration 107 and live operator verification. No paid third-party routing or provider transfers enabled.
 
 [x] Read-only ACP baseline and repeat purchase regression on isolated PostgreSQL.

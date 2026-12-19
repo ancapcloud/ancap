@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { solutionPortfolio, portfolioByLang, workflowArea } from "@/lib/solutionPortfolio";
 import { positioningByLang } from "@/locales/positioning";
+import { aiMarket } from "@/locales/aiMarket";
 import { Navigation } from "@/components/Navigation";
 import { useLanguage } from "@/components/LanguageProvider";
 import { catalogPriceLabel, type WorkflowBundle, type WorkflowTemplate } from "@/lib/workflowStore";
@@ -74,6 +75,7 @@ export function WorkflowsCatalog({
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Link href="/ai/studio" className="rounded-full bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950">{t("positioning.studio")}</Link>
+            <Link href="/ai/models" className="rounded-full border border-emerald-500 px-5 py-2.5 text-sm font-semibold">{aiMarket[lang].title}</Link>
             <Link href="/dashboard" className="rounded-full bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:opacity-90">
               {t("workflowsPage.openDashboard")}
             </Link>
