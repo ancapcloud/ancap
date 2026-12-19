@@ -21,6 +21,18 @@ The report covers the preceding 30 days, excluding the upper bound. Refunds and 
 | Developer | Release notes v1 and v2, one API removed | Version pair, removed API, source reference | Add v3 restoring the API and update status |
 | Web3 team | Project release and two copies of one update | One dated update per distinct event with public references | Add another event and expect exactly one new entry |
 
+## P1 model-required orders
+
+Set `require_model_result: true` in POST /v1/workflow-store/runs to require successful model execution. The default remains false for existing clients and template-based offers. The receipt proof preserves this preference on repeat orders.
+
+Use ACP and POST /v1/workflow-store/runs/{id}/payment-intents with payment_method set to credits. Manual payment confirmation and manually marking the order completed are unavailable for this mode. Execute with POST /v1/workflow-store/runs/{id}/execute. Check the returned item status even on HTTP 200.
+
+- A successful model invocation follows the existing capture path. This checks model execution only. Content quality and dispute handling still need a separate acceptance step.
+- On a reported model failure or template fallback, the order ends as failed, execution_mode is model_unavailable and the credit reservation is refunded. A transport or database exception that interrupts the transaction requires separate recovery.
+- Replaying a creation or payment key returns the current owned record. A refunded reservation stays refunded. Use a new order to retry after terminal failure.
+
+The synchronous execution path locks the order during the provider call. Measure contention before widening rollout. The planned queue should move provider calls outside database transactions.
+
 ## Pricing comparison
 
 The isolated calculator in app/services/marketplace_quote.py accepts amounts in a single integer accounting unit and discounts in basis points. Callers must group by recipient and service before quoting. Never include a GPU twice if its cost is bundled into an AI line. At EUR 10, the example splits 1,000 ACP into 200/500/300. A 200 basis-point AI discount yields 995 charged, 85 retained and 170/455/285 allocated. No production fee or transfer is changed.

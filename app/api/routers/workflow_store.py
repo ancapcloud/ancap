@@ -169,12 +169,18 @@ def _parse_run_id(run_id: str) -> str:
         raise HTTPException(status_code=404, detail="Workflow run not found")
 
 
-async def _get_owned_run(session: DbSession, user_id: str, run_id: str) -> WorkflowRunRecord:
+def _requires_model(row: WorkflowRunRecord) -> bool:
+    return (row.receipt_json or {}).get("proof", {}).get("require_model_result") is True
+
+
+async def _get_owned_run(session: DbSession, user_id: str, run_id: str, *, lock: bool = False) -> WorkflowRunRecord:
     parsed_id = _parse_run_id(run_id)
     q = select(WorkflowRunRecord).where(
         WorkflowRunRecord.id == parsed_id,
         WorkflowRunRecord.owner_user_id == user_id,
     )
+    if lock:
+        q = q.with_for_update().execution_options(populate_existing=True)
     r = await session.execute(q)
     row = r.scalar_one_or_none()
     if row is None:
@@ -619,6 +625,7 @@ def _build_workflow_run_record(
     payment_currency: str,
     unlock_full_result: bool,
     inputs: dict,
+    require_model_result: bool = False,
     repeated_from_run_id: str | None = None,
     repeated_from_status: str | None = None,
 ) -> WorkflowRunRecord:
@@ -659,6 +666,8 @@ def _build_workflow_run_record(
             }
         ],
     }
+    if require_model_result:
+        proof["require_model_result"] = True
     if repeated_from_run_id:
         proof["repeated_from_run_id"] = repeated_from_run_id
         proof["repeated_from_status"] = repeated_from_status
@@ -1606,14 +1615,29 @@ async def create_workflow_run_payment_intent(
     if await is_ledger_invariant_halted(session):
         raise HTTPException(status_code=503, detail="Ledger invariant violated; operations temporarily blocked")
 
-    # Idempotency: return cached response for duplicate requests with the same key.
+    # A reservation can be captured or refunded after the initial response.
     if idempotency_key:
         hit = await get_idempotency_hit(
             session, scope="workflow_store.create_payment_intent", key=idempotency_key,
             request_payload={"run_id": run_id, **body.model_dump()},
         )
         if hit:
-            return JSONResponse(status_code=200, content=hit.response_json)
+            row = await _get_owned_run(session, user_id, run_id, lock=True)
+            intent = await session.scalar(select(PaymentIntent).where(
+                PaymentIntent.id == hit.response_json["item"]["id"],
+                PaymentIntent.workflow_run_id == row.id,
+                PaymentIntent.owner_user_id == user_id,
+            ))
+            if intent is None:
+                raise HTTPException(404, "Payment intent not found")
+            replay = WorkflowRunPaymentIntentCreateResponse(
+                item=_serialize_payment_intent(intent),
+                run=_serialize_run(row),
+                reserved=intent.status in {
+                    PaymentIntentStatusEnum.reserved.value, PaymentIntentStatusEnum.captured.value
+                },
+            )
+            return JSONResponse(status_code=200, content=replay.model_dump(mode="json"))
 
     result = await _do_create_workflow_run_payment_intent(
         session, user_id, run_id, body,
@@ -1639,7 +1663,7 @@ async def _do_create_workflow_run_payment_intent(
     """Core logic for creating a payment intent for a workflow run. No idempotency handling."""
     if await is_ledger_invariant_halted(session):
         raise HTTPException(status_code=503, detail="Ledger invariant violated; operations temporarily blocked")
-    row = await _get_owned_run(session, user_id, run_id)
+    row = await _get_owned_run(session, user_id, run_id, lock=True)
     current_status = WorkflowRunStatus(row.status)
     existing = await _latest_payment_intent(
         session,
@@ -1669,6 +1693,8 @@ async def _do_create_workflow_run_payment_intent(
     if amount_value <= 0:
         raise HTTPException(status_code=400, detail="Workflow run quote must be positive")
 
+    if _requires_model(row) and payment_method not in {"credits", "ledger_credits"}:
+        raise HTTPException(409, "Model-required orders need a refundable ACP reservation")
     if payment_method not in {"credits", "ledger_credits"}:
         intent = PaymentIntent(
             owner_user_id=UUID(str(row.owner_user_id)),
@@ -1989,7 +2015,9 @@ async def confirm_workflow_run_payment(
     if user_id is None:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    row = await _get_owned_run(session, user_id, run_id)
+    row = await _get_owned_run(session, user_id, run_id, lock=True)
+    if _requires_model(row):
+        raise HTTPException(409, "Use an ACP credit payment intent for this order")
     current_status = WorkflowRunStatus(row.status)
     receipt_json = dict(row.receipt_json or {})
     proof = dict(receipt_json.get("proof", {}))
@@ -2085,9 +2113,11 @@ async def update_workflow_run_status(
     if user_id is None:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    row = await _get_owned_run(session, user_id, run_id)
+    row = await _get_owned_run(session, user_id, run_id, lock=True)
     current_status = WorkflowRunStatus(row.status)
     target_status = body.status
+    if target_status == WorkflowRunStatus.completed and _requires_model(row):
+        raise HTTPException(409, "Use /execute to verify the model result")
 
     if target_status == current_status:
         return WorkflowRunStatusUpdateResponse(item=_serialize_run(row), previous_status=current_status)
@@ -2171,7 +2201,7 @@ async def execute_workflow_run(
     if user_id is None:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    row = await _get_owned_run(session, user_id, run_id)
+    row = await _get_owned_run(session, user_id, run_id, lock=True)
     template = find_workflow_template(row.workflow_slug)
     if template is None:
         raise HTTPException(status_code=404, detail="Workflow template not found")
@@ -2182,6 +2212,10 @@ async def execute_workflow_run(
     if current_status == WorkflowRunStatus.quoted:
         raise HTTPException(status_code=400, detail="Payment must be confirmed before execution")
 
+    if _requires_model(row) and not await _latest_payment_intent(
+        session, row, {PaymentIntentStatusEnum.reserved.value}
+    ):
+        raise HTTPException(409, "Missing ACP reservation")
     if current_status == WorkflowRunStatus.paid:
         await _append_status_transition_and_broadcast(row, WorkflowRunStatus.paid, WorkflowRunStatus.queued)
         current_status = WorkflowRunStatus.queued
@@ -2199,7 +2233,6 @@ async def execute_workflow_run(
         workflow_run_id=row.id,
     )
     row.result_json = llm_result.result
-    await _append_status_transition_and_broadcast(row, WorkflowRunStatus.running, WorkflowRunStatus.completed)
 
     execution_summary = row.result_json.get("execution_summary", {}) if isinstance(row.result_json, dict) else {}
     if not isinstance(execution_summary, dict):
@@ -2222,6 +2255,14 @@ async def execute_workflow_run(
     }
     receipt_json["proof"] = proof
     row.receipt_json = receipt_json
+    if _requires_model(row) and (llm_result.fallback_used or llm_result.status != "succeeded"):
+        row.result_json = {"status": "failed", "reason": "model_result_unavailable"}
+        await _append_status_transition_and_broadcast(row, WorkflowRunStatus.running, WorkflowRunStatus.failed)
+        await _refund_reserved_workflow_payment(session, row, "Required model result unavailable")
+        await session.flush()
+        return WorkflowRunExecuteResponse(item=_serialize_run(row), execution_mode="model_unavailable")
+
+    await _append_status_transition_and_broadcast(row, WorkflowRunStatus.running, WorkflowRunStatus.completed)
     await _capture_reserved_workflow_payment(session, row)
 
     await create_notification(
@@ -2311,6 +2352,7 @@ async def repeat_workflow_run(
         payment_currency=payment_currency,
         unlock_full_result=source_row.unlock_full_result,
         inputs=source_row.inputs_json or {},
+        require_model_result=_requires_model(source_row),
         repeated_from_run_id=str(source_row.id),
         repeated_from_status=source_row.status,
     )
@@ -2331,14 +2373,18 @@ async def create_workflow_run(
     if user_id is None:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
+    if body.require_model_result and body.payment_currency != "ACP":
+        raise HTTPException(422, "Model-required orders support ACP credits only")
+    payload = body.model_dump(exclude=set() if body.require_model_result else {"require_model_result"})
     # Idempotency: if key provided, check for a prior hit with the same request payload.
     if idempotency_key:
         hit = await get_idempotency_hit(
             session, scope="workflow_store.create_run", key=idempotency_key,
-            request_payload=body.model_dump(),
+            request_payload=payload,
         )
         if hit:
-            return JSONResponse(status_code=200, content=hit.response_json)
+            existing = await _get_owned_run(session, user_id, hit.response_json["id"])
+            return JSONResponse(status_code=200, content=_serialize_run(existing).model_dump(mode="json"))
 
     template = find_workflow_template(body.workflow_slug)
     if template is None:
@@ -2363,6 +2409,7 @@ async def create_workflow_run(
         payment_currency=body.payment_currency,
         unlock_full_result=body.unlock_full_result,
         inputs=body.inputs,
+        require_model_result=body.require_model_result,
     )
     session.add(row)
     await session.flush()
@@ -2374,7 +2421,7 @@ async def create_workflow_run(
     if idempotency_key:
         await store_idempotency_result(
             session, scope="workflow_store.create_run", key=idempotency_key,
-            request_payload=body.model_dump(), status_code=201, response_json=result.model_dump(),
+            request_payload=payload, status_code=201, response_json=result.model_dump(),
         )
 
     return result

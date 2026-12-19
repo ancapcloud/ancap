@@ -78,6 +78,7 @@ class WorkflowRunStatus(str, Enum):
 
 
 class WorkflowRunCreateRequest(BaseModel):
+    require_model_result: bool = Field(False, description="Refund ACP credits if model execution fails.")
     workflow_slug: str
     payment_currency: str = "ACP"
     unlock_full_result: bool = True

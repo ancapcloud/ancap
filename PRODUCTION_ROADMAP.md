@@ -2,6 +2,7 @@
 
 [x] Read-only ACP baseline and repeat purchase regression on isolated PostgreSQL.
 [x] Shadow fee allocation with 50/50 savings. Live settlement unchanged.
+[x] P1 opt-in model-required ACP orders tested locally. Production rollout pending.
 [~] Pilot evidence and limits in docs/MARKETPLACE_BASELINE.md. Replica measurements,
 provider acceptance, two-node tests and payment integration remain open.
 

@@ -50,8 +50,9 @@ def _user_balance(client, user_id: str, currency="ACP", headers=None) -> Decimal
     return Decimal("0")
 
 
-def _create_workflow_run(client, headers=None):
+def _create_workflow_run(client, headers=None, require_model=False):
     payload = {
+        "require_model_result": require_model,
         "workflow_slug": "token-risk-report",
         "payment_currency": "ACP",
         "unlock_full_result": True,
@@ -64,6 +65,54 @@ def _create_workflow_run(client, headers=None):
     res = client.post("/v1/workflow-store/runs", json=payload, headers=headers)
     assert res.status_code == 201, res.text
     return res.json()
+
+
+def test_required_model_refunds_and_preserves_repeat_policy(client, monkeypatch):
+    from app.services import llm
+
+    async def unavailable(provider, prompt):
+        return "", {}, 0, "unavailable", "timeout"
+
+    monkeypatch.setattr(llm, "_call_with_retry", unavailable)
+    monkeypatch.setattr(get_settings(), "llm_openrouter_fallback_enabled", False)
+    user, headers = _register_user(client)
+    _deposit_user_credits(client, amount="100", headers=headers)
+    run_key = uuid4().hex
+    run = _create_workflow_run(client, headers={**headers, "Idempotency-Key": run_key}, require_model=True)
+    url = f"/v1/workflow-store/runs/{run['id']}"
+    payment_headers = {**headers, "Idempotency-Key": uuid4().hex}
+    payment = client.post(f"{url}/payment-intents", headers=payment_headers, json={"payment_method": "credits"})
+    assert payment.status_code == 201, payment.text
+    assert _user_balance(client, user["id"], headers=headers) < 100
+    manual = client.post(f"{url}/status", headers=headers, json={"status": "completed"})
+    assert manual.status_code == 409
+    response = client.post(f"{url}/execute", headers=headers)
+    assert response.status_code == 200, response.text
+    failed = response.json()["item"]
+    assert failed["status"] == "failed"
+    assert failed["receipt"]["proof"]["payment_intent_status"] == "refunded"
+    assert failed["result"]["reason"] == "model_result_unavailable"
+    replay = client.post(f"{url}/payment-intents", headers=payment_headers, json={"payment_method": "credits"})
+    assert replay.status_code == 200
+    assert replay.json()["item"]["id"] == payment.json()["item"]["id"]
+    assert replay.json()["item"]["status"] == "refunded"
+    assert replay.json()["reserved"] is False
+    _, other = _register_user(client)
+    denied = client.post(f"{url}/payment-intents", headers={**payment_headers, **other},
+                         json={"payment_method": "credits"})
+    assert denied.status_code == 404
+    payload = {"workflow_slug": run["workflow_slug"], "inputs": run["inputs"], "require_model_result": True}
+    for credentials, expected in [(headers, 200), (other, 404)]:
+        duplicate = client.post("/v1/workflow-store/runs", json=payload,
+                                headers={**credentials, "Idempotency-Key": run_key})
+        assert duplicate.status_code == expected, duplicate.text
+        if expected == 200:
+            assert duplicate.json()["status"] == "failed"
+    assert client.post(f"{url}/execute", headers=headers).status_code == 400
+    assert _user_balance(client, user["id"], headers=headers) == 100
+    repeat = client.post(f"{url}/repeat", headers=headers)
+    assert repeat.status_code == 201
+    assert repeat.json()["receipt"]["proof"]["require_model_result"] is True
 
 
 def test_marketplace_repeat_baseline(client, monkeypatch):
@@ -80,7 +129,7 @@ def test_marketplace_repeat_baseline(client, monkeypatch):
     monkeypatch.setattr(llm, "_call_with_retry", successful_provider)
     user, headers = _register_user(client)
     _deposit_user_credits(client, amount="100", headers=headers)
-    first = _create_workflow_run(client, headers=headers)
+    first = _create_workflow_run(client, headers=headers, require_model=True)
     path = "/v1/workflow-store/runs"
     ids = [first["id"]]
     for i in range(2):
