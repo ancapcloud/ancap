@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] P1 AI catalog needs migration 107 and live operator verification. No paid third-party routing or provider transfers enabled.
+
 [x] Read-only ACP baseline and repeat purchase regression on isolated PostgreSQL.
 [x] Shadow fee allocation with 50/50 savings. Live settlement unchanged.
 [x] P1 opt-in model-required ACP orders tested locally. Production rollout pending.

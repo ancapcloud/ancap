@@ -1,0 +1,182 @@
+"""Only the owner's Anthropic connector may be used for a synthetic check."""
+
+import asyncio
+import secrets
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from time import monotonic
+
+import httpx
+from cryptography.exceptions import InvalidTag
+from fastapi import HTTPException
+from sqlalchemy import delete, select, update
+from sqlalchemy.dialects.postgresql import insert
+
+from app.db.models import AIProviderListing as Listing, WorkflowConnection as Connection
+from app.schemas.ai_providers import ModelEstimate, ModelOffer, ProviderView
+from app.services.eur_pricing import eur_to_acp
+from app.services.marketplace_quote import allocate, QuoteLine
+from app.services.racp_decimal import RACP_PER_ACP
+from app.services.llm import _call_teneta_claude, workflow_provider_credentials
+from app.services.workflow_ops_support import unseal
+
+TTL = timedelta(hours=24)
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def view(row):
+    result = ProviderView.model_validate(row)
+    if result.status in ("verified", "published") and result.checked_at <= now() - TTL:
+        result.status = "expired"
+    return result
+
+
+def owned(owner):
+    return (
+        select(Listing, Connection)
+        .join(Connection)
+        .where(Connection.owner_user_id == owner, Connection.kind == "anthropic")
+    )
+
+
+async def register(session, owner, body):
+    connection = await session.scalar(
+        select(Connection)
+        .where(
+            Connection.id == str(body.connection_id),
+            Connection.owner_user_id == owner,
+            Connection.kind == "anthropic",
+        )
+        .with_for_update()
+    )
+    if not connection:
+        raise HTTPException(404, "Model connection not found")
+    stmt = (
+        insert(Listing)
+        .values(
+            connection_id=connection.id,
+            model=connection.config_json.get("model", "claude-sonnet-4-6"),
+            price_eur=body.price_eur,
+            status="pending",
+        )
+        .on_conflict_do_nothing(index_elements=[Listing.connection_id])
+        .returning(Listing)
+    )
+    row = await session.scalar(stmt)
+    if not row:
+        raise HTTPException(409, "Connection already registered")
+    return view(row)
+
+
+async def mine(session, owner):
+    return [
+        view(row)
+        for row in (await session.scalars(owned(owner).order_by(Listing.id))).all()
+    ]
+
+
+async def remove(session, owner, listing_id):
+    connections = select(Connection.id).where(Connection.owner_user_id == owner)
+    removed = await session.scalar(
+        delete(Listing)
+        .where(Listing.id == str(listing_id), Listing.connection_id.in_(connections))
+        .returning(Listing.id)
+    )
+    if not removed:
+        raise HTTPException(404, "Offer not found")
+
+
+async def probe(connection, model):
+    challenge = secrets.token_hex(8)
+    key = unseal(connection.secret_box, connection.owner_user_id)
+    if not key.strip():
+        return False
+    token = workflow_provider_credentials.set(
+        {"api_key": key, "model": model, "max_tokens": 40}
+    )
+    try:
+        text, payload = await asyncio.wait_for(
+            _call_teneta_claude(
+                f"Reply with only this exact code: {challenge}", timeout=10
+            ),
+            timeout=12,
+        )
+        return text.strip() == challenge and payload.get("stop_reason") == "end_turn"
+    finally:
+        workflow_provider_credentials.reset(token)
+
+
+async def check(session, owner, listing_id, publish):
+    pair = (
+        await session.execute(owned(owner).where(Listing.id == str(listing_id)))
+    ).one_or_none()
+    if not pair:
+        raise HTTPException(404, "Offer not found")
+    listing, connection = pair
+    stamp = now()
+    start = monotonic()
+    try:
+        passed = await probe(connection, listing.model)
+    except (
+        httpx.HTTPError,
+        TimeoutError,
+        ValueError,
+        InvalidTag,
+        RuntimeError,
+        KeyError,
+        TypeError,
+        AttributeError,
+    ):
+        passed = False
+    status = ("published" if publish else "verified") if passed else "failed"
+    # Ignore stale responses if a newer probe finished first or the offer was removed.
+    stmt = (
+        update(Listing)
+        .where(
+            Listing.id == str(listing_id),
+            (Listing.checked_at.is_(None) | (Listing.checked_at < stamp)),
+        )
+        .values(
+            status=status,
+            checked_at=stamp,
+            latency_ms=int((monotonic() - start) * 1000),
+        )
+        .returning(Listing)
+    )
+    refreshed = await session.scalar(stmt.execution_options(populate_existing=True))
+    if not refreshed:
+        raise HTTPException(409, "Offer changed during verification")
+    return view(refreshed)
+
+
+async def catalog(session, offset, limit):
+    rows = await session.scalars(
+        select(Listing)
+        .where(Listing.status == "published", Listing.checked_at > now() - TTL)
+        .order_by(Listing.price_eur, Listing.id)
+        .offset(offset)
+        .limit(limit)
+    )
+    return [public_offer(row) for row in rows]
+
+
+def public_offer(row):
+    """Estimate a standalone request in hundredths of ACP, with no tier discount."""
+    charge = eur_to_acp(row.price_eur)
+    (line,) = allocate([QuoteLine(str(row.id), "ai", int(charge * 100))])
+    return ModelOffer(
+        id=row.id,
+        model=row.model,
+        price_eur=row.price_eur,
+        checked_at=row.checked_at,
+        latency_ms=row.latency_ms,
+        per_request=ModelEstimate(
+            charge_acp=charge,
+            racp_equivalent=charge * RACP_PER_ACP,
+            fee_acp=Decimal(line.platform_fee).scaleb(-2),
+            provider_acp=Decimal(line.payout).scaleb(-2),
+        ),
+    )

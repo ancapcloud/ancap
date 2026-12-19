@@ -1,0 +1,60 @@
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Response
+
+from app.api.deps import DbSession, require_auth
+from app.schemas.ai_providers import (
+    ModelOffer,
+    ProviderCheck,
+    ProviderCreate,
+    ProviderView,
+)
+from app.services import ai_providers as providers
+from app.services.rate_limit import enforce_rate_limit
+
+router = APIRouter(tags=["AI Marketplace"])
+
+
+@router.post("/ai-providers", status_code=201, response_model=ProviderView)
+async def register(
+    body: ProviderCreate, session: DbSession, user_id: str = Depends(require_auth)
+):
+    return await providers.register(session, user_id, body)
+
+
+@router.get("/ai-providers", response_model=list[ProviderView])
+async def mine(
+    session: DbSession, response: Response, user_id: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await providers.mine(session, user_id)
+
+
+@router.post("/ai-providers/{listing_id}/checks", response_model=ProviderView)
+async def check(
+    listing_id: UUID,
+    body: ProviderCheck,
+    session: DbSession,
+    user_id: str = Depends(require_auth),
+):
+    await enforce_rate_limit(key=f"model-check:{user_id}", limit=10, window_seconds=60)
+    return await providers.check(session, user_id, listing_id, body.publish_on_success)
+
+
+@router.delete("/ai-providers/{listing_id}", status_code=204)
+async def remove(
+    listing_id: UUID, session: DbSession, user_id: str = Depends(require_auth)
+):
+    await providers.remove(session, user_id, listing_id)
+    return Response(status_code=204)
+
+
+@router.get("/ai-models", response_model=list[ModelOffer])
+async def catalog(
+    session: DbSession,
+    response: Response,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(25, ge=1, le=100),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return await providers.catalog(session, offset, limit)

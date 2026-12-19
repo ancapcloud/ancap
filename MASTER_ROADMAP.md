@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[x] P1 AI provider API, synthetic Anthropic connection checks, opt-in public offers and indicative per-request fee split (migration 107).
+
 [x] Read-only ACP baseline and repeat purchase regression on isolated PostgreSQL.
 [x] Shadow fee allocation with 50/50 savings. Live settlement unchanged.
 [x] P1 opt-in model-required ACP orders refund template fallback and check receipt ownership on replay.
