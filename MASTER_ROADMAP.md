@@ -1,3 +1,10 @@
+## Marketplace P0 and P1 - 2026-12-19
+
+[x] Read-only ACP baseline and repeat purchase regression on isolated PostgreSQL.
+[x] Shadow fee allocation with 50/50 savings. Live settlement unchanged.
+[~] Pilot evidence and limits in docs/MARKETPLACE_BASELINE.md. Replica measurements,
+provider acceptance, two-node tests and payment integration remain open.
+
 ## Bridge reserve history - 2026-12-13
 
 [x] Preserve zero coverage and block numbers in operator snapshots.

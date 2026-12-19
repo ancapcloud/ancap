@@ -1,0 +1,30 @@
+# ANCAP marketplace baseline
+
+## Read-only measurements
+
+Run `python -m scripts.marketplace_baseline --until 2026-12-01T00:00:00Z` from the repository root with DATABASE_URL pointing to an authorized PostgreSQL analytics replica. The command uses a read-only transaction with a 60-second statement timeout. Use a replica with test buyers removed. Avoid exporting the underlying rows. The query reads all earlier captures into memory to recognize first purchases. Size the replica and reporting job before running against a large production dataset.
+
+The report covers the preceding 30 days, excluding the upper bound. Refunds and operation states reflect the current snapshot. Re-running after a refund can change an earlier period. It covers ACP workflow charges only. Top-ups, external settlements and standalone compute sales are outside this baseline.
+
+- Direct demand requires a completed run, matching buyer, currency, ledger amount and captured intent without a refund, plus a successful model response without template fallback. A second purchase of the same slug by the same buyer qualifies whether created via catalog or Repeat. Count each run once. Investigate duplicate captures before relying on totals.
+- Retention covers buyers whose first verified direct purchase was in the previous 30-day window. Count another direct purchase of any slug strictly within 30 days of that first purchase. Report numerator and denominator separately.
+- Studio can store a scheduled operation as manual. Read the scheduled flag from its snapshot. Count approved or completed operations once, summing their captured step values. Count bundles once per checkout. A partial bundle can contribute verified items only. These groups are separate from direct repeat demand. Expired snapshots may no longer establish attribution.
+- Unverified ACP includes captured fallback, incomplete and unattributed results. The store can capture after template generation. Studio refunds failed model steps. Review both paths before enabling new settlement rules.
+- Known fees use recorded intent metadata. Today gross funds move to the platform account. Metadata alone does not establish a provider payout. For a cost-adjusted estimate pass --costs-acp only with reconciled total expenses for the verified subset, excluding supplier amounts already deducted from gross. Missing fees, duplicate captures or absent costs leave net_acp null. This is not a full financial statement.
+
+## Pilot acceptance samples
+
+| Audience | Synthetic input | Required output | Repeat check |
+| --- | --- | --- | --- |
+| Shop | Two dated lists, product A at EUR 10 then 12 | A, both timestamps, both prices, +20%, two source references | Replace 12 with 9 and expect -10% |
+| Creator | Two supplied announcements with dates | Two drafts with attribution and dates, no publication | Replace one item and check stale copy is absent |
+| Developer | Release notes v1 and v2, one API removed | Version pair, removed API, source reference | Add v3 restoring the API and update status |
+| Web3 team | Project release and two copies of one update | One dated update per distinct event with public references | Add another event and expect exactly one new entry |
+
+## Pricing comparison
+
+The isolated calculator in app/services/marketplace_quote.py accepts amounts in a single integer accounting unit and discounts in basis points. Callers must group by recipient and service before quoting. Never include a GPU twice if its cost is bundled into an AI line. At EUR 10, the example splits 1,000 ACP into 200/500/300. A 200 basis-point AI discount yields 995 charged, 85 retained and 170/455/285 allocated. No production fee or transfer is changed.
+
+## Remaining release gates
+
+Measure a sanitized live baseline, verify the sample outputs against real providers, exercise two independent nodes and validate provider permissions. Compare new quotes against historical receipts before enabling payouts. Keep legacy obligations unchanged. Validate acceptance, retries, disputes and refunds in both store and Studio before introducing paid third-party routing.
