@@ -66,6 +66,52 @@ def _create_workflow_run(client, headers=None):
     return res.json()
 
 
+def test_marketplace_repeat_baseline(client, monkeypatch):
+    from datetime import datetime, timezone
+
+    from sqlalchemy import create_engine, text
+
+    from app.services import llm
+    from app.services.marketplace_baseline import CAPTURES, summarize
+
+    async def successful_provider(provider, prompt):
+        return '{"deliverable":{"summary":"Sample overview"}}', {}, 0, "ok", None
+
+    monkeypatch.setattr(llm, "_call_with_retry", successful_provider)
+    user, headers = _register_user(client)
+    _deposit_user_credits(client, amount="100", headers=headers)
+    first = _create_workflow_run(client, headers=headers)
+    path = "/v1/workflow-store/runs"
+    ids = [first["id"]]
+    for i in range(2):
+        if i:
+            repeat = client.post(f"{path}/{ids[0]}/repeat", headers=headers)
+            assert repeat.status_code == 201, repeat.text
+            ids.append(repeat.json()["id"])
+            assert ids[1] != ids[0]
+        url = f"{path}/{ids[i]}"
+        payment = client.post(f"{url}/payment-intents", headers=headers,
+                              json={"payment_method": "credits"})
+        assert payment.status_code == 201, payment.text
+        response = client.post(f"{url}/execute", headers=headers)
+        assert response.status_code == 200, response.text
+        proof = response.json()["item"]["receipt"]["proof"]
+        assert proof["llm_usage"]["status"] == "succeeded"
+        assert proof["payment_intent_status"] == "captured"
+
+    engine = create_engine(str(get_settings().database_url).replace("+asyncpg", ""))
+    try:
+        with engine.connect() as conn:
+            now = datetime.now(timezone.utc)
+            rows = conn.execute(text(CAPTURES), {"until": now}).mappings()
+            report = summarize((row for row in rows if str(row["buyer"]) == user["id"]), now)
+    finally:
+        engine.dispose()
+    assert report["direct_orders"] == 2
+    assert report["direct_repeats"] == 1
+    assert Decimal(report["verified_gmv_acp"]) == 100 - _user_balance(client, user["id"], headers=headers)
+
+
 def test_workflow_payment_intent_reserves_and_captures_credits(client):
     user, headers = _register_user(client)
     _deposit_user_credits(client, amount="20", currency="ACP", headers=headers)
