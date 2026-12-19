@@ -18,6 +18,7 @@ class ProjectWrite(BaseModel):
 
 class WorkflowStep(BaseModel):
     slug: str = Field(min_length=1, max_length=100)
+    model_offer_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$")
     inputs: dict[str, Any] = Field(default_factory=dict)
 
 

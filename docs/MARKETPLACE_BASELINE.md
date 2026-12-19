@@ -43,6 +43,16 @@ Apply Alembic revision 107_ai_provider_listings before enabling this API. This p
 4. Set publish_on_success to true on a check to list the offer for up to 24 hours. Omitting it makes a successful check private, including on recheck. Failure removes the offer from public results. GET /v1/ai-models lists published offers in ascending EUR price order, with offset and limit (1–100, default 25). The per_request estimates use standard AI pricing without discounts. For €0.13 the estimate is 13 ACP (130 rACP equivalent), including a 1.30 ACP fee and 11.70 ACP provider share.
 5. DELETE /v1/ai-providers/{id} removes the listing while preserving the private connection. Re-register to change price. Deleting the connection also removes its offer. Rolling back migration 107 drops the listings table. Preserve any needed listing data before a rollback.
 
+## P1 Studio step selection
+
+Open the builder in /ai/studio. The model selector for each step lists your verified and published Anthropic offers and up to 100 public offers. Leaving it blank inherits the workflow-level connection or ANCAP. Saving stores the optional model_offer_id on the step in that version. Previously published versions remain unchanged.
+
+An owned offer overrides the workflow-level connection for that step only. The existing workflow fee still applies and the provider may bill the owner's key. The public listing price is a comparison estimate and is not added to the checkout. The worker records the selected offer ID in the step receipt without the key.
+
+Third-party public listings are draft comparisons only. Publication and test execution are blocked until the author replaces those selections. Private listings from another account cannot be selected. Export and import remove model bindings. Explicitly reconnect after import.
+
+Verification is checked at save, publication, enqueue and before the worker starts the selected step. An unavailable offer stops execution without substituting a provider or charging the blocked step. Earlier completed steps keep their charges. Scheduled submissions rejected at enqueue disable the schedule. Recheck the offer and re-enable the schedule if needed.
+
 ## Pricing comparison
 
 The isolated calculator in app/services/marketplace_quote.py accepts amounts in a single integer accounting unit and discounts in basis points. Callers must group by recipient and service before quoting. Never include a GPU twice if its cost is bundled into an AI line. At EUR 10, the example splits 1,000 ACP into 200/500/300. A 200 basis-point AI discount yields 995 charged, 85 retained and 170/455/285 allocated. No production fee or transfer is changed.

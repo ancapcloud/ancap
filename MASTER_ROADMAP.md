@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[x] Studio versions support per-step owned AI offers. Third-party listings can be compared in drafts only.
+
 [x] /ai/models catalog and seller controls in five languages, linked from Studio and Workflows. Private checks and public listing are distinct actions.
 
 [x] P1 AI provider API, synthetic Anthropic connection checks, opt-in public offers and indicative per-request fee split (migration 107).

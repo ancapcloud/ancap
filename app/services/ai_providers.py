@@ -152,6 +152,46 @@ async def check(session, owner, listing_id, publish):
     return view(refreshed)
 
 
+async def resolve_step_offer(session, owner, offer_id, *, draft=False):
+    """Public offers are available for comparison only until provider settlement exists."""
+    pair = (
+        await session.execute(
+            select(Listing, Connection.owner_user_id)
+            .join(Connection)
+            .where(
+                Listing.id == offer_id,
+                Listing.status.in_(("published", "verified")),
+                Listing.checked_at > now() - TTL,
+                Connection.kind == "anthropic",
+            )
+        )
+    ).one_or_none()
+    if pair:
+        listing, seller = pair
+        if str(seller) == str(owner):
+            connection = await session.scalar(
+                select(Connection).where(
+                    Connection.id == listing.connection_id,
+                    Connection.owner_user_id == str(owner),
+                    Connection.kind == "anthropic",
+                )
+            )
+            if connection and listing.model == connection.config_json.get(
+                "model", "claude-sonnet-4-6"
+            ):
+                return connection
+        elif listing.status == "published":
+            if draft:
+                return None
+            raise HTTPException(
+                409, "Third-party offers are available for draft comparison only"
+            )
+    raise HTTPException(
+        409,
+        "Model offer unavailable or expired. Refresh verification or change the step.",
+    )
+
+
 async def catalog(session, offset, limit):
     rows = await session.scalars(
         select(Listing)

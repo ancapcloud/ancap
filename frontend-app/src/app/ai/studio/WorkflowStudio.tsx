@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { workflowOpsCopy } from "@/locales/workflowOps";
 import { aiMarket } from "@/locales/aiMarket";
 import { ResearchPanel } from "./ResearchPanel";
+import { StepModel, useStepOffers } from "./StepModel";
 import { researchPacketCopy, researchClientExportCopy } from "@/locales/researchOps";
 import {
   downloadWorkflowJson,
@@ -37,7 +38,7 @@ type Connection = {
 type Definition = {
   name: string;
   project_id: string;
-  steps: { slug: string; inputs: Record<string, unknown> }[];
+  steps: { slug: string; inputs: Record<string, unknown>; model_offer_id?: string }[];
   inputs: Record<string, unknown>;
   coin_ids: string[];
   require_review: boolean;
@@ -114,12 +115,14 @@ const panel =
 export function WorkflowStudio() {
   const { lang } = useLanguage();
   const c = workflowOpsCopy[lang];
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
   const [tab, setTab] = useState("trial"),
     [data, setData] = useState<Workspace>(emptyWorkspace),
     [catalog, setCatalog] = useState<CatalogItem[]>([]),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
+  const offers = useStepOffers(tab === "builder", user?.id);
+  const [stepModels, setStepModels] = useState<string[]>([""]);
   const [projectId, setProjectId] = useState(""),
     [projectName, setProjectName] = useState(""),
     [context, setContext] = useState(""),
@@ -230,6 +233,7 @@ export function WorkflowStudio() {
     selectProject(d.project_id);
     setSteps(d.steps.map((s) => s.slug));
     setStepInputs(d.steps.map((s) => s.inputs || {}));
+    setStepModels(d.steps.map(s => id ? s.model_offer_id || "" : ""));
     setExtraInputs(d.inputs || {});
     setTask(String(d.inputs?.task_description || ""));
     setAssets(d.coin_ids.join(", "));
@@ -257,7 +261,10 @@ export function WorkflowStudio() {
   const definition = (): Definition => ({
     name: autoName,
     project_id: projectId,
-    steps: steps.map((slug, i) => ({ slug, inputs: stepInputs[i] || {} })),
+    steps: steps.map((slug, i) => ({
+      slug, inputs: stepInputs[i] || {},
+      ...(stepModels[i] ? { model_offer_id: stepModels[i] } : {}),
+    })),
     inputs: {
       ...extraInputs,
       project_name: project?.name || projectName,
@@ -817,6 +824,7 @@ export function WorkflowStudio() {
                     setAutoName("");
                     setSteps(["token-listing-pack"]);
                     setStepInputs([{}]);
+                    setStepModels([""]);
                     setExtraInputs({});
                     setTask("");
                     setConnectionIds([]);
@@ -902,6 +910,11 @@ export function WorkflowStudio() {
                           [n[i - 1], n[i]] = [n[i], n[i - 1]];
                           return n;
                         });
+                        setStepModels((values) => {
+                          const n = [...values];
+                          [n[i - 1], n[i]] = [n[i], n[i - 1]];
+                          return n;
+                        });
                         setSteps((s) => {
                           const n = [...s];
                           [n[i - 1], n[i]] = [n[i], n[i - 1]];
@@ -916,11 +929,15 @@ export function WorkflowStudio() {
                       disabled={!isOwner || steps.length === 1}
                       onClick={() => {
                         setStepInputs((s) => s.filter((_, j) => j !== i));
+                        setStepModels((s) => s.filter((_, j) => j !== i));
                         setSteps((s) => s.filter((_, j) => j !== i));
                       }}
                     >
                       {c.remove}
                     </button>
+                    <StepModel choices={offers} connections={data.connections} index={i}
+                      disabled={!isOwner} value={stepModels[i] || ""}
+                      update={(id) => setStepModels(values => values.map((v, j) => j === i ? id : v))} />
                   </li>
                 ))}
               </ol>
@@ -930,6 +947,7 @@ export function WorkflowStudio() {
                 onClick={() => {
                   setSteps((s) => [...s, "token-listing-pack"]);
                   setStepInputs((s) => [...s, {}]);
+                  setStepModels((s) => [...s, ""]);
                 }}
               >
                 {c.addStep}
