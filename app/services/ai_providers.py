@@ -1,9 +1,9 @@
 """Only the owner's Anthropic connector may be used for a synthetic check."""
 
 import asyncio
-from collections import Counter
 import secrets
-from datetime import datetime, timedelta, timezone
+from collections import Counter
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from time import monotonic
 
@@ -13,7 +13,8 @@ from fastapi import HTTPException
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from app.db.models import AIProviderListing as Listing, WorkflowConnection as Connection
+from app.db.models import AIProviderListing as Listing
+from app.db.models import WorkflowConnection as Connection
 from app.schemas.ai_providers import (
     DraftEstimate,
     ModelEstimate,
@@ -21,16 +22,16 @@ from app.schemas.ai_providers import (
     ProviderView,
 )
 from app.services.eur_pricing import eur_to_acp
-from app.services.marketplace_quote import allocate, QuoteLine
-from app.services.racp_decimal import RACP_PER_ACP
 from app.services.llm import _call_teneta_claude, workflow_provider_credentials
+from app.services.marketplace_quote import QuoteLine, allocate
+from app.services.racp_decimal import RACP_PER_ACP
 from app.services.workflow_ops_support import unseal
 
 TTL = timedelta(hours=24)
 
 
 def now():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def view(row):
@@ -200,6 +201,13 @@ async def resolve_step_offer(session, owner, offer_id, *, draft=False):
 
 async def estimate_draft(session, owner, body):
     """Price external calls only. No prompts, provider calls, reservations or transfers."""
+    estimate, _, _ = await draft_terms(session, owner, body)
+    return estimate
+
+
+async def draft_terms(session, owner, body):
+    from dataclasses import asdict
+
     counts = Counter(str(offer) for offer in body.offer_ids)
     pairs = (
         await session.execute(
@@ -212,6 +220,7 @@ async def estimate_draft(session, owner, body):
                 Connection.kind == "anthropic",
                 Connection.owner_user_id != str(owner),
             )
+            .order_by(Listing.id)
         )
     ).all()
     if len(pairs) != len(counts):
@@ -226,7 +235,7 @@ async def estimate_draft(session, owner, body):
         [QuoteLine(seller, "ai", amount) for seller, amount in amounts.items()]
     )
     charge = Decimal(sum(line.charge for line in lines)).scaleb(-2)
-    return DraftEstimate(
+    estimate = DraftEstimate(
         requests=len(body.offer_ids) * body.rows,
         price_eur=eur,
         charge_acp=charge,
@@ -234,6 +243,21 @@ async def estimate_draft(session, owner, body):
         fee_acp=Decimal(sum(line.platform_fee for line in lines)).scaleb(-2),
         provider_acp=Decimal(sum(line.payout for line in lines)).scaleb(-2),
     )
+    terms = {
+        "offers": [
+            {
+                "id": str(o.id),
+                "model": o.model,
+                "seller": str(s),
+                "connection": str(o.connection_id),
+                "price_eur": str(o.price_eur),
+            }
+            for o, s in pairs
+        ],
+        "allocations_acp_hundredths": [asdict(line) for line in lines],
+        "estimate": estimate.model_dump(mode="json"),
+    }
+    return estimate, terms, min(o.checked_at + TTL for o, _ in pairs)
 
 
 async def catalog(session, offset, limit):

@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] P1 saved AI estimates require migration 108 before API rollout. Verify buyer-only reads and stale quotes after seller withdrawal. No ACP reservation.
+
 [x] [Marketplace roadmap](docs/MARKETPLACE_ROADMAP_RU.md) tracks rollout boundaries. External estimates never reserve or transfer funds.
 
 [~] Local step routing requires a current owned verification. Test publication, expiry and scheduled runs with a real provider before rollout.

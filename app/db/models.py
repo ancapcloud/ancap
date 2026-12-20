@@ -3675,6 +3675,17 @@ class WorkflowConnection(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
 
 
+class AIModelQuote(Base):
+    __tablename__ = "ai_model_quotes"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    buyer_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    request_id = Column(UUID(as_uuid=False), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    terms = Column(JSONB, nullable=False)
+    __table_args__ = (UniqueConstraint("buyer_id", "request_id", name="uq_ai_quote_request"),)
+
+
 class AIProviderListing(Base):
     __tablename__ = "ai_provider_listings"
     id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)

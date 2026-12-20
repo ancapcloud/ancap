@@ -41,6 +41,18 @@ class DraftEstimate(ModelEstimate):
     price_eur: Decimal
 
 
+class QuoteRequest(DraftEstimateRequest):
+    request_id: UUID
+
+
+class SavedQuote(QuoteRequest):
+    id: UUID
+    created_at: datetime
+    expires_at: datetime
+    status: Literal["current", "expired", "unavailable", "changed"]
+    estimate: DraftEstimate
+
+
 class ModelOffer(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID

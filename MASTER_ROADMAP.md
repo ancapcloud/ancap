@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[x] P1 buyer-only AI quote snapshots and revalidation (migration 108). Reservation and acceptance remain open.
+
 [x] [Marketplace roadmap](docs/MARKETPLACE_ROADMAP_RU.md) and server-side draft estimates for external step costs across batch rows.
 
 [x] Studio versions support per-step owned AI offers. Third-party listings can be compared in drafts only.

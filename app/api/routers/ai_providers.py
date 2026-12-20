@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
 
-from app.api.deps import DbSession, require_auth
+from app.api.deps import CommittedDbSession, DbSession, require_auth
 from app.schemas.ai_providers import (
     DraftEstimate,
     DraftEstimateRequest,
@@ -10,11 +10,37 @@ from app.schemas.ai_providers import (
     ProviderCheck,
     ProviderCreate,
     ProviderView,
+    QuoteRequest,
+    SavedQuote,
 )
 from app.services import ai_providers as providers
+from app.services import ai_quotes
 from app.services.rate_limit import enforce_rate_limit
 
 router = APIRouter(tags=["AI Marketplace"])
+
+
+@router.post("/ai-models/quotes", response_model=SavedQuote)
+async def save_quote(
+    body: QuoteRequest,
+    session: CommittedDbSession,
+    response: Response,
+    user_id: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    await enforce_rate_limit(key=f"model-quote:{user_id}", limit=30, window_seconds=60)
+    return await ai_quotes.save(session, user_id, body)
+
+
+@router.get("/ai-models/quotes/{quote_id}", response_model=SavedQuote)
+async def read_quote(
+    quote_id: UUID,
+    session: DbSession,
+    response: Response,
+    user_id: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await ai_quotes.read(session, user_id, quote_id)
 
 
 @router.post("/ai-models/estimate", response_model=DraftEstimate)

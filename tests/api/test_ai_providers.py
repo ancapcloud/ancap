@@ -5,7 +5,6 @@ import pytest
 
 from app.services import ai_providers as providers
 
-
 ROOT = "/v1/ai-providers"
 CONNECTIONS = "/v1/workflow-ops/connections"
 SECRET = "test-only-provider-credential"
@@ -52,6 +51,49 @@ def catalog(client):
     assert response.status_code == 200
     assert SECRET not in response.text and "Private account label" not in response.text
     return {row["id"]: row for row in response.json()}
+
+
+def test_saved_quote(client, offer, monkeypatch):
+    owner, connection, key = offer
+    buyer = register(client)
+
+    async def passed(*args):
+        return True
+
+    monkeypatch.setattr(providers, "probe", passed)
+    published = client.post(
+        f"{ROOT}/{key}/checks",
+        headers=owner,
+        json={"confirm_provider_call": True, "publish_on_success": True},
+    )
+    assert published.status_code == 200
+    url = "/v1/ai-models/quotes"
+    body = {"request_id": str(uuid4()), "offer_ids": [key, key], "rows": 2}
+    response = client.post(url, headers=buyer, json=body)
+    assert response.status_code == 200, response.text
+    saved = response.json()
+    path = url + "/" + saved["id"]
+    assert saved["status"] == "current"
+    assert saved["estimate"]["charge_acp"] == "52.00"
+    assert (
+        SECRET not in response.text and connection["connection_id"] not in response.text
+    )
+    assert client.get(path, headers=owner).status_code == 404
+    replay = client.post(url, headers=buyer, json=body)
+    assert replay.json() == saved
+    conflict = client.post(url, headers=buyer, json={**body, "rows": 1})
+    assert conflict.status_code == 409
+    with monkeypatch.context() as patch:
+        patch.setattr(providers, "RACP_PER_ACP", 11)
+        changed = client.get(path, headers=buyer).json()
+        assert changed == {**saved, "status": "changed"}
+    removed = client.delete(f"{ROOT}/{key}", headers=owner)
+    assert removed.status_code == 204
+    assert client.get(path, headers=buyer).json() == {**saved, "status": "unavailable"}
+    future = providers.now() + timedelta(minutes=16)
+    monkeypatch.setattr(providers, "now", lambda: future)
+    expired = client.post(url, headers=buyer, json=body)
+    assert expired.json() == {**saved, "status": "expired"}
 
 
 def test_listing_access(client, offer):
