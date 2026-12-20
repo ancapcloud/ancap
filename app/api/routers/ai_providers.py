@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 
 from app.api.deps import (
     CommittedDbSession,
@@ -10,6 +10,7 @@ from app.api.deps import (
 )
 from app.schemas.ai_providers import (
     BuyerOrder,
+    CallBudget,
     DisputeResolution,
     DraftEstimate,
     DraftEstimateRequest,
@@ -19,17 +20,45 @@ from app.schemas.ai_providers import (
     OrderView,
     PaidConsent,
     PaidRequest,
+    PaidWorkflow,
     ProviderCheck,
     ProviderCreate,
     ProviderView,
     QuoteRequest,
     SavedQuote,
 )
-from app.services import ai_execution, ai_orders, ai_quotes
+from app.services import ai_execution, ai_orders, ai_quotes, paid_workflows
 from app.services import ai_providers as providers
 from app.services.rate_limit import enforce_rate_limit
 
 router = APIRouter(tags=["AI Marketplace"])
+
+
+@router.post("/ai-providers/{listing_id}/budget", response_model=ProviderView)
+async def call_budget(
+    listing_id: UUID,
+    body: CallBudget,
+    session: CommittedDbSession,
+    user_id: str = Depends(require_auth),
+):
+    return await ai_execution.consent(session, user_id, listing_id, body.calls)
+
+
+@router.post(
+    "/ai-models/quotes/{quote_id}/workflow", response_model=BuyerOrder, status_code=202
+)
+async def start_workflow(
+    quote_id: UUID,
+    body: PaidWorkflow,
+    tasks: BackgroundTasks,
+    user_id: str = Depends(require_auth),
+):
+    await enforce_rate_limit(key=f"paid-model:{user_id}", limit=10, window_seconds=60)
+    order = await paid_workflows.start(user_id, quote_id, body)
+    tasks.add_task(
+        paid_workflows.run, quote_id, [step.instruction for step in body.steps]
+    )
+    return order
 
 
 @router.post("/ai-providers/{listing_id}/consent", response_model=ProviderView)

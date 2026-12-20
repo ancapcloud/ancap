@@ -87,6 +87,25 @@ class PaidConsent(BaseModel):
     allow_one_call: bool = Field(strict=True)
 
 
+class CallBudget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    calls: int = Field(strict=True, ge=0, le=100)
+
+
+class PaidStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    offer_id: UUID
+    fallback_id: UUID | None = None
+    instruction: str = Field(min_length=1, max_length=500)
+
+
+class PaidWorkflow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    steps: list[PaidStep] = Field(min_length=2, max_length=5)
+    confirmed_acp: Decimal = Field(gt=0, decimal_places=2)
+    confirm_external_review_48h: bool = Field(strict=True)
+
+
 class PaidRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     offer_id: UUID
@@ -96,6 +115,7 @@ class PaidRequest(BaseModel):
 
 
 class BuyerOrder(OrderView):
+    executed_offers: list[UUID] = Field(default_factory=list)
     answer: str | None
     model: str
     receipt: UUID | None
@@ -113,6 +133,7 @@ class ModelOffer(BaseModel):
 
 
 class ProviderView(BaseModel):
+    calls_left: int = 0
     paid_consent_at: datetime | None = None
     paid_enabled: bool = False
     model_config = ConfigDict(from_attributes=True)

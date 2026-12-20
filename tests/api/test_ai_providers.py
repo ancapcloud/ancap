@@ -26,6 +26,10 @@ def register(client):
 
 @pytest.fixture
 def offer(client):
+    return make_offer(client, SECRET)
+
+
+def make_offer(client, secret):
     headers = register(client)
     response = client.post(
         CONNECTIONS,
@@ -33,7 +37,7 @@ def offer(client):
         json={
             "name": "Private account label",
             "kind": "anthropic",
-            "secret": SECRET,
+            "secret": secret,
             "config": {"model": "test-model"},
         },
     )
@@ -391,6 +395,140 @@ def test_paid_execution(client, offer, monkeypatch, outcome):
             f"{orders}/{qid}/decision", headers=buyer, json={"action": "accept"}
         )
         assert accepted.json()["status"] == "paid"
+
+
+@pytest.mark.parametrize("fail_all", [False, True])
+def test_paid_workflow(client, monkeypatch, fail_all):
+    import asyncio
+    from decimal import Decimal
+    from uuid import UUID
+
+    from app.config import get_settings
+    from app.db.models import AIModelQuote, LedgerEventTypeEnum
+    from app.db.session import SessionLocal
+    from app.services import ai_execution, ledger, paid_workflows
+
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+
+    async def passed(*args):
+        return True
+
+    monkeypatch.setattr(providers, "probe", passed)
+    buyer = register(client)
+    ids = []
+    owners = []
+    for i in range(3):
+        owner, _, oid = make_offer(client, SECRET + str(i))
+        owners.append(owner)
+        ids.append(oid)
+        p = client.post(
+            f"{ROOT}/{oid}/checks",
+            headers=owner,
+            json={"confirm_provider_call": True, "publish_on_success": True},
+        )
+        assert p.status_code == 200
+        budget = client.post(
+            f"{ROOT}/{oid}/budget", headers=owner, json={"calls": i + 1}
+        )
+        assert budget.json()["calls_left"] == i + 1
+    a, b, c = ids
+    quotes = "/v1/ai-models/quotes"
+
+    def quote(steps):
+        return client.post(
+            quotes, headers=buyer, json={"request_id": str(uuid4()), "offer_ids": steps}
+        ).json()["id"]
+
+    key = quote([a, c])
+
+    async def setup():
+        async with SessionLocal.begin() as s:
+            q = await s.get(AIModelQuote, key)
+            alt = await s.get(AIModelQuote, backup_key)
+            sellers = {
+                o["id"]: o["seller"] for o in q.terms["offers"] + alt.terms["offers"]
+            }
+            accounts = [
+                await ledger.get_or_create_account(s, "user", UUID(str(uid)))
+                for uid in [q.buyer_id, *(sellers[x] for x in ids)]
+            ]
+            await ledger.append_event(
+                s,
+                LedgerEventTypeEnum.deposit,
+                "ACP",
+                Decimal(26),
+                dst_account_id=accounts[0].id,
+            )
+            return [x.id for x in accounts]
+
+    backup_key = quote([b])
+    accounts = asyncio.run(setup())
+
+    async def balances():
+        async with SessionLocal.begin() as s:
+            return [
+                (await ledger.balance_for_account(s, aid, "ACP")).get("ACP", 0)
+                for aid in accounts
+            ]
+
+    before = asyncio.run(balances())
+    calls = []
+
+    async def invoke(secret, model, prompt):
+        calls.append((secret, prompt))
+        if secret == SECRET + "0" or fail_all:
+            return None
+        return "intermediate" if secret == SECRET + "1" else "final"
+
+    monkeypatch.setattr(ai_execution, "invoke", invoke)
+    body = {
+        "confirmed_acp": "26",
+        "confirm_external_review_48h": True,
+        "steps": [
+            {"offer_id": a, "fallback_id": b, "instruction": "draft"},
+            {"offer_id": c, "instruction": "edit"},
+        ],
+    }
+    path = f"{quotes}/{key}/workflow"
+    rejected = client.post(path, headers=buyer, json={**body, "confirmed_acp": "25"})
+    assert rejected.status_code == 409
+    repeated = quote([a, a])
+    denied = client.post(
+        f"{quotes}/{repeated}/workflow",
+        headers=buyer,
+        json={**body, "steps": [body["steps"][0]] * 2},
+    )
+    assert denied.status_code == 409 and not calls
+    started = client.post(path, headers=buyer, json=body)
+    assert started.status_code == 202, started.text
+    replay = client.post(path, headers=buyer, json=body)
+    assert replay.status_code == 409
+    asyncio.run(paid_workflows.run(key, ["draft", "edit"]))
+    order = client.get("/v1/ai-models/orders", headers=buyer).json()[0]
+    assert calls[:2] == [(SECRET + "0", "draft"), (SECRET + "1", "draft")]
+    for i, owner in enumerate(owners):
+        left = client.get(ROOT, headers=owner).json()[0]["calls_left"]
+        assert left == i + int(i == 2 and fail_all)
+    if fail_all:
+        assert len(calls) == 2 and order["status"] == "refunded"
+        assert asyncio.run(balances()) == before
+    else:
+        assert calls[2:] == [(SECRET + "2", "edit\n\nintermediate")]
+        assert order["executed_offers"] == [b, c] and order["answer"] == "final"
+        for _ in range(2):
+            paid = client.post(
+                f"/v1/ai-models/orders/{key}/decision",
+                headers=buyer,
+                json={"action": "accept"},
+            )
+            assert paid.json()["status"] == "paid"
+        after = asyncio.run(balances())
+        assert [x - y for x, y in zip(after, before, strict=True)] == [
+            -26,
+            0,
+            Decimal("11.70"),
+            Decimal("11.70"),
+        ]
 
 
 def test_listing_access(client, offer):

@@ -151,6 +151,7 @@ async def check(session, owner, listing_id, publish):
         .values(
             status=status,
             paid_consent_at=None,
+            calls_left=0,
             checked_at=stamp,
             latency_ms=int((monotonic() - start) * 1000),
         )
@@ -280,6 +281,7 @@ def public_offer(row):
     (line,) = allocate([QuoteLine(str(row.id), "ai", int(charge * 100))])
     return ModelOffer(
         paid_available=get_settings().ff_ai_paid_calls
+        and row.calls_left > 0
         and row.paid_consent_at is not None,
         id=row.id,
         model=row.model,

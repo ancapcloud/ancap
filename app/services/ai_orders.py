@@ -178,7 +178,11 @@ async def _finish(session, quote, order, pay, action, actor, **details):
     require(balance == order.charge_acp, "Escrow balance mismatch")
     events = []
     if pay:
-        shares = quote.terms["allocations_acp_hundredths"]
+        shares = (
+            order.routing["allocations"]
+            if order.routing
+            else quote.terms["allocations_acp_hundredths"]
+        )
         fee = sum(s["platform_fee"] for s in shares)
         require(
             fee >= 0
@@ -307,6 +311,8 @@ async def disputes(session, operator, offset, limit):
             Order.status == "disputed",
             Quote.buyer_id != str(operator),
             ~Quote.terms.contains({"offers": [{"seller": str(operator)}]}),
+            Order.routing.is_(None)
+            | ~Order.routing.contains({"sellers": [str(operator)]}),
         )
         .order_by(Order.created_at, Order.quote_id)
         .offset(offset)
@@ -328,6 +334,8 @@ async def disputes(session, operator, offset, limit):
 async def resolve(session, key, operator, resolution):
     quote, order = await existing(session, key)
     parties = {str(quote.buyer_id), *(s["seller"] for s in quote.terms["offers"])}
+    if order.routing:
+        parties.update(order.routing["sellers"])
     if str(operator) in parties:
         raise HTTPException(403, "Independent operator required")
     if order.history[-1]["action"] == resolution.action:

@@ -1,0 +1,211 @@
+"""Sequential external text steps. Only a verified step earns its fixed quoted share."""
+
+from collections import Counter
+from dataclasses import asdict
+from uuid import uuid4
+
+from cryptography.exceptions import InvalidTag
+from fastapi import HTTPException
+from sqlalchemy import select
+
+from app.config import get_settings
+from app.db.models import AIProviderListing as Listing
+from app.db.models import WorkflowConnection as Connection
+from app.db.session import SessionLocal
+from app.services import ai_execution, ai_orders, ai_providers
+from app.services.ai_orders import require
+from app.services.marketplace_quote import QuoteLine, allocate
+from app.services.workflow_ops_support import seal, unseal
+
+
+def eligible(row, conn):
+    return (
+        row.status == "published"
+        and row.checked_at
+        and row.checked_at + ai_providers.TTL > ai_providers.now()
+        and row.calls_left > 0
+        and row.paid_consent_at
+        and conn.kind == "anthropic"
+        and conn.config_json.get("model", "claude-sonnet-4-6") == row.model
+    )
+
+
+async def start(buyer, key, body):
+    if not get_settings().ff_ai_paid_calls or not body.confirm_external_review_48h:
+        raise HTTPException(403, "External workflow disabled or unconfirmed")
+    async with SessionLocal.begin() as s:
+        quote, previous = await ai_orders.locked(s, key, buyer)
+        require(previous is None, "Already submitted")
+        ids = [str(step.offer_id) for step in body.steps]
+        request = quote.terms["request"]
+        require(
+            ids == request["offer_ids"] and request["rows"] == 1,
+            "Steps differ from quote",
+        )
+        allowed = set(ids) | {str(x.fallback_id) for x in body.steps if x.fallback_id}
+        rows = await s.execute(
+            select(Listing, Connection)
+            .join(Connection)
+            .where(Listing.id.in_(allowed))
+            .order_by(Listing.id)
+            .with_for_update()
+        )
+        offers = {}
+        for listing, conn in rows:
+            require(
+                eligible(listing, conn) and str(conn.owner_user_id) != str(buyer),
+                "Offer unavailable",
+            )
+            offers[str(listing.id)] = {
+                "seller": str(conn.owner_user_id),
+                "model": listing.model,
+                "price": str(listing.price_eur),
+                "units": int(ai_providers.eur_to_acp(listing.price_eur) * 100),
+                "grant": listing.paid_consent_at.isoformat(),
+                "limit": listing.calls_left,
+            }
+        require(set(offers) == allowed, "Unknown offer")
+        for oid, n in Counter(ids).items():
+            require(offers[oid]["limit"] >= n, "Insufficient primary call limit")
+        steps = []
+        for step in body.steps:
+            oid = str(step.offer_id)
+            choices = [oid]
+            if step.fallback_id:
+                alt = str(step.fallback_id)
+                require(
+                    offers[oid]["seller"] != offers[alt]["seller"]
+                    and all(
+                        offers[alt][k] == offers[oid][k] for k in ("price", "model")
+                    ),
+                    "Backup must match model and price with a different seller",
+                )
+                choices.append(alt)
+            steps.append({"choices": choices, "model": offers[oid]["model"]})
+        order = await ai_orders.reserve(
+            s,
+            key,
+            buyer,
+            confirmed_acp=body.confirmed_acp,
+            criteria="Complete text at each step. Final answer subject to 48-hour buyer review.",
+            subjective=True,
+            authorized_offers={step.offer_id for step in body.steps},
+        )
+        order.routing = {
+            "steps": steps,
+            "offers": offers,
+            "sellers": sorted({v["seller"] for v in offers.values()}),
+            "attempts": [],
+            "executed": [],
+            "started": False,
+        }
+        return ai_execution.buyer_view(order, quote)
+
+
+async def claim(key, index, oid):
+    async with SessionLocal.begin() as s:
+        _, order = await ai_orders.existing(s, key)
+        route = order.routing
+        if (
+            not get_settings().ff_ai_paid_calls
+            or order.status != "reserved"
+            or order.due_at <= ai_providers.now()
+        ):
+            return None
+        require(oid in route["steps"][index]["choices"], "Unapproved provider")
+        spec = route["offers"][oid]
+        pair = (
+            await s.execute(
+                ai_providers.owned(spec["seller"])
+                .where(Listing.id == oid)
+                .with_for_update()
+            )
+        ).one_or_none()
+        if not pair:
+            return None
+        row, conn = pair
+        if not (
+            eligible(row, conn)
+            and spec["grant"] == row.paid_consent_at.isoformat()
+            and spec["price"] == str(row.price_eur)
+            and spec["model"] == row.model
+        ):
+            return None
+        try:
+            secret = unseal(conn.secret_box, conn.owner_user_id)
+        except (InvalidTag, ValueError, TypeError):
+            return None
+        if not secret.strip():
+            return None
+        row.calls_left -= 1
+        if not row.calls_left:
+            row.paid_consent_at = None
+        order.routing = {
+            **route,
+            "attempts": [
+                *route["attempts"],
+                {"step": index, "offer": oid, "at": ai_providers.now().isoformat()},
+            ],
+        }
+        return secret
+
+
+async def run(key, instructions):
+    async with SessionLocal.begin() as s:
+        _, order = await ai_orders.existing(s, key)
+        if order.status != "reserved" or order.routing["started"]:
+            return
+        steps = order.routing["steps"]
+        order.routing = {**order.routing, "started": True}
+    executed = []
+    text = None
+    for i, step in enumerate(steps):
+        prompt = instructions[i]
+        if i:
+            # Never silently truncate a previous answer or exceed the consented input size.
+            prompt += "\n\n" + text
+        text = None
+        if len(prompt) > 2000:
+            break
+        for oid in step["choices"]:
+            secret = await claim(key, i, oid)
+            if secret:
+                text = await ai_execution.invoke(secret, step["model"], prompt)
+                if text:
+                    executed.append(oid)
+                    break
+        if not text:
+            break
+    async with SessionLocal.begin() as s:
+        quote, order = await ai_orders.existing(s, key)
+        if order.status != "reserved":
+            return
+        route = order.routing
+        allocations = []
+        notification = None
+        if text and len(executed) == len(steps) and order.due_at > ai_providers.now():
+            amounts = Counter()
+            for oid in executed:
+                offer = route["offers"][oid]
+                amounts[offer["seller"]] += offer["units"]
+            allocations = [
+                asdict(a)
+                for a in allocate(
+                    [QuoteLine(uid, "ai", amount) for uid, amount in amounts.items()]
+                )
+            ]
+            require(
+                sum(a["charge"] for a in allocations) == order.charge_acp * 100,
+                "Allocation mismatch",
+            )
+            order.result_box = seal(text, f"answer:{quote.buyer_id}:{quote.id}")
+            notification = await ai_orders.notify_buyer(s, quote, "review")
+        order.routing = {**route, "executed": executed, "allocations": allocations}
+        await s.flush()
+        await ai_orders.deliver(
+            s,
+            key,
+            receipt=uuid4(),
+            verified_calls=len(executed),
+            notified=notification is not None,
+        )

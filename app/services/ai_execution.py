@@ -36,6 +36,7 @@ async def consent(session, owner, key, allow):
             "Paid calls unavailable",
         )
     row.paid_consent_at = ai_providers.now() if allow else None
+    row.calls_left = int(allow)
     await session.flush()
     return ai_providers.view(row)
 
@@ -49,7 +50,10 @@ def buyer_view(order, quote):
     return BuyerOrder(
         **OrderView.model_validate(order).model_dump(),
         answer=answer,
-        model=quote.terms["offers"][0]["model"],
+        model=" → ".join(s["model"] for s in order.routing["steps"])
+        if order.routing
+        else quote.terms["offers"][0]["model"],
+        executed_offers=(order.routing or {}).get("executed", []),
         receipt=next(
             (h["receipt"] for h in order.history if h["action"] == "delivered"), None
         ),
@@ -134,6 +138,7 @@ async def execute(buyer, key, body):
         stamp = listing.paid_consent_at
         ai_orders.require(
             stamp
+            and listing.calls_left > 0
             and stamp > ai_providers.now() - timedelta(hours=24)
             and connection.config_json.get("model", "claude-sonnet-4-6")
             == listing.model,
@@ -150,7 +155,9 @@ async def execute(buyer, key, body):
             subjective=True,
             authorized_offers={body.offer_id},
         )
-        listing.paid_consent_at = None
+        listing.calls_left -= 1
+        if not listing.calls_left:
+            listing.paid_consent_at = None
         order.history = [
             {
                 **order.history[0],
