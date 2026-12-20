@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] P1 bundle pilot. Apply migration 115 before deploying API and scheduler. Update node agents. Require explicit allow_bundle on node offers. Keep commercial flags off pending two-host and external provider validation. Drain active orders, reviews and disputes and export recipes before rollback. Downgrade drops recipe data.
+
 [~] P1 local Qwen pilot only. Upgrade API, scheduler and agents together. Keep commercial flags off pending independent hosts and end-to-end live validation. Before rollback drain qwen queues and 48-hour reviews including refunds. See docs/COMPUTE_PILOT_RU.md.
 
 [~] Apply migration 114 before starting the API and scheduler. Upgrade agents for stats and lengths. Keep ANCAP_AI_TRIAL opt-in only. Drain non-count orders before rollback. The fixed ReLU test does not qualify a host for commercial AI inference.

@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] P1 bundled checkout. Immutable recipe IDs, author and provider shares, two approved Compute candidates, Qwen 2.5 3B and Coder 7B, one escrow and buyer receipt. Tested with two owners on one host. Production validation on two separate machines remains open.
+
 [~] P1 paid workflow handoff to local Qwen 2.5 3B with explicit public consent, CPU/GPU selection and buyer-approved Compute payout. One physical host tested. Independent second host and live external workflow pending.
 
 [x] P1 Compute catalog, outcome-based ranking, buyer-authorized AI and Studio attachments and two-node fixed ReLU trial (migration 114). Physical multi-GPU inference remains unverified.
