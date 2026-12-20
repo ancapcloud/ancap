@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import timedelta
+from decimal import Decimal
 from uuid import uuid4
 
 import httpx
@@ -48,7 +49,29 @@ def buyer_view(order, quote):
         if order.result_box
         else None
     )
+    route = order.routing or {}
+    bundle = route.get("bundle") or {}
+    receipt = None
+    if bundle.get("recipe") or bundle.get("nodes"):
+        node = next(
+            (x["id"] for x in bundle["nodes"] if x["owner"] == bundle.get("winner")),
+            None,
+        )
+        shares = route.get("allocations")
+        receipt = {
+            "recipe_id": bundle.get("recipe"),
+            "operation": bundle.get("operation"),
+            "node_id": node,
+            "attempts": len(bundle["attempts"]),
+            "ai_acp": quote.terms["estimate"]["charge_acp"],
+            "author_acp": Decimal(bundle["author_units"]).scaleb(-2),
+            "compute_acp": Decimal(bundle["units"]).scaleb(-2),
+            "fee_acp": Decimal(sum(x["platform_fee"] for x in shares)).scaleb(-2)
+            if shares and order.status == "paid"
+            else None,
+        }
     return BuyerOrder(
+        bundle=receipt,
         **OrderView.model_validate(order).model_dump(),
         answer=answer,
         model=" → ".join(s["model"] for s in order.routing["steps"])

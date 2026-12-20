@@ -122,6 +122,7 @@ async def reserve(
     criteria: str,
     subjective: bool,
     authorized_offers: set[UUID],
+    extra_units: int = 0,
 ):
     """Internal only. authorized_offers is the intersection of buyer and seller consents."""
     quote, order = await locked(session, key, buyer)
@@ -131,7 +132,12 @@ async def reserve(
         0 < len(criteria.strip()) <= 500 and type(subjective) is bool,
         "Invalid acceptance terms",
     )
-    require(confirmed_acp == Decimal(estimate["charge_acp"]), "Budget mismatch")
+    require(
+        extra_units >= 0
+        and confirmed_acp
+        == Decimal(estimate["charge_acp"]) + Decimal(extra_units).scaleb(-2),
+        "Budget mismatch",
+    )
     require(
         {UUID(o["id"]) for o in quote.terms["offers"]} == authorized_offers,
         "Offer consent mismatch",
@@ -174,6 +180,9 @@ async def reserve(
 
 
 async def _finish(session, quote, order, pay, action, actor, **details):
+    from app.services.workflow_bundle import close
+
+    await close(session, order, pay)
     source, balance = await spendable(session, "ai_order", quote.id)
     require(balance == order.charge_acp, "Escrow balance mismatch")
     events = []

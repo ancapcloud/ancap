@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-Operation = Literal["count", "stats", "lengths", "qwen"]
+Operation = Literal["count", "stats", "lengths", "qwen", "coder"]
 
 
 class Registration(BaseModel):
@@ -15,6 +15,7 @@ class Registration(BaseModel):
 
 class Metrics(BaseModel):
     catalog_v2: bool = False
+    coder: bool = False
     qwen: bool = False
     ai_trial: bool = False
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
@@ -86,12 +87,14 @@ class Assignment(BaseModel):
 
 
 class Price(BaseModel):
+    allow_bundle: bool = Field(default=False, strict=True)
     operation: Operation = "count"
     model_config = ConfigDict(extra="forbid")
     price_eur: Decimal | None = Field(gt=0, le=10, decimal_places=2)
 
 
 class Match(BaseModel):
+    backup_id: UUID | None = None
     reliability: float | None
     completed: int
     refunded: int

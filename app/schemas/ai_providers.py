@@ -99,7 +99,24 @@ class PaidStep(BaseModel):
     instruction: str = Field(min_length=1, max_length=500)
 
 
+class Recipe(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    steps: list[PaidStep] = Field(min_length=2, max_length=5)
+    price_eur: Decimal = Field(gt=0, le=10, decimal_places=2)
+
+
+class ComputeTail(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["qwen", "coder"]
+    node_id: UUID
+    backup_id: UUID | None = None
+    charge_acp: Decimal = Field(gt=0, decimal_places=2)
+    consent_public: bool = Field(strict=True)
+
+
 class PaidWorkflow(BaseModel):
+    recipe_id: UUID | None = None
+    compute: ComputeTail | None = None
     compute_order_id: UUID | None = None
     model_config = ConfigDict(extra="forbid")
     steps: list[PaidStep] = Field(min_length=2, max_length=5)
@@ -116,7 +133,19 @@ class PaidRequest(BaseModel):
     confirm_external_review_48h: bool = Field(strict=True)
 
 
+class BundleReceipt(BaseModel):
+    recipe_id: UUID | None
+    operation: Literal["qwen", "coder"] | None
+    node_id: UUID | None
+    attempts: int
+    ai_acp: Decimal
+    author_acp: Decimal
+    compute_acp: Decimal
+    fee_acp: Decimal | None
+
+
 class BuyerOrder(OrderView):
+    bundle: BundleReceipt | None = None
     executed_offers: list[UUID] = Field(default_factory=list)
     answer: str | None
     model: str

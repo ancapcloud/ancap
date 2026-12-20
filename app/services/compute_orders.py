@@ -62,7 +62,7 @@ def ready(node):
     )
 
 
-async def offer(s, user, key, price, operation="count"):
+async def offer(s, user, key, price, operation="count", allow_bundle=False):
     node = await s.scalar(
         select(Node)
         .where(Node.id == str(key), Node.owner_id == str(user), Node.enabled)
@@ -79,14 +79,23 @@ async def offer(s, user, key, price, operation="count"):
             operation == "count" or node.metrics.get("catalog_v2"),
             "Upgrade the node agent",
         )
-        require(operation != "qwen" or device(node), "Local model unavailable")
-        node.benchmark = {**node.benchmark, "operation": operation}
+        require(
+            operation not in LOCAL or device(node, operation), "Local model unavailable"
+        )
+        node.benchmark = {
+            **node.benchmark,
+            "operation": operation,
+            "allow_bundle": allow_bundle,
+        }
     node.price_eur = price
 
 
-def device(node):
+LOCAL = ("qwen", "coder")
+
+
+def device(node, operation="qwen"):
     metrics = node.metrics
-    if not metrics.get("qwen"):
+    if not metrics.get(operation):
         return None
     if (
         metrics.get("gpu_count")
@@ -98,10 +107,9 @@ def device(node):
         < 85
     ):
         return "gpu"
-    if (
-        metrics["cpu_percent"] < 70
-        and metrics["ram_total_mb"] - metrics["ram_used_mb"] >= 3072
-    ):
+    if metrics["cpu_percent"] < 70 and metrics["ram_total_mb"] - metrics[
+        "ram_used_mb"
+    ] >= (6144 if operation == "coder" else 3072):
         return "cpu"
     return None
 
@@ -122,7 +130,7 @@ def idle():
     )
 
 
-async def match(s, user, max_eur, operation="count", policy="balanced"):
+async def match(s, user, max_eur, operation="count", policy="balanced", bundle=False):
     if not get_settings().ff_compute_orders:
         return None
     rows = await s.scalars(
@@ -138,7 +146,8 @@ async def match(s, user, max_eur, operation="count", policy="balanced"):
         n
         for n in rows
         if ready(n)
-        and (operation != "qwen" or device(n))
+        and (not bundle or n.benchmark.get("allow_bundle"))
+        and (operation not in LOCAL or device(n, operation))
         and n.benchmark.get("operation", "count") == operation
         and (operation == "count" or n.metrics.get("catalog_v2"))
     ]
@@ -158,7 +167,7 @@ async def match(s, user, max_eur, operation="count", policy="balanced"):
         candidates,
         key=lambda x: (
             priority(x),
-            operation == "qwen" and device(x) != "gpu",
+            operation in LOCAL and device(x, operation) != "gpu",
             x.benchmark["latency_ms"],
             x.metrics["cpu_percent"],
             str(x.id),
@@ -166,6 +175,16 @@ async def match(s, user, max_eur, operation="count", policy="balanced"):
     )
     return {
         **catalog.summary(scores, n),
+        "backup_id": next(
+            (
+                x.id
+                for x in sorted(candidates, key=priority)
+                if operation in LOCAL
+                and x.owner_id != n.owner_id
+                and x.price_eur == n.price_eur
+            ),
+            None,
+        ),
         "node_id": n.id,
         "price_eur": n.price_eur,
         "charge_acp": eur_to_acp(n.price_eur),
@@ -189,7 +208,7 @@ async def transfer(s, order, source, kind, owner, units, stage, event=Event.tran
 async def history(s, user):
     rows = await s.scalars(
         select(Order)
-        .where(Order.buyer_id == str(user))
+        .where(Order.buyer_id == str(user), Order.terms["parent"].astext.is_(None))
         .order_by(Order.deadline.desc(), Order.id)
         .limit(20)
     )
@@ -208,7 +227,7 @@ async def read(s, user, key):
 async def buy(s, user, body):
     if not get_settings().ff_compute_orders or not body.consent_public:
         raise HTTPException(403, "Public data consent and compute trading required")
-    local = body.operation == "qwen"
+    local = body.operation in LOCAL
     source = str(body.workflow_id) if body.workflow_id else None
     if source:
         workflow = await s.scalar(
@@ -257,7 +276,7 @@ async def buy(s, user, body):
     require(
         node
         and ready(node)
-        and (not local or device(node))
+        and (not local or device(node, body.operation))
         and node.price_eur
         and node.benchmark.get("operation", "count") == body.operation
         and (body.operation == "count" or node.metrics.get("catalog_v2"))
@@ -287,7 +306,7 @@ async def buy(s, user, body):
             terms={
                 "operation": body.operation,
                 "workflow_id": source,
-                "device": device(node) if local else None,
+                "device": device(node, body.operation) if local else None,
                 "gross": share.charge,
                 "net": share.payout,
                 "fee": share.platform_fee,
@@ -316,13 +335,18 @@ async def accept(s, user, key):
         )
         .with_for_update()
     )
-    require(order and order.operation == "qwen" and order.answer, "No answer to accept")
+    require(order and order.operation in LOCAL and order.answer, "No answer to accept")
     if order.status == "review":
         await finish(s, order, approved=order.deadline > now())
     return order
 
 
 async def finish(s, order, counts=None, *, approved=False):
+    if order.terms.get("parent"):
+        order.status = "failed"
+        order.payload = None
+        await s.flush()
+        return
     account, balance = await spendable(s, "compute_order", order.id)
     terms = order.terms
     require(
@@ -330,7 +354,7 @@ async def finish(s, order, counts=None, *, approved=False):
         "Escrow mismatch",
     )
     if approved or (
-        order.operation != "qwen"
+        order.operation not in LOCAL
         and counts is not None
         and counts == catalog.evaluate(order.operation, order.payload)
     ):
@@ -405,18 +429,18 @@ async def work(s, node):
             if (
                 not get_settings().ff_compute_orders
                 or not current(node)
-                or (order.operation == "qwen" and not device(node))
+                or (order.operation in LOCAL and not device(node, order.operation))
                 or (order.operation != "count" and not node.metrics.get("catalog_v2"))
             ):
                 await finish(s, order)
                 return None
-            if order.operation == "qwen":
-                order.terms = {**order.terms, "device": device(node)}
+            if order.operation in LOCAL:
+                order.terms = {**order.terms, "device": device(node, order.operation)}
             order.status = "running"
             order.lease_id = str(uuid4())
             order.deadline = min(
                 order.deadline,
-                stamp + timedelta(seconds=120 if order.operation == "qwen" else 60),
+                stamp + timedelta(seconds=120 if order.operation in LOCAL else 60),
             )
             return {
                 "kind": order.operation,
@@ -499,7 +523,7 @@ async def prove(s, node, key, body):
         return trial
     if order.status == "running":
         if (
-            order.operation == "qwen"
+            order.operation in LOCAL
             and isinstance(body, Inference)
             and order.deadline > stamp
         ):
@@ -512,7 +536,7 @@ async def prove(s, node, key, body):
             order.terms = {**order.terms, "answer": body.answer.strip()}
             order.payload = None
             order.deadline = stamp + timedelta(hours=48)
-            order.status = "review"
+            order.status = "submitted" if order.terms.get("parent") else "review"
         else:
             await finish(s, order, body.counts if order.deadline > stamp else None)
     return {"status": order.status}

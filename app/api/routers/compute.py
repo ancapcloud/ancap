@@ -78,7 +78,9 @@ async def offer(
     session: CommittedDbSession,
     user: str = Depends(require_auth),
 ):
-    await orders.offer(session, user, node_id, body.price_eur, body.operation)
+    await orders.offer(
+        session, user, node_id, body.price_eur, body.operation, body.allow_bundle
+    )
 
 
 @router.get("/match", response_model=Match | None)
@@ -87,11 +89,12 @@ async def match(
     response: Response,
     max_eur: Annotated[Decimal, Query(gt=0, le=10)],
     operation: Operation = "count",
+    bundle: bool = False,
     policy: Literal["price", "balanced", "reliability"] = "balanced",
     user: str = Depends(require_auth),
 ):
     response.headers["Cache-Control"] = "private, no-store"
-    return await orders.match(session, user, max_eur, operation, policy)
+    return await orders.match(session, user, max_eur, operation, policy, bundle)
 
 
 @router.post("/trials", response_model=TrialView, status_code=201)

@@ -3,6 +3,7 @@
 import json
 import logging
 from collections import Counter
+from copy import deepcopy
 from dataclasses import asdict
 from datetime import timedelta
 from uuid import uuid4
@@ -16,7 +17,7 @@ from app.db.models import AIModelOrder
 from app.db.models import AIProviderListing as Listing
 from app.db.models import WorkflowConnection as Connection
 from app.db.session import SessionLocal
-from app.services import ai_execution, ai_orders, ai_providers
+from app.services import ai_execution, ai_orders, ai_providers, workflow_bundle
 from app.services.ai_orders import require
 from app.services.compute_catalog import attach
 from app.services.marketplace_quote import QuoteLine, allocate
@@ -89,11 +90,13 @@ async def start(buyer, key, body):
             steps.append({"choices": choices, "model": offers[oid]["model"]})
         instructions = [step.instruction for step in body.steps]
         instructions[0] = await attach(s, buyer, body.compute_order_id, instructions[0])
+        bundle, parties = await workflow_bundle.prepare(s, buyer, body)
         order = await ai_orders.reserve(
             s,
             key,
             buyer,
             confirmed_acp=body.confirmed_acp,
+            extra_units=bundle["units"] + bundle["author_units"],
             criteria="Complete text at each step. Final answer subject to 48-hour buyer review.",
             subjective=True,
             authorized_offers={step.offer_id for step in body.steps},
@@ -104,7 +107,9 @@ async def start(buyer, key, body):
             else None,
             "steps": steps,
             "offers": offers,
-            "sellers": sorted({v["seller"] for v in offers.values()}),
+            "bundle": bundle,
+            "buyer": str(buyer),
+            "sellers": sorted(parties | {v["seller"] for v in offers.values()}),
             "attempts": [],
             "executed": [],
             "payload": seal(
@@ -241,6 +246,14 @@ async def run(key):
         if order.status != "reserved" or order.routing.get("lease") != lease:
             return
         route = order.routing
+        bundle = deepcopy(route.get("bundle", {}))
+        if bundle.get("nodes") and text and len(executed) == len(steps):
+            pending, text = await workflow_bundle.advance(s, order, bundle, text)
+            route = {**route, "bundle": bundle}
+            if pending:
+                order.routing = route
+                order.ready_at = ai_providers.now() + timedelta(seconds=5)
+                return
         allocations = []
         notification = None
         if text and len(executed) == len(steps) and order.due_at > ai_providers.now():
@@ -252,6 +265,7 @@ async def run(key):
                 asdict(a)
                 for a in allocate(
                     [QuoteLine(uid, "ai", amount) for uid, amount in amounts.items()]
+                    + workflow_bundle.extra_lines(bundle)
                 )
             ]
             require(
@@ -269,6 +283,6 @@ async def run(key):
             s,
             key,
             receipt=uuid4(),
-            verified_calls=len(executed),
+            verified_calls=len(executed) if text else 0,
             notified=notification is not None,
         )

@@ -34,10 +34,11 @@ async def ratings(session, ids):
         select(
             ComputeOrder.node_id,
             func.count().filter(ComputeOrder.status == "paid"),
-            func.count().filter(ComputeOrder.status == "refunded"),
+            func.count().filter(ComputeOrder.status.in_(("refunded", "failed"))),
         )
         .where(
-            ComputeOrder.node_id.in_(ids), ComputeOrder.status.in_(("paid", "refunded"))
+            ComputeOrder.node_id.in_(ids),
+            ComputeOrder.status.in_(("paid", "refunded", "failed")),
         )
         .group_by(ComputeOrder.node_id)
     )

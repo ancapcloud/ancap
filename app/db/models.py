@@ -3700,6 +3700,14 @@ class ComputeTrial(Base):
     result = Column(Integer)
 
 
+class WorkflowRecipe(Base):
+    __tablename__ = "workflow_recipes"
+    id = Column(UUID(as_uuid=False), primary_key=True)
+    author_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    steps = Column(JSONB, nullable=False)
+    price_eur = Column(Numeric(8, 2), nullable=False)
+
+
 class ComputeOrder(Base):
     __tablename__ = "compute_orders"
     id = Column(UUID(as_uuid=False), primary_key=True)

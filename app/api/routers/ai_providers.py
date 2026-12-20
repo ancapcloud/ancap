@@ -25,6 +25,7 @@ from app.schemas.ai_providers import (
     ProviderCreate,
     ProviderView,
     QuoteRequest,
+    Recipe,
     SavedQuote,
 )
 from app.services import ai_execution, ai_orders, ai_quotes, paid_workflows
@@ -32,6 +33,43 @@ from app.services import ai_providers as providers
 from app.services.rate_limit import enforce_rate_limit
 
 router = APIRouter(tags=["AI Marketplace"])
+
+
+@router.post("/ai-models/recipes", status_code=201)
+async def publish_recipe(
+    body: Recipe, session: CommittedDbSession, user_id: str = Depends(require_auth)
+):
+    from uuid import uuid4
+
+    from app.db.models import WorkflowRecipe
+
+    await enforce_rate_limit(key=f"recipe:{user_id}", limit=10, window_seconds=60)
+    key = str(uuid4())
+    session.add(
+        WorkflowRecipe(
+            id=key,
+            author_id=str(user_id),
+            steps=body.model_dump(mode="json")["steps"],
+            price_eur=body.price_eur,
+        )
+    )
+    return {"id": key}
+
+
+@router.get("/ai-models/recipes/{key}")
+async def load_recipe(
+    key: UUID, session: DbSession, user_id: str = Depends(require_auth)
+):
+    from app.db.models import WorkflowRecipe
+
+    row = await session.get(WorkflowRecipe, str(key))
+    ai_orders.require(row, "Recipe unavailable")
+    return {
+        "id": row.id,
+        "steps": row.steps,
+        "author_id": row.author_id,
+        "price_eur": str(row.price_eur),
+    }
 
 
 @router.post("/ai-providers/{listing_id}/budget", response_model=ProviderView)

@@ -11,7 +11,7 @@ import httpx
 
 from app.services.compute_pilot import SAMPLE, word_counts
 
-MODEL = "qwen2.5:3b"
+MODELS = {"qwen": "qwen2.5:3b", "coder": "qwen2.5-coder:7b-instruct"}
 
 
 def local_model():
@@ -20,7 +20,8 @@ def local_model():
     )
 
 
-def infer(text, device):
+def infer(text, device, operation="qwen"):
+    model = MODELS[operation]
     if (
         os.getenv("ANCAP_QWEN") != "1"
         or device not in ("cpu", "gpu")
@@ -32,7 +33,7 @@ def infer(text, device):
             client.post(
                 "generate",
                 json={
-                    "model": MODEL,
+                    "model": model,
                     "stream": False,
                     "system": "Summarize the supplied text in one short sentence in its original language.",
                     "prompt": text,
@@ -49,7 +50,7 @@ def infer(text, device):
         )
         models = client.get("ps").raise_for_status().json()["models"]
         if not any(
-            m["name"] == MODEL and (m["size_vram"] > 0) == (device == "gpu")
+            m["name"] == model and (m["size_vram"] > 0) == (device == "gpu")
             for m in models
         ):
             raise ValueError("Requested device unavailable")
@@ -91,12 +92,13 @@ def metrics():
     if os.getenv("ANCAP_QWEN") == "1" and data["catalog_v2"]:
         try:
             with local_model() as client:
-                data["qwen"] = any(
-                    m["name"] == MODEL
+                installed = {
+                    m["name"]
                     for m in client.get("tags", timeout=3)
                     .raise_for_status()
                     .json()["models"]
-                )
+                }
+                data.update({op: model in installed for op, model in MODELS.items()})
         except (httpx.HTTPError, ValueError, KeyError):
             data["qwen"] = False
     return data
@@ -164,9 +166,9 @@ def tick(client):
     if os.environ.get("ANCAP_ISOLATED") == "1":
         work = client.post("work").raise_for_status().json()
         if work:
-            if work["kind"] == "qwen":
+            if work["kind"] in MODELS:
                 result = {
-                    "answer": infer(work["text"], work["device"]),
+                    "answer": infer(work["text"], work["device"], work["kind"]),
                     "device": work["device"],
                 }
             else:

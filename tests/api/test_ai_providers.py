@@ -398,9 +398,16 @@ def test_paid_execution(client, offer, monkeypatch, outcome):
 
 
 @pytest.mark.parametrize(
-    ("fail_all", "expire"), [(False, False), (False, True), (True, False)]
+    ("fail_all", "expire", "bundle"),
+    [
+        (False, False, False),
+        (False, True, False),
+        (True, False, False),
+        (False, False, True),
+        (False, True, True),
+    ],
 )
-def test_paid_workflow(client, monkeypatch, fail_all, expire):
+def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
     import asyncio
     from decimal import Decimal
     from uuid import UUID
@@ -458,7 +465,7 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire):
                 s,
                 LedgerEventTypeEnum.deposit,
                 "ACP",
-                Decimal(28),
+                Decimal(29 if bundle else 28),
                 dst_account_id=accounts[0].id,
             )
             return [x.id for x in accounts]
@@ -492,6 +499,102 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire):
         ],
     }
     path = f"{quotes}/{key}/workflow"
+    if bundle:
+        from app.services.compute_pilot import word_counts
+
+        monkeypatch.setattr(get_settings(), "ff_compute_orders", True)
+        import os
+
+        live_coder = not expire and os.getenv("TEST_LOCAL_CODER") == "1"
+        recipes = "/v1/ai-models/recipes"
+        recipe = client.post(
+            recipes,
+            headers=owners[0],
+            json={"steps": body["steps"], "price_eur": "0.01"},
+        ).json()["id"]
+        assert (
+            client.get(recipes + "/" + recipe, headers=buyer).json()["price_eur"]
+            == "0.01"
+        )
+        nodes = {}
+        for owner in owners[1:]:
+            base = "/v1/compute/nodes"
+            n = client.post(base, headers=owner, json={"name": "Test Coder"}).json()
+            url = base + "/" + n["id"]
+            h = {"Authorization": "", "X-Node-Token": n["token"]}
+            nodes[n["id"]] = (url, h, owner)
+            metrics = {
+                "cpu_percent": 10,
+                "cpu_count": 4,
+                "ram_total_mb": 8192,
+                "ram_used_mb": 256,
+                "catalog_v2": True,
+                "coder": True,
+                "gpu_count": 1,
+                "gpu_percent": 10,
+            }
+            assert (
+                client.post(url + "/heartbeat", headers=h, json=metrics).status_code
+                == 204
+            )
+            work = client.post(url + "/work", headers=h).json()
+            assert (
+                client.post(
+                    url + "/work/" + work["id"],
+                    headers=h,
+                    json={
+                        "lease_id": work["lease_id"],
+                        "counts": word_counts(work["text"]),
+                    },
+                ).json()["status"]
+                == "verified"
+            )
+            assert (
+                client.post(
+                    url + "/offer",
+                    headers=owner,
+                    json={
+                        "operation": "coder",
+                        "price_eur": "0.02",
+                        "allow_bundle": True,
+                    },
+                ).status_code
+                == 204
+            )
+        match = client.get(
+            "/v1/compute/match?bundle=true&operation=coder&max_eur=0.02", headers=buyer
+        ).json()
+        tail = {
+            k: match[k] for k in ("node_id", "backup_id", "operation", "charge_acp")
+        }
+        assert {tail["node_id"], tail["backup_id"]} == set(nodes)
+        body.update(
+            recipe_id=recipe,
+            confirmed_acp="29",
+            compute={**tail, "consent_public": True},
+        )
+        assert (
+            client.post(
+                path,
+                headers=buyer,
+                json={**body, "compute": {**tail, "consent_public": False}},
+            ).status_code
+            == 409
+        )
+        assert (
+            client.post(
+                path,
+                headers=buyer,
+                json={
+                    **body,
+                    "steps": [
+                        {**body["steps"][0], "instruction": "tampered"},
+                        body["steps"][1],
+                    ],
+                },
+            ).status_code
+            == 409
+        )
     rejected = client.post(path, headers=buyer, json={**body, "confirmed_acp": "25"})
     assert rejected.status_code == 409
     repeated = quote([a, a])
@@ -536,6 +639,70 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire):
     for i, owner in enumerate(owners):
         left = client.get(ROOT, headers=owner).json()[0]["calls_left"]
         assert left == i + int(i == 2 and fail_all)
+    if bundle:
+        assert order["status"] == "reserved" and Decimal(order["charge_acp"]) == 29
+
+        async def resume():
+            from app.db.models import AIModelOrder
+
+            async with SessionLocal.begin() as s:
+                row = await s.get(AIModelOrder, key)
+                row.ready_at = providers.now() - timedelta(seconds=1)
+            await paid_workflows.run(key)
+
+        summary = "Summary"
+        for role in ("node_id", "backup_id"):
+            url, h, owner = nodes[tail[role]]
+            job = client.post(url + "/work", headers=h).json()
+            assert job["kind"] == "coder" and job["text"] == "final"
+            if role == "node_id" and not expire:
+                assert client.delete(url, headers=owner).status_code == 204
+                asyncio.run(resume())
+                continue
+            if live_coder:
+                from scripts.compute_agent import infer
+
+                monkeypatch.setenv("ANCAP_QWEN", "1")
+                summary = infer(job["text"], job["device"], job["kind"])
+                print("Local Coder result", job["device"], len(summary))
+            payload = (
+                {"counts": {}}
+                if role == "node_id" or expire
+                else {"answer": summary, "device": job["device"]}
+            )
+            result = client.post(
+                url + "/work/" + job["id"],
+                headers=h,
+                json={**payload, "lease_id": job["lease_id"]},
+            )
+            assert result.json()["status"] == (
+                "failed" if "counts" in payload else "submitted"
+            )
+            asyncio.run(resume())
+        order = client.get("/v1/ai-models/orders", headers=buyer).json()[0]
+        if expire:
+            assert order["status"] == "refunded" and asyncio.run(balances()) == before
+            return
+        assert order["status"] == "review" and order["answer"] == summary
+        for _ in range(2):
+            assert (
+                client.post(
+                    f"/v1/ai-models/orders/{key}/decision",
+                    headers=buyer,
+                    json={"action": "accept"},
+                ).json()["status"]
+                == "paid"
+            )
+        receipt = client.get("/v1/ai-models/orders", headers=buyer).json()[0]["bundle"]
+        assert receipt["attempts"] == 2
+        assert receipt["node_id"] == tail["backup_id"]
+        assert Decimal(receipt["fee_acp"]) == Decimal("2.85")
+        expected = [-29, Decimal("0.85"), Decimal("11.70"), Decimal("11.70")]
+        expected[1 + owners.index(owner)] += Decimal("1.90")
+        assert [
+            x - y for x, y in zip(asyncio.run(balances()), before, strict=True)
+        ] == expected
+        return
     if fail_all:
         assert len(calls) == 2 and order["status"] == "refunded"
         assert asyncio.run(balances()) == before
