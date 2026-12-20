@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "deepmerge": "file:./vendor/deepmerge-safe",
-    "expo": "~58.1.3",
+    "expo": "~58.1.4",
     "picomatch": "file:./vendor/picomatch-safe",
     "react": "19.3.0",
     "react-dom": "19.3.0",

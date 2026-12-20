@@ -15,14 +15,20 @@ from app.services.workflow_ops_support import now, digest, bounded_json, unseal,
 from app.services.llm import execute_paid_workflow_with_llm, workflow_provider_credentials
 
 from app.services.workflow_ops_access import owned, project_access, run_access
+from app.services.ai_providers import resolve_step_offer
 
 OPS_SLUGS = frozenset({"token-listing-pack", "crypto-campaign-builder", "telegram-growth-kit", "airdrop-bounty-builder", "token-risk-report", "token-launch-audit-pack", "exchange-listing-submission-pack", "kol-telegram-campaign-builder", "token-risk-report-pro", "agent-api-readiness-pack", "ai-iso-governance-readiness-pack", "market-direction-brief", "crypto-cycle-momentum-scan", "commodity-price-outlook"})
 WORKER_HEALTH = {"last_tick": None, "last_error_type": None}
 
 
-async def validate_definition(session, owner, body: AutomationWrite):
+async def validate_definition(session, owner, body: AutomationWrite, *, draft=True):
     await project_access(session, owner, body.project_id, write=True)
     value = bounded_json(body.model_dump())
+    for step in value["steps"]:
+        if step.get("model_offer_id"):
+            await resolve_step_offer(session, owner, step["model_offer_id"], draft=draft)
+        else:
+            step.pop("model_offer_id", None)
     if any(find_workflow_template(step.slug) is None or step.slug not in OPS_SLUGS for step in body.steps):
         raise HTTPException(422, "Unknown workflow step")
     from app.services.llm import _COMPLIANCE_LOCKED_SLUGS
@@ -68,6 +74,9 @@ async def enqueue(session, owner, automation, body: EnqueueRequest, *, scheduled
         if existing.request_hash != request_hash:
             raise HTTPException(409, "Idempotency key used for different inputs")
         return await run_access(session, owner, existing.id)
+    for step in revision["definition"]["steps"]:
+        if step.get("model_offer_id"):
+            await resolve_step_offer(session, owner, step["model_offer_id"])
     from app.services.market_economy import get_checkout_reference
     await get_checkout_reference()
     # Use the same live quote construction as direct purchases, never an assumed FX rate.
@@ -105,6 +114,9 @@ async def _process_item(session, operation):
         automation.spent_acp = 0
         automation.budget_month = now().strftime("%Y-%m")
     step = steps[cursor % len(steps)]
+    selected = None
+    if step.get("model_offer_id"):
+        selected = await resolve_step_offer(session, operation.owner_user_id, step["model_offer_id"])
     row_index = cursor // len(steps)
     inputs = {**definition.get("inputs", {}), **step.get("inputs", {}), **data.get("inputs", {}), **data["rows"][row_index], "project_context": data.get("context", {})}
     sources = []
@@ -135,8 +147,8 @@ async def _process_item(session, operation):
     await session.flush()
     await _do_create_workflow_run_payment_intent(session, str(operation.owner_user_id), str(run.id), WorkflowRunPaymentIntentCreateRequest(payment_method="credits", note=f"workflow-ops:{operation.kind}:{operation.id}"))
     credentials = None
-    if definition.get("provider_connection_id"):
-        connection = await owned(session, WorkflowConnection, operation.owner_user_id, definition["provider_connection_id"])
+    if selected is not None or definition.get("provider_connection_id"):
+        connection = selected or await owned(session, WorkflowConnection, operation.owner_user_id, definition["provider_connection_id"])
         credentials = {"provider": "teneta_claude", "api_key": unseal(connection.secret_box, connection.owner_user_id), "model": connection.config_json.get("model", "claude-sonnet-4-6")}
     token = workflow_provider_credentials.set(credentials)
     try:
@@ -147,6 +159,8 @@ async def _process_item(session, operation):
     quality = quality_passport(result.result, usage, sources, definition)
     receipt = dict(run.receipt_json or {})
     receipt["workflow_operation"] = {"id": str(operation.id), "version": data["version"], "kind": operation.kind, "quality": quality}
+    if selected is not None:
+        receipt["workflow_operation"]["model_offer_id"] = step["model_offer_id"]
     run.receipt_json = receipt
     run.result_json = result.result
     if result.fallback_used:

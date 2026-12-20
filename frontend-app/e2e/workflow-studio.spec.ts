@@ -31,8 +31,15 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   const definition = { name: "Agency report", project_id: project.id, steps: [{ slug: "token-listing-pack", inputs: { audience: "Founders" } }], inputs: { project_name: "Agency", task_description: "Review context", custom_field: "Keep me" }, coin_ids: [], require_review: true, connection_ids: [], provider_connection_id: null, test_cases: [] };
   const automation = { id: "33333333-3333-4333-8333-333333333333", owner_user_id: owner, project_id: project.id, name: definition.name, versions: [{ version: 1, definition, hash: "fixture" }], published_version: 1, enabled: false, interval_minutes: 1440, monthly_budget_acp: "0", spent_acp: "0" };
   const writes: unknown[] = [];
+  const offerId = "44444444-4444-4444-8444-444444444444";
   await page.route("**/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/ai-providers")) return route.fulfill({ json: [{id:offerId, status:"verified", model:"own-model"}] });
+    if (path.endsWith("/ai-models")) return route.fulfill({ json: [{id:"55555555-5555-4555-8555-555555555555", model:"other-model", price_eur:"0.15"}] });
+    if (path.endsWith("/ai-models/estimate")) {
+      expect(route.request().postDataJSON()).toEqual({offer_ids:["55555555-5555-4555-8555-555555555555"],rows:1});
+      return route.fulfill({json:{requests:1,price_eur:"0.15",charge_acp:"15.00",fee_acp:"1.50",provider_acp:"13.50",racp_equivalent:"150.00"}});
+    }
     if (path.endsWith("/users/me")) return route.fulfill({ json: { id: owner, email: "ui-fixture@example.test", display_name: "UI fixture" } });
     if (path.endsWith("/workflow-ops/capabilities")) return route.fulfill({ json: { workflow_slugs: ["token-listing-pack"] } });
     if (path.endsWith("/workflow-store/templates")) return route.fulfill({ json: { items: [{ slug: "token-listing-pack", title: "Listing pack", price: { amount: "10", currency: "ACP" } }] } });
@@ -44,11 +51,26 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   await page.getByRole("button", { name: "Builder", exact: true }).click();
   await page.getByRole("button", { name: "Agency report", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Queue paid run/ })).toBeDisabled();
-  await page.getByLabel("Import workflow plan", { exact: true }).setInputFiles({ name: "plan.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "ancap-workflow-plan/v1", definition })) });
+  const imported = {...definition, steps: [{...definition.steps[0], model_offer_id: offerId}]};
+  await page.getByLabel("Import workflow plan", { exact: true }).setInputFiles({ name: "plan.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "ancap-workflow-plan/v1", definition: imported })) });
+  const model = (n: number) => page.getByRole("combobox", {name: "Step model " + n});
+  await expect(model(1)).toHaveValue("");
+  await model(1).selectOption(offerId);
+  await page.getByRole("button", {name:"Add step", exact:true}).click();
+  await model(2).selectOption("55555555-5555-4555-8555-555555555555");
+  await expect(page.getByText(/External offers cannot be published/)).toBeVisible();
+  await page.getByRole("button", {name:/Estimate external model fees/}).click();
+  await expect(page.getByText(/Provider share · 13.50 ACP/)).toBeVisible();
+  await page.getByRole("button", {name:"↑ 2"}).click();
+  await expect(model(2)).toHaveValue(offerId);
+  await page.getByRole("button", {name:"Remove", exact:true}).first().click();
+  await expect(model(1)).toHaveValue(offerId);
+  await expect(page.getByText(/Provider share · 13.50 ACP/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);
   const saved = writes[0] as typeof definition;
+  expect(saved.steps[0]).toHaveProperty("model_offer_id", offerId);
   expect(saved.steps[0].inputs.audience).toBe("Founders");
   expect(saved.inputs.custom_field).toBe("Keep me");
   expect(saved.require_review).toBe(true);

@@ -1,0 +1,177 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useAuth } from "@/components/AuthProvider";
+import { useLanguage } from "@/components/LanguageProvider";
+import { Navigation } from "@/components/Navigation";
+import { apiFetch } from "@/lib/api";
+import { aiMarket } from "@/locales/aiMarket";
+
+type Offer = {
+  id: string;
+  model: string;
+  price_eur: string;
+  checked_at: string;
+  latency_ms: number;
+  per_request: { charge_acp: string; racp_equivalent: string; fee_acp: string; provider_acp: string };
+};
+type Listing = Pick<Offer, "id" | "model" | "price_eur"> & {
+  connection_id: string;
+  status: "pending" | "published" | "verified" | "failed" | "expired";
+};
+type Connection = { id: string; name: string; kind: string; credential_stored: boolean };
+const button = "rounded-xl border border-[var(--border)] px-4 py-2 text-sm font-semibold hover:border-emerald-500 disabled:opacity-50";
+const primary = "rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-300 disabled:opacity-50";
+const card = "min-w-0 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5";
+const muted = "text-sm leading-6 text-[var(--text-muted)]";
+const field = "mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3";
+const size = 12;
+
+function Seller({ refreshCatalog }: { refreshCatalog: () => void }) {
+  const { lang } = useLanguage();
+  const c = aiMarket[lang];
+  const [connections, setConnections] = useState<Connection[]>([]);
+  const [offers, setOffers] = useState<Listing[]>([]);
+  const [revision, refresh] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const options = { signal: controller.signal, cache: "no-store" as const };
+    setLoading(true);
+    setError(false);
+    Promise.all([apiFetch("/ai-providers", options), apiFetch("/workflow-ops", options)])
+      .then(([list, workspace]) => {
+        if (controller.signal.aborted) return;
+        setOffers(list);
+        setConnections(workspace.connections.filter((item: Connection) =>
+          item.kind === "anthropic" && item.credential_stored));
+      })
+      .catch(() => { if (!controller.signal.aborted) setError(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [revision]);
+
+  async function mutate(path: string, body?: object) {
+    if (busy || loading) return;
+    setBusy(true);
+    setError(false);
+    try {
+      await apiFetch("/ai-providers" + path, body
+        ? { method: "POST", body: JSON.stringify(body) }
+        : { method: "DELETE" });
+      refresh(n => n + 1);
+      refreshCatalog();
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const available = connections.filter(item => !offers.some(row => row.connection_id === item.id));
+  return <section className={card} id="offers">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-xl font-semibold">{c.mine}</h2>
+      <button className={button} disabled={loading || busy} onClick={() => refresh(n => n + 1)}>{c.refresh}</button>
+    </div>
+    <p className={muted + " my-4"}>{c.guide}</p>
+    <Link className="font-semibold underline underline-offset-4" href="/ai/studio?connect=anthropic">+ {c.connect}</Link>
+    {error && <p role="alert" className="mt-4">{c.error}</p>}
+    {(loading || busy) && <p role="status">{c.loading}</p>}
+    {available.length > 0 && <form className="mt-5 grid gap-3" onSubmit={event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      void mutate("", { connection_id: data.get("connection"), price_eur: data.get("price") });
+    }}>
+      <label>{c.connection}
+        <select name="connection" className={field} required defaultValue="">
+          <option value="" disabled>{c.choose}</option>
+          {available.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+      <label>{c.price}<input name="price" type="number" step="0.01" min="0.01" max="9999999999.99" required className={field} placeholder="0.10" /></label>
+      <button disabled={busy || loading} className={primary}>{c.add}</button>
+    </form>}
+    {offers.length > 0 && <p className={muted + " mt-5"}>{c.warning}</p>}
+    <div aria-live="polite">
+      {offers.map(row => {
+        const path = "/" + row.id;
+        const check = (publish: boolean) => mutate(path + "/checks", {
+          confirm_provider_call: true, publish_on_success: publish,
+        });
+        return <fieldset key={row.id} disabled={busy || loading} className="mt-5 grid min-w-0 gap-3 border-t border-[var(--border)] pt-4">
+          <div className="break-all font-semibold">{row.model} · €{row.price_eur}</div>
+          <div className={muted}>{connections.find(x => x.id === row.connection_id)?.name} · {c[row.status]}</div>
+          {row.status !== "published" && <button className={button} onClick={() => check(false)}>{c.privateCheck}</button>}
+          <button className={primary} onClick={() => check(true)}>{c.publish}</button>
+          <button className={button} onClick={() => { if (window.confirm(c.confirm)) void mutate(path); }}>{c.remove}</button>
+        </fieldset>;
+      })}
+    </div>
+  </section>;
+}
+
+export default function AIModels() {
+  const { lang } = useLanguage();
+  const c = aiMarket[lang];
+  const { user, isLoading } = useAuth();
+  const [offset, setOffset] = useState(0);
+  const [revision, refresh] = useState(0);
+  const [rows, setRows] = useState<Offer[] | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setRows(null);
+    setError(false);
+    apiFetch(`/ai-models?offset=${offset}&limit=${size + 1}`, { cache: "no-store", signal: controller.signal })
+      .then(items => { if (!controller.signal.aborted) setRows(items); })
+      .catch(() => { if (!controller.signal.aborted) setError(true); });
+    return () => controller.abort();
+  }, [offset, revision]);
+
+  return <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+    <Navigation />
+    <main className="mx-auto max-w-6xl px-4 py-10 sm:py-14">
+      <Link href="/ai/workflows" className={muted}>← {c.workflows}</Link>
+      <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-5xl">{c.title}</h1>
+      <p className={muted + " mt-4 max-w-2xl"}>{c.intro}</p>
+      <div className="mt-9 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <section className="min-w-0">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xl font-semibold">{c.public}</h2>
+            <button className={button} onClick={() => refresh(n => n + 1)}>{c.refresh}</button>
+          </div>
+          {error ? <p role="alert">{c.error}</p> : !rows ? <p role="status">{c.loading}</p> :
+            !rows.length ? <p className={card}>{c.empty}</p> :
+            <div className="grid gap-4 sm:grid-cols-2">
+              {rows.slice(0, size).map(row => {
+                const cost = row.per_request;
+                return <article className={card} key={row.id}>
+                  <h3 className="break-all text-lg font-semibold">{row.model}</h3>
+                  <p className="mt-4 text-3xl font-semibold tabular-nums">€{row.price_eur}</p>
+                  <p className={muted}>{c.price} · {cost.charge_acp} ACP</p>
+                  <p className={muted}>{c.equiv} · {cost.racp_equivalent} rACP</p>
+                  <dl className="my-4 space-y-2 border-y border-[var(--border)] py-4 text-sm">
+                    <div className="flex flex-wrap justify-between gap-1"><dt>{c.fee}</dt><dd>{cost.fee_acp} ACP</dd></div>
+                    <div className="flex flex-wrap justify-between gap-1"><dt>{c.share}</dt><dd>{cost.provider_acp} ACP</dd></div>
+                  </dl>
+                  <p className={muted}>{c.checked} · {row.latency_ms} {c.ms}<br />{new Date(row.checked_at).toLocaleString(lang)}</p>
+                </article>;
+              })}
+            </div>}
+          <div className="mt-4 flex gap-3">
+            {offset > 0 && <button className={button} onClick={() => setOffset(offset - size)}>{c.prev}</button>}
+            {rows && rows.length > size && <button className={button} onClick={() => setOffset(offset + size)}>{c.next}</button>}
+          </div>
+        </section>
+        {user ? <Seller key={user.id} refreshCatalog={() => { setOffset(0); refresh(n => n + 1); }} /> :
+          !isLoading && <Link className={primary} href="/login?next=%2Fai%2Fmodels">{c.login}</Link>}
+      </div>
+    </main>
+  </div>;
+}

@@ -133,7 +133,7 @@ async def publish(row_id: str, body: VersionSelect, session: DbSession, user_id:
     revision = next((v for v in row.versions_json if v["version"] == body.version), None)
     if revision is None:
         raise HTTPException(404, "Version not found")
-    await ops.validate_definition(session, user_id, AutomationWrite.model_validate(revision["definition"]))
+    await ops.validate_definition(session, user_id, AutomationWrite.model_validate(revision["definition"]), draft=False)
     row.published_version = body.version
     # Rollback changes future snapshots only; prior receipts stay immutable.
     return ops.public_automation(row)
@@ -274,6 +274,10 @@ async def export_automation(row_id: str, session: DbSession, user_id: str = Depe
     definition = dict(row.versions_json[-1]["definition"])
     definition["connection_ids"] = []
     definition["provider_connection_id"] = None
+    definition["steps"] = [
+        {key: value for key, value in step.items() if key != "model_offer_id"}
+        for step in definition["steps"]
+    ]
     return {"format": "ancap-workflow-plan/v1", "definition": definition, "note": "Reconnect credentials and select a project on import"}
 
 

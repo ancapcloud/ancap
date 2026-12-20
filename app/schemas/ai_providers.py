@@ -1,0 +1,62 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ProviderCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    connection_id: UUID
+    price_eur: Decimal = Field(
+        gt=0, max_digits=12, decimal_places=2, description="Price per request"
+    )
+
+
+class ProviderCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm_provider_call: Literal[True] = Field(
+        description="Authorize a synthetic request on your connector"
+    )
+    publish_on_success: bool = Field(default=False, strict=True)
+
+
+class ModelEstimate(BaseModel):
+    estimate_only: Literal[True] = True
+    charge_acp: Decimal
+    racp_equivalent: Decimal
+    fee_acp: Decimal
+    provider_acp: Decimal
+
+
+class DraftEstimateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    offer_ids: list[UUID] = Field(min_length=1, max_length=5)
+    rows: int = Field(default=1, ge=1, le=20, strict=True)
+
+
+class DraftEstimate(ModelEstimate):
+    requests: int
+    price_eur: Decimal
+
+
+class ModelOffer(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    model: str
+    price_eur: Decimal
+    checked_at: datetime
+    latency_ms: int
+    per_request: ModelEstimate
+
+
+class ProviderView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    connection_id: UUID
+    model: str
+    price_eur: Decimal
+    status: Literal["pending", "failed", "verified", "published", "expired"]
+    checked_at: datetime | None
+    latency_ms: int | None

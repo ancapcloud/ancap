@@ -1,3 +1,19 @@
+## Marketplace P0 and P1 - 2026-12-19
+
+[x] [Marketplace roadmap](docs/MARKETPLACE_ROADMAP_RU.md) tracks rollout boundaries. External estimates never reserve or transfer funds.
+
+[~] Local step routing requires a current owned verification. Test publication, expiry and scheduled runs with a real provider before rollout.
+
+[~] /ai/models passed local Chromium tests with mocked APIs. Verify the deployed API and provider billing consent before commercial rollout.
+
+[~] P1 AI catalog needs migration 107 and live operator verification. No paid third-party routing or provider transfers enabled.
+
+[x] Read-only ACP baseline and repeat purchase regression on isolated PostgreSQL.
+[x] Shadow fee allocation with 50/50 savings. Live settlement unchanged.
+[x] P1 opt-in model-required ACP orders tested locally. Production rollout pending.
+[~] Pilot evidence and limits in docs/MARKETPLACE_BASELINE.md. Replica measurements,
+provider acceptance, two-node tests and payment integration remain open.
+
 ## Bridge reserve history - 2026-12-13
 
 [x] Preserve zero coverage and block numbers in operator snapshots.

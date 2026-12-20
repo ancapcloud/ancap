@@ -1,3 +1,19 @@
+## Marketplace P0 and P1 - 2026-12-19
+
+[x] [Marketplace roadmap](docs/MARKETPLACE_ROADMAP_RU.md) and server-side draft estimates for external step costs across batch rows.
+
+[x] Studio versions support per-step owned AI offers. Third-party listings can be compared in drafts only.
+
+[x] /ai/models catalog and seller controls in five languages, linked from Studio and Workflows. Private checks and public listing are distinct actions.
+
+[x] P1 AI provider API, synthetic Anthropic connection checks, opt-in public offers and indicative per-request fee split (migration 107).
+
+[x] Read-only ACP baseline and repeat purchase regression on isolated PostgreSQL.
+[x] Shadow fee allocation with 50/50 savings. Live settlement unchanged.
+[x] P1 opt-in model-required ACP orders refund template fallback and check receipt ownership on replay.
+[~] Pilot evidence and limits in docs/MARKETPLACE_BASELINE.md. Replica measurements,
+provider acceptance, two-node tests and payment integration remain open.
+
 ## Bridge reserve history - 2026-12-13
 
 [x] Preserve zero coverage and block numbers in operator snapshots.

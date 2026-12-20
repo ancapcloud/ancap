@@ -224,6 +224,71 @@ def test_fallback_refunds_current_step_and_never_delivers(client, monkeypatch):
     assert "refunded" in trail.text
 
 
+def test_step_offer_scope_and_revocation(client, monkeypatch):
+    from app.services import ai_providers, workflow_ops
+    from app.services.llm import workflow_provider_credentials
+
+    _, owner, _, automation, definition, _ = funded_setup(client, monkeypatch)
+    _, buyer = register(client)
+    _, other, draft = create(client, buyer)
+    key = "test-only-step-credential"
+    conn = client.post("/v1/workflow-ops/connections", headers=owner, json={
+        "kind": "anthropic", "name": "Step", "secret": key, "config": {"model": "step-model"}
+    }).json()
+    offer = client.post("/v1/ai-providers", headers=owner, json={
+        "connection_id": conn["id"], "price_eur": "0.12"
+    }).json()
+    url = "/v1/ai-providers/" + offer["id"]
+    mine = "/v1/workflow-ops/automations/" + automation["id"]
+    theirs = "/v1/workflow-ops/automations/" + other["id"]
+    step = {"slug": "token-listing-pack", "model_offer_id": offer["id"]}
+    definition["steps"] = [step, {"slug": "token-listing-pack"}]
+    draft["steps"] = [step]
+    assert client.post(mine + "/versions", headers=owner, json=definition).status_code == 409
+
+    async def probe(*args):
+        return True
+
+    monkeypatch.setattr(ai_providers, "probe", probe)
+    consent = {"confirm_provider_call": True}
+    assert client.post(url + "/checks", headers=owner, json=consent).status_code == 200
+    assert client.post(theirs + "/versions", headers=buyer, json=draft).status_code == 409
+    assert client.post(mine + "/versions", headers=owner, json=definition).status_code == 201
+    assert offer["id"] not in client.get(mine + "/export", headers=owner).text
+    publish(client, owner, automation, 2)
+    consent["publish_on_success"] = True
+    assert client.post(url + "/checks", headers=owner, json=consent).status_code == 200
+    assert client.post(theirs + "/versions", headers=buyer, json=draft).status_code == 201
+    assert client.post(theirs + "/publish", headers=buyer, json={"version": 2}).status_code == 409
+    job = {"idempotency_key": "step-offer-test-01", "max_cost_acp": "100"}
+    assert client.post(theirs + "/runs", headers=buyer, json={**job, "kind": "test"}).status_code == 409
+    observed = []
+
+    async def execute(*args, **kwargs):
+        observed.append(workflow_provider_credentials.get())
+        return LlmExecutionResult({"deliverable": {"summary": "Context evidence"}}, None, "test", "model", "succeeded", False)
+
+    monkeypatch.setattr(workflow_ops, "execute_paid_workflow_with_llm", execute)
+    result = client.post(mine + "/runs", headers=owner, json=job)
+    assert result.status_code == 202, result.text
+    for _ in range(2):
+        assert client.post("/v1/workflow-ops/tick", headers=owner).status_code == 200
+    assert observed == [{"provider": "teneta_claude", "api_key": key, "model": "step-model"}, None]
+    job["idempotency_key"] = "step-offer-queued"
+    queued = client.post(mine + "/runs", headers=owner, json=job)
+    assert queued.status_code == 202, queued.text
+    removed = client.delete(url, headers=owner)
+    assert removed.status_code == 204
+    assert client.post("/v1/workflow-ops/tick", headers=owner).status_code == 200
+    failed = client.get("/v1/workflow-ops/runs/" + queued.json()["id"], headers=owner).json()
+    assert failed["state"] == "failed"
+    assert Decimal(failed["cost_acp"]) == 0
+    assert len(observed) == 2
+    job["idempotency_key"] = "step-offer-test-02"
+    assert client.post(mine + "/runs", headers=owner, json=job).status_code == 409
+    get_settings.cache_clear()
+
+
 def test_byok_request_local_and_delivery_only_after_review(client, monkeypatch):
     from app.services import workflow_ops
     from app.services.llm import workflow_provider_credentials

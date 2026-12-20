@@ -3675,6 +3675,21 @@ class WorkflowConnection(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
 
 
+class AIProviderListing(Base):
+    __tablename__ = "ai_provider_listings"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    connection_id = Column(UUID(as_uuid=False), ForeignKey("workflow_connections.id", ondelete="CASCADE"), nullable=False, unique=True)
+    price_eur = Column(Numeric(12, 2), nullable=False)
+    model = Column(String(100), nullable=False)
+    status = Column(String(16), nullable=False, default="pending")
+    checked_at = Column(DateTime(timezone=True))
+    latency_ms = Column(Integer)
+    __table_args__ = (
+        CheckConstraint("price_eur > 0", name="ck_ai_listing_price"),
+        Index("ix_ai_listing_catalog", "status", "checked_at"),
+    )
+
+
 class WorkflowAutomation(Base):
     __tablename__ = "workflow_automations"
     id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
