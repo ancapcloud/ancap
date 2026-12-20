@@ -12,11 +12,11 @@ const words={
   "zh-Hant":["詞頻","文字統計","詞長","平衡","最低價格","可靠度","新節點","附加已驗證的運算結果","與第一個請求一起傳送","雙節點 AI 測試","公開資料免費測試。需兩位節點擁有者同意。","測試未完成","已驗證","操作","優先","最多 2,000 個公開字元。驗證後自動付款。"]
 };
 export function useTools(){return words[useLanguage().lang];}
-export const kinds=["count","stats","lengths"];
-export function Operation({disabled,onChange,extended=true}:{disabled?:boolean;onChange?:(value:string)=>void;extended?:boolean}){
+export const kinds=["count","stats","lengths","qwen"];
+export function Operation({disabled,onChange,extended=true,qwen=true}:{qwen?:boolean;disabled?:boolean;onChange?:(value:string)=>void;extended?:boolean}){
   const t=useTools();
   return <label>{t[13]} <select name="operation" className="rounded-lg border bg-[var(--bg)] p-2" disabled={disabled} onChange={e=>onChange?.(e.target.value)}>
-    {kinds.slice(0,extended?3:1).map((value,i)=><option key={value} value={value}>{t[i]}</option>)}
+    {kinds.slice(0,extended?(qwen?4:3):1).map((value,i)=><option key={value} value={value}>{value==="qwen"?"Qwen 2.5 3B":t[i]}</option>)}
   </select></label>;
 }
 export type Rating={reliability?:number|null;completed?:number;refunded?:number};

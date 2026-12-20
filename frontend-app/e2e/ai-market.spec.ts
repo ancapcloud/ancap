@@ -305,3 +305,36 @@ test("offers stay private until explicit publication and can be removed", async 
   await expect(page).toHaveURL(/studio\?connect=anthropic/);
   await expect(page.locator('select').filter({has:page.locator('option[value="anthropic"]')})).toHaveValue("anthropic");
 });
+
+test("buyer approves a local summary of a paid workflow",async ({page})=>{
+  let status="";
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me"))return ok({id:"buyer",email:"node@example.test",display_name:"Node owner"});
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/ai-models/orders"))return ok([{quote_id:"source",status:"paid",answer:"Public draft",model:"AI",executed_offers:["a","b"],created_at:"2026-01-01"}]);
+    if(path.endsWith("/compute/match"))return ok({node_id:"other",price_eur:"0.02",charge_acp:"2.00",latency_ms:300});
+    if(path.endsWith("/receipt/accept")){status="paid";return ok({});}
+    if(path.endsWith("/compute/orders")){
+      if(req.method()==="POST"){
+        expect(req.postDataJSON()).toMatchObject({operation:"qwen",workflow_id:"source",public_text:"Public draft",consent_public:true});
+        status="review";
+      }
+      return ok({enabled:true,items:status?[{id:"receipt",status,answer:"Short summary",operation:"qwen",charge_acp:"2.00",device:"gpu",deadline:"2099-01-01"}]:[]});
+    }
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("My compute nodes").click();
+  await page.locator('select[name=operation]').last().selectOption("qwen");
+  await page.getByRole("button",{name:"Find node"}).click();
+  await page.locator("select").filter({has:page.locator('option[value=source]')}).selectOption("source");
+  await expect(page.locator("textarea[name=text]")).toHaveValue("Public draft");
+  await page.getByLabel(/Send this public text/).check();
+  await page.getByRole("button",{name:"Reserve 2.00 ACP"}).click();
+  await page.locator("summary").filter({hasText:"receipt"}).click();
+  await expect(page.getByText("gpu · Short summary")).toBeVisible();
+  await page.getByRole("button",{name:/Accept.*2.00 ACP/}).click();
+  await expect(page.getByText("Paid · receipt")).toBeVisible();
+});
