@@ -30,6 +30,17 @@ class ModelEstimate(BaseModel):
     provider_acp: Decimal
 
 
+class DraftEstimateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    offer_ids: list[UUID] = Field(min_length=1, max_length=5)
+    rows: int = Field(default=1, ge=1, le=20, strict=True)
+
+
+class DraftEstimate(ModelEstimate):
+    requests: int
+    price_eur: Decimal
+
+
 class ModelOffer(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID

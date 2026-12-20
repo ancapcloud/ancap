@@ -36,6 +36,10 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/ai-providers")) return route.fulfill({ json: [{id:offerId, status:"verified", model:"own-model"}] });
     if (path.endsWith("/ai-models")) return route.fulfill({ json: [{id:"55555555-5555-4555-8555-555555555555", model:"other-model", price_eur:"0.15"}] });
+    if (path.endsWith("/ai-models/estimate")) {
+      expect(route.request().postDataJSON()).toEqual({offer_ids:["55555555-5555-4555-8555-555555555555"],rows:1});
+      return route.fulfill({json:{requests:1,price_eur:"0.15",charge_acp:"15.00",fee_acp:"1.50",provider_acp:"13.50",racp_equivalent:"150.00"}});
+    }
     if (path.endsWith("/users/me")) return route.fulfill({ json: { id: owner, email: "ui-fixture@example.test", display_name: "UI fixture" } });
     if (path.endsWith("/workflow-ops/capabilities")) return route.fulfill({ json: { workflow_slugs: ["token-listing-pack"] } });
     if (path.endsWith("/workflow-store/templates")) return route.fulfill({ json: { items: [{ slug: "token-listing-pack", title: "Listing pack", price: { amount: "10", currency: "ACP" } }] } });
@@ -55,10 +59,13 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   await page.getByRole("button", {name:"Add step", exact:true}).click();
   await model(2).selectOption("55555555-5555-4555-8555-555555555555");
   await expect(page.getByText(/External offers cannot be published/)).toBeVisible();
+  await page.getByRole("button", {name:/Estimate external model fees/}).click();
+  await expect(page.getByText(/Provider share · 13.50 ACP/)).toBeVisible();
   await page.getByRole("button", {name:"↑ 2"}).click();
   await expect(model(2)).toHaveValue(offerId);
   await page.getByRole("button", {name:"Remove", exact:true}).first().click();
   await expect(model(1)).toHaveValue(offerId);
+  await expect(page.getByText(/Provider share · 13.50 ACP/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);

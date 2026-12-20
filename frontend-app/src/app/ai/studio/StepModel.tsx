@@ -6,6 +6,64 @@ import { aiMarket } from "@/locales/aiMarket";
 type Offer = { id: string; model: string; price_eur: string; status?: string; connection_id?: string };
 type Choices = { own: Offer[]; external: Offer[]; failed: boolean };
 
+type Estimate = {
+  requests: number;
+  price_eur: string;
+  charge_acp: string;
+  fee_acp: string;
+  provider_acp: string;
+  racp_equivalent: string;
+};
+
+const estimateLabels = {
+  en: "Estimate external model fees only · no charge",
+  ru: "Рассчитать только стоимость сторонних моделей · без списания",
+  uk: "Розрахувати лише вартість сторонніх моделей · без списання",
+  de: "Nur externe Modellkosten schätzen · ohne Abbuchung",
+  "zh-Hant": "僅估算外部模型費用，不扣款",
+};
+
+export function DraftCost({ choices, ids, rows }: { choices: Choices | null; ids: string[]; rows: number }) {
+  if (!choices || choices.failed || ids.some(id => id &&
+    !choices.own.some(o => o.id === id) && !choices.external.some(o => o.id === id))) return null;
+  const external = ids.filter(id => choices.external.some(o => o.id === id));
+  if (!external.length) return null;
+  const body = JSON.stringify({ offer_ids: external, rows });
+  return <EstimatePanel key={body} body={body} />;
+}
+
+function EstimatePanel({ body }: { body: string }) {
+  const { lang } = useLanguage();
+  const c = aiMarket[lang];
+  const [quote, setQuote] = useState<Estimate | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  async function estimate() {
+    setBusy(true);
+    setQuote(null);
+    setError(false);
+    try {
+      setQuote(await apiFetch("/ai-models/estimate", { method: "POST", body }));
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <div className="mt-4 rounded-xl border border-[var(--border)] p-4 text-sm">
+    <button type="button" className="font-semibold underline underline-offset-4" disabled={busy} onClick={estimate}>
+      {busy ? c.loading : estimateLabels[lang]}
+    </button>
+    {error && <p role="alert">{c.error}</p>}
+    {quote && <div role="status" className="mt-3 space-y-1 tabular-nums">
+      <p>{copy[lang][2]} · {quote.requests} × AI · €{quote.price_eur} · {quote.charge_acp} ACP</p>
+      <p>{c.equiv} · {quote.racp_equivalent} rACP</p>
+      <p>{c.fee} · {quote.fee_acp} ACP</p>
+      <p>{c.share} · {quote.provider_acp} ACP</p>
+    </div>}
+  </div>;
+}
+
 const copy = {
   en: ["Step model", "Use workflow setting", "Draft only", "Your key is used for this step. Provider charges and normal workflow fees apply. The offer price is not added.", "Price per request for comparison only. External offers cannot be published or run in a workflow.", "Unavailable — check the offer or change selection"],
   ru: ["Модель шага", "Как в настройках сценария", "Только черновик", "Шаг использует ваш ключ. Действуют тарифы провайдера и сценария. Цена предложения не прибавляется.", "Цена за запрос для сравнения. С чужой моделью сценарий можно сохранить, но нельзя опубликовать или запустить.", "Недоступно — проверьте предложение или смените модель"],

@@ -125,9 +125,30 @@ def test_probe_publish_expiry_and_revoke(client, offer, monkeypatch):
         "provider_acp": "11.70",
     }
     assert public["price_eur"] == "0.13"
+    buyer = register(client)
+    endpoint = "/v1/ai-models/estimate"
+    draft = {"offer_ids": [key, key], "rows": 3}
+    assert client.post(endpoint, headers=owner, json=draft).status_code == 409
+    for bad in ({"rows": 21}, {"price_eur": "0.01"}, {"offer_ids": [key] * 6}):
+        assert (
+            client.post(endpoint, headers=buyer, json={**draft, **bad}).status_code
+            == 422
+        )
+    quote = client.post(endpoint, headers=buyer, json=draft)
+    assert quote.status_code == 200, quote.text
+    assert quote.json() == {
+        "estimate_only": True,
+        "price_eur": "0.78",
+        "requests": 6,
+        "charge_acp": "78.00",
+        "racp_equivalent": "780.00",
+        "fee_acp": "7.80",
+        "provider_acp": "70.20",
+    }
     future = providers.now() + timedelta(days=2)
     with monkeypatch.context() as patch:
         patch.setattr(providers, "now", lambda: future)
+        assert client.post(endpoint, headers=buyer, json=draft).status_code == 409
         assert key not in catalog(client)
         assert client.get(ROOT, headers=owner).json()[0]["status"] == "expired"
     assert (

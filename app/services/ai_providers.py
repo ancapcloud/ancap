@@ -1,6 +1,7 @@
 """Only the owner's Anthropic connector may be used for a synthetic check."""
 
 import asyncio
+from collections import Counter
 import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -13,7 +14,12 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.db.models import AIProviderListing as Listing, WorkflowConnection as Connection
-from app.schemas.ai_providers import ModelEstimate, ModelOffer, ProviderView
+from app.schemas.ai_providers import (
+    DraftEstimate,
+    ModelEstimate,
+    ModelOffer,
+    ProviderView,
+)
 from app.services.eur_pricing import eur_to_acp
 from app.services.marketplace_quote import allocate, QuoteLine
 from app.services.racp_decimal import RACP_PER_ACP
@@ -189,6 +195,44 @@ async def resolve_step_offer(session, owner, offer_id, *, draft=False):
     raise HTTPException(
         409,
         "Model offer unavailable or expired. Refresh verification or change the step.",
+    )
+
+
+async def estimate_draft(session, owner, body):
+    """Price external calls only. No prompts, provider calls, reservations or transfers."""
+    counts = Counter(str(offer) for offer in body.offer_ids)
+    pairs = (
+        await session.execute(
+            select(Listing, Connection.owner_user_id)
+            .join(Connection)
+            .where(
+                Listing.id.in_(list(counts)),
+                Listing.status == "published",
+                Listing.checked_at > now() - TTL,
+                Connection.kind == "anthropic",
+                Connection.owner_user_id != str(owner),
+            )
+        )
+    ).all()
+    if len(pairs) != len(counts):
+        raise HTTPException(409, "Select current external offers only")
+    amounts = Counter()
+    eur = Decimal(0)
+    for offer, seller in pairs:
+        calls = counts[str(offer.id)] * body.rows
+        eur += offer.price_eur * calls
+        amounts[str(seller)] += int(eur_to_acp(offer.price_eur) * 100) * calls
+    lines = allocate(
+        [QuoteLine(seller, "ai", amount) for seller, amount in amounts.items()]
+    )
+    charge = Decimal(sum(line.charge for line in lines)).scaleb(-2)
+    return DraftEstimate(
+        requests=len(body.offer_ids) * body.rows,
+        price_eur=eur,
+        charge_acp=charge,
+        racp_equivalent=charge * RACP_PER_ACP,
+        fee_acp=Decimal(sum(line.platform_fee for line in lines)).scaleb(-2),
+        provider_acp=Decimal(sum(line.payout for line in lines)).scaleb(-2),
     )
 
 

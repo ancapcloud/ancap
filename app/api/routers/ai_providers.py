@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from app.api.deps import DbSession, require_auth
 from app.schemas.ai_providers import (
+    DraftEstimate,
+    DraftEstimateRequest,
     ModelOffer,
     ProviderCheck,
     ProviderCreate,
@@ -13,6 +15,13 @@ from app.services import ai_providers as providers
 from app.services.rate_limit import enforce_rate_limit
 
 router = APIRouter(tags=["AI Marketplace"])
+
+
+@router.post("/ai-models/estimate", response_model=DraftEstimate)
+async def estimate(
+    body: DraftEstimateRequest, session: DbSession, user_id: str = Depends(require_auth)
+):
+    return await providers.estimate_draft(session, user_id, body)
 
 
 @router.post("/ai-providers", status_code=201, response_model=ProviderView)

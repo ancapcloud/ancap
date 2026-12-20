@@ -8,7 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { workflowOpsCopy } from "@/locales/workflowOps";
 import { aiMarket } from "@/locales/aiMarket";
 import { ResearchPanel } from "./ResearchPanel";
-import { StepModel, useStepOffers } from "./StepModel";
+import { DraftCost, StepModel, useStepOffers } from "./StepModel";
 import { researchPacketCopy, researchClientExportCopy } from "@/locales/researchOps";
 import {
   downloadWorkflowJson,
@@ -952,6 +952,7 @@ export function WorkflowStudio() {
               >
                 {c.addStep}
               </button>
+              <DraftCost choices={offers} ids={stepModels} rows={Math.max(1, batchRows.length)} />
               <div className="mt-5 space-y-4">
                 {label(
                   c.inputs,
