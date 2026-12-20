@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response
@@ -14,6 +14,7 @@ from app.schemas.compute import (
     Match,
     Metrics,
     NodeView,
+    Operation,
     OrderView,
     Price,
     Proof,
@@ -21,10 +22,12 @@ from app.schemas.compute import (
     Registered,
     Registration,
     Result,
+    TrialView,
     Work,
 )
 from app.services import compute_orders as orders
 from app.services import compute_queue as queue
+from app.services import compute_trials
 from app.services.rate_limit import enforce_rate_limit
 
 router = APIRouter(prefix="/compute", tags=["Compute pilot"])
@@ -74,7 +77,7 @@ async def offer(
     session: CommittedDbSession,
     user: str = Depends(require_auth),
 ):
-    await orders.offer(session, user, node_id, body.price_eur)
+    await orders.offer(session, user, node_id, body.price_eur, body.operation)
 
 
 @router.get("/match", response_model=Match | None)
@@ -82,10 +85,25 @@ async def match(
     session: DbSession,
     response: Response,
     max_eur: Annotated[Decimal, Query(gt=0, le=10)],
+    operation: Operation = "count",
+    policy: Literal["price", "balanced", "reliability"] = "balanced",
     user: str = Depends(require_auth),
 ):
     response.headers["Cache-Control"] = "private, no-store"
-    return await orders.match(session, user, max_eur)
+    return await orders.match(session, user, max_eur, operation, policy)
+
+
+@router.post("/trials", response_model=TrialView, status_code=201)
+async def trial(session: CommittedDbSession, user: str = Depends(require_auth)):
+    await enforce_rate_limit(key=f"compute-trial:{user}", limit=2, window_seconds=60)
+    return await compute_trials.start(session, user)
+
+
+@router.get("/trials/{key}", response_model=TrialView)
+async def trial_status(
+    key: UUID, session: DbSession, user: str = Depends(require_auth)
+):
+    return await compute_trials.read(session, user, key)
 
 
 @router.get("/orders", response_model=History)

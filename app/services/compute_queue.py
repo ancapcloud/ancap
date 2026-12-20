@@ -35,6 +35,8 @@ async def register(s, user, name):
 
 
 async def nodes(s, user):
+    from app.services import compute_catalog
+
     earnings = dict(
         (
             await s.execute(
@@ -60,8 +62,11 @@ async def nodes(s, user):
         .group_by(Node.id)
         .order_by(Node.name, Node.id)
     )
+    rows = rows.all()
+    scores = await compute_catalog.ratings(s, [n.id for n, _, _ in rows])
     return [
         {
+            **compute_catalog.summary(scores, n),
             "id": n.id,
             "name": n.name,
             "enabled": n.enabled,
@@ -153,6 +158,10 @@ async def expire(s):
 
 
 async def claim(s, node):
+    from app.services.compute_trials import active
+
+    if await s.scalar(select(active(node.id))):
+        return None
     if await s.scalar(
         select(ComputeOrder.id).where(
             ComputeOrder.node_id == node.id,

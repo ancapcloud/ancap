@@ -25,7 +25,8 @@ from app.db.models import (
 from app.db.models import (
     LedgerEventTypeEnum as Event,
 )
-from app.services import ledger
+from app.services import compute_catalog as catalog
+from app.services import compute_trials, ledger
 from app.services.ai_orders import require, spendable
 from app.services.compute_pilot import word_counts
 from app.services.compute_queue import now
@@ -57,7 +58,7 @@ def ready(node):
     )
 
 
-async def offer(s, user, key, price):
+async def offer(s, user, key, price, operation="count"):
     node = await s.scalar(
         select(Node)
         .where(Node.id == str(key), Node.owner_id == str(user), Node.enabled)
@@ -70,12 +71,18 @@ async def offer(s, user, key, price):
             get_settings().ff_compute_orders and current(node),
             "Fresh isolated benchmark required",
         )
+        require(
+            operation == "count" or node.metrics.get("catalog_v2"),
+            "Upgrade the node agent",
+        )
+        node.benchmark = {**node.benchmark, "operation": operation}
     node.price_eur = price
 
 
 def idle():
     return (
-        ~select(Order.id)
+        ~compute_trials.active(Node.id)
+        & ~select(Order.id)
         .where(Order.node_id == Node.id, Order.status.in_(ACTIVE))
         .exists()
         & ~select(ComputeJob.id)
@@ -88,7 +95,7 @@ def idle():
     )
 
 
-async def match(s, user, max_eur):
+async def match(s, user, max_eur, operation="count", policy="balanced"):
     if not get_settings().ff_compute_orders:
         return None
     rows = await s.scalars(
@@ -100,19 +107,36 @@ async def match(s, user, max_eur):
             idle(),
         )
     )
-    candidates = [n for n in rows if ready(n)]
+    candidates = [
+        n
+        for n in rows
+        if ready(n)
+        and n.benchmark.get("operation", "count") == operation
+        and (operation == "count" or n.metrics.get("catalog_v2"))
+    ]
     if not candidates:
         return None
+    scores = await catalog.ratings(s, [x.id for x in candidates])
+
+    def priority(x):
+        score = catalog.reliability(scores.get(str(x.id), (0, 0)))
+        if policy == "price":
+            return (x.price_eur, -score)
+        if policy == "reliability":
+            return (-score, x.price_eur)
+        return (x.price_eur / score, x.price_eur)
+
     n = min(
         candidates,
         key=lambda x: (
-            x.price_eur,
+            priority(x),
             x.benchmark["latency_ms"],
             x.metrics["cpu_percent"],
             str(x.id),
         ),
     )
     return {
+        **catalog.summary(scores, n),
         "node_id": n.id,
         "price_eur": n.price_eur,
         "charge_acp": eur_to_acp(n.price_eur),
@@ -155,7 +179,7 @@ async def read(s, user, key):
 async def buy(s, user, body):
     if not get_settings().ff_compute_orders or not body.consent_public:
         raise HTTPException(403, "Public data consent and compute trading required")
-    counts = word_counts(body.public_text)
+    counts = catalog.evaluate(body.operation, body.public_text)
     if not counts or len(counts) > 32 or "\x00" in body.public_text:
         raise HTTPException(422, "Use 1–32 distinct words")
     fingerprint = hashlib.sha256(body.public_text.encode()).hexdigest()
@@ -171,11 +195,14 @@ async def buy(s, user, body):
             and old.terms["fingerprint"] == fingerprint,
             "Request ID conflict",
         )
+        require(old.operation == body.operation, "Operation mismatch")
         return old
     require(
         node
         and ready(node)
         and node.price_eur
+        and node.benchmark.get("operation", "count") == body.operation
+        and (body.operation == "count" or node.metrics.get("catalog_v2"))
         and str(node.owner_id) != str(user)
         and eur_to_acp(node.price_eur) == body.confirmed_acp,
         "Offer changed",
@@ -200,6 +227,7 @@ async def buy(s, user, body):
             deadline=now() + timedelta(minutes=3),
             payload=body.public_text,
             terms={
+                "operation": body.operation,
                 "gross": share.charge,
                 "net": share.payout,
                 "fee": share.platform_fee,
@@ -225,7 +253,9 @@ async def finish(s, order, counts=None):
         terms["gross"] == terms["fee"] + terms["net"] == balance * 100,
         "Escrow mismatch",
     )
-    if counts is not None and counts == word_counts(order.payload):
+    if counts is not None and counts == catalog.evaluate(
+        order.operation, order.payload
+    ):
         await transfer(
             s, order, account, "user", order.owner_id, terms["net"], "payout"
         )
@@ -259,6 +289,7 @@ async def finish(s, order, counts=None):
 
 
 async def sweep(s):
+    await compute_trials.expire(s)
     if await ledger.is_ledger_invariant_halted(s):
         return
     rows = list(
@@ -293,14 +324,18 @@ async def work(s, node):
         if order.deadline <= stamp:
             await finish(s, order)
         elif order.status == "queued":
-            if not get_settings().ff_compute_orders or not current(node):
+            if (
+                not get_settings().ff_compute_orders
+                or not current(node)
+                or (order.operation != "count" and not node.metrics.get("catalog_v2"))
+            ):
                 await finish(s, order)
                 return None
             order.status = "running"
             order.lease_id = str(uuid4())
             order.deadline = min(order.deadline, stamp + timedelta(seconds=60))
             return {
-                "kind": "count",
+                "kind": order.operation,
                 "id": order.id,
                 "lease_id": order.lease_id,
                 "lease_until": order.deadline,
@@ -308,6 +343,8 @@ async def work(s, node):
             }
         return None
     if current(node):
+        if node.metrics.get("ai_trial"):
+            return await compute_trials.claim(s, node)
         return None
     previous = node.benchmark or {}
     if previous.get("challenge") and datetime.fromisoformat(previous["until"]) > stamp:
@@ -369,7 +406,10 @@ async def prove(s, node, key, body):
         )
         .with_for_update()
     )
-    require(order, "Unknown assignment")
+    if not order:
+        trial = await compute_trials.submit(s, node, key, body)
+        require(trial, "Unknown assignment")
+        return trial
     if order.status == "running":
         await finish(s, order, body.counts if order.deadline > stamp else None)
     return {"status": order.status}

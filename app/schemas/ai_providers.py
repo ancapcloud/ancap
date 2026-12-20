@@ -100,6 +100,7 @@ class PaidStep(BaseModel):
 
 
 class PaidWorkflow(BaseModel):
+    compute_order_id: UUID | None = None
     model_config = ConfigDict(extra="forbid")
     steps: list[PaidStep] = Field(min_length=2, max_length=5)
     confirmed_acp: Decimal = Field(gt=0, decimal_places=2)
@@ -107,6 +108,7 @@ class PaidWorkflow(BaseModel):
 
 
 class PaidRequest(BaseModel):
+    compute_order_id: UUID | None = None
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     offer_id: UUID
     confirmed_acp: Decimal = Field(gt=0, decimal_places=2)

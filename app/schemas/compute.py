@@ -1,9 +1,11 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Operation = Literal["count", "stats", "lengths"]
 
 
 class Registration(BaseModel):
@@ -12,6 +14,8 @@ class Registration(BaseModel):
 
 
 class Metrics(BaseModel):
+    catalog_v2: bool = False
+    ai_trial: bool = False
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     cpu_percent: float = Field(ge=0, le=100)
     cpu_count: int = Field(ge=1, le=65536)
@@ -30,6 +34,10 @@ class Metrics(BaseModel):
 
 
 class NodeView(BaseModel):
+    reliability: float | None = None
+    completed: int = 0
+    refunded: int = 0
+    operation: Operation = "count"
     latency_ms: int | None = None
     valid_until: datetime | None = None
     price_eur: Decimal | None = None
@@ -77,11 +85,16 @@ class Assignment(BaseModel):
 
 
 class Price(BaseModel):
+    operation: Operation = "count"
     model_config = ConfigDict(extra="forbid")
     price_eur: Decimal | None = Field(gt=0, le=10, decimal_places=2)
 
 
 class Match(BaseModel):
+    reliability: float | None
+    completed: int
+    refunded: int
+    operation: Operation
     node_id: UUID
     price_eur: Decimal
     charge_acp: Decimal
@@ -89,6 +102,7 @@ class Match(BaseModel):
 
 
 class Purchase(BaseModel):
+    operation: Operation = "count"
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     request_id: UUID
     node_id: UUID
@@ -98,6 +112,7 @@ class Purchase(BaseModel):
 
 
 class OrderView(BaseModel):
+    operation: Operation
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     status: str
@@ -115,6 +130,14 @@ class Work(Assignment):
 
 
 class Proof(Result):
-    counts: dict[str, Annotated[int, Field(strict=True, ge=1, le=20000)]] = Field(
+    counts: dict[str, Annotated[int, Field(strict=True, ge=0, le=20000)]] = Field(
         max_length=32
     )
+
+
+class TrialView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    deadline: datetime
+    status: str
+    result: int | None

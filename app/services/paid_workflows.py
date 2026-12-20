@@ -18,6 +18,7 @@ from app.db.models import WorkflowConnection as Connection
 from app.db.session import SessionLocal
 from app.services import ai_execution, ai_orders, ai_providers
 from app.services.ai_orders import require
+from app.services.compute_catalog import attach
 from app.services.marketplace_quote import QuoteLine, allocate
 from app.services.workflow_ops_support import seal, unseal
 
@@ -86,6 +87,8 @@ async def start(buyer, key, body):
                 )
                 choices.append(alt)
             steps.append({"choices": choices, "model": offers[oid]["model"]})
+        instructions = [step.instruction for step in body.steps]
+        instructions[0] = await attach(s, buyer, body.compute_order_id, instructions[0])
         order = await ai_orders.reserve(
             s,
             key,
@@ -96,13 +99,16 @@ async def start(buyer, key, body):
             authorized_offers={step.offer_id for step in body.steps},
         )
         order.routing = {
+            "compute_order_id": str(body.compute_order_id)
+            if body.compute_order_id
+            else None,
             "steps": steps,
             "offers": offers,
             "sellers": sorted({v["seller"] for v in offers.values()}),
             "attempts": [],
             "executed": [],
             "payload": seal(
-                json.dumps([[step.instruction for step in body.steps], None]),
+                json.dumps([instructions, None]),
                 f"queue:{order.quote_id}",
             ),
         }

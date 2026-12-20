@@ -41,6 +41,7 @@ def test_compute_trading(client, monkeypatch):
     path, h, key = node(seller)
     _, _, buyer_node = node(buyer)
     metrics = {
+        "catalog_v2": True,
         "cpu_percent": 5,
         "cpu_count": 4,
         "ram_total_mb": 4096,
@@ -72,7 +73,11 @@ def test_compute_trading(client, monkeypatch):
         if os.getenv("TEST_DOCKER_COMPUTE") == "1":
             from scripts.compute_agent import isolated_count
 
-            return isolated_count(job["text"])
+            return isolated_count(job["text"], job["kind"])
+        if job["kind"] in ("stats", "lengths"):
+            from app.services.compute_catalog import evaluate
+
+            return evaluate(job["kind"], job["text"])
         return word_counts(job["text"])
 
     def match(maximum="1"):
@@ -180,6 +185,75 @@ def test_compute_trading(client, monkeypatch):
     assert income[key] == "1.90" and income[second_key] == "0.00"
     history = client.get(base + "/orders", headers=buyer).json()
     assert history["enabled"] and history["items"][0]["counts"] == counts
+    assert history["items"][0]["operation"] == "count"
+
+    async def verify_link():
+        import pytest
+        from fastapi import HTTPException
+
+        from app.services.compute_catalog import attach
+
+        async with SessionLocal.begin() as s:
+            owner_node = await s.get(ComputeNode, buyer_node)
+            other_node = await s.get(ComputeNode, key)
+            text = await attach(s, owner_node.owner_id, job["id"], "Summarize")
+            assert '"text": 2' in text and "Text text. Sample" not in text
+            with pytest.raises(HTTPException) as exc:
+                await attach(s, other_node.owner_id, job["id"], "Summarize")
+            assert exc.value.status_code == 404
+
+    asyncio.run(verify_link())
+    assert client.get(base + "/nodes", headers=seller).json()
+    for kind in ("stats", "lengths"):
+        granted = client.post(
+            path + "/offer",
+            headers=seller,
+            json={"price_eur": "0.02", "operation": kind},
+        )
+        assert granted.status_code == 204
+        assert match() is None
+        candidate = client.get(
+            base + "/match?max_eur=1&operation=" + kind, headers=buyer
+        ).json()
+        assert candidate["reliability"] and candidate["completed"] >= 1
+        bad = buy(request_id=str(uuid4()))
+        assert bad.status_code == 409
+        placed = buy(request_id=str(uuid4()), operation=kind)
+        assert placed.status_code == 200
+        task = get_work()
+        result = count(task)
+        assert task["kind"] == kind
+        expected = (
+            {"words": 3, "characters": 17, "lines": 1, "unique": 3}
+            if kind == "stats"
+            else {"4": 1, "5": 1, "6": 1}
+        )
+        assert result == expected
+        verified = proof(task, result)
+        assert verified.json()["status"] == "paid"
+    paid_balances = asyncio.run(balances())
+    third_path, third_headers, third_key = node(seller)
+    ping = client.post(third_path + "/heartbeat", headers=third_headers, json=metrics)
+    assert ping.status_code == 204
+    benchmark = client.post(third_path + "/work", headers=third_headers).json()
+    checked = client.post(
+        third_path + "/work/" + third_key,
+        headers=third_headers,
+        json={"lease_id": benchmark["lease_id"], "counts": count(benchmark)},
+    )
+    assert checked.status_code == 200
+    for url, price in ((path, "0.06"), (third_path, "0.05")):
+        listed = client.post(url + "/offer", headers=seller, json={"price_eur": price})
+        assert listed.status_code == 204
+    for policy, chosen in (
+        ("price", third_key),
+        ("balanced", key),
+        ("reliability", key),
+    ):
+        selected = client.get(base + "/match?max_eur=1&policy=" + policy, headers=buyer)
+        assert selected.json()["node_id"] == chosen
+    removed = client.delete(third_path, headers=seller)
+    assert removed.status_code == 204
     assert not client.get(base + "/orders", headers=seller).json()["items"]
     for timeout in (False, True):
         offered = offer()

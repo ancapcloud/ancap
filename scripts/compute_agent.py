@@ -17,6 +17,9 @@ def metrics():
 
     memory = psutil.virtual_memory()
     data = {
+        "catalog_v2": os.environ.get("ANCAP_ISOLATED") == "1",
+        "ai_trial": os.environ.get("ANCAP_ISOLATED") == "1"
+        and os.environ.get("ANCAP_AI_TRIAL") == "1",
         "cpu_percent": psutil.cpu_percent(interval=0.25),
         "cpu_count": psutil.cpu_count() or 1,
         "ram_total_mb": memory.total // 1048576,
@@ -44,12 +47,28 @@ def metrics():
 
 COUNT_PROGRAM = """import json,sys
 from collections import Counter
-text=json.load(sys.stdin)
-print(json.dumps(Counter(text.lower().replace('.','').split())))
+kind,text=json.load(sys.stdin)
+if kind=="stats":
+    result=dict(words=len(text.split()),characters=len(text),lines=len(text.splitlines()),unique=len(set(text.lower().split())))
+elif kind=="lengths":
+    result=Counter(str(min(32,len(w))) for w in text.split())
+elif kind in ("relu_0","relu_1"):
+    x,y,z=map(int,text.split())
+    score=2*max(0,x+2*y-z)+max(0,-x+y+2*z) if kind=="relu_0" else max(0,2*x-y+z)+3*max(0,y-3*z)
+    result={"value":score}
+else:
+    result=Counter(text.lower().replace('.','').split())
+print(json.dumps(result))
 """
 
 
-def isolated_count(text):
+def isolated_count(text, kind="count"):
+    if kind not in ("benchmark", "count", "stats", "lengths", "relu_0", "relu_1"):
+        raise ValueError("Unsupported operation")
+    if kind.startswith("relu_") and (
+        os.environ.get("ANCAP_AI_TRIAL") != "1" or text != "3 2 1"
+    ):
+        raise ValueError("Trial not enabled or invalid vector")
     if not isinstance(text, str) or len(text) > 40000:
         raise ValueError("Invalid input size")
     output = subprocess.run(
@@ -75,7 +94,7 @@ def isolated_count(text):
             "-c",
             COUNT_PROGRAM,
         ],
-        input=json.dumps(text).encode(),
+        input=json.dumps([kind, text]).encode(),
         stdout=subprocess.PIPE,
         timeout=15,
         check=True,
@@ -88,9 +107,7 @@ def tick(client):
     if os.environ.get("ANCAP_ISOLATED") == "1":
         work = client.post("work").raise_for_status().json()
         if work:
-            if work["kind"] not in ("benchmark", "count"):
-                raise ValueError("Unsupported operation")
-            counts = isolated_count(work["text"])
+            counts = isolated_count(work["text"], work["kind"])
             client.post(
                 "work/" + str(UUID(work["id"])),
                 json={"lease_id": work["lease_id"], "counts": counts},

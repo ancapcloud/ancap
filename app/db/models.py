@@ -3688,6 +3688,18 @@ class ComputeNode(Base):
     metrics = Column(JSONB)
 
 
+class ComputeTrial(Base):
+    __tablename__ = "compute_trials"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    requester_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    first_id = Column(UUID(as_uuid=False), ForeignKey("compute_nodes.id"), nullable=False)
+    second_id = Column(UUID(as_uuid=False), ForeignKey("compute_nodes.id"), nullable=False)
+    deadline = Column(DateTime(timezone=True), nullable=False, index=True)
+    status = Column(String(16), nullable=False)
+    parts = Column(JSONB, nullable=False)
+    result = Column(Integer)
+
+
 class ComputeOrder(Base):
     __tablename__ = "compute_orders"
     id = Column(UUID(as_uuid=False), primary_key=True)
@@ -3700,6 +3712,10 @@ class ComputeOrder(Base):
     payload = Column(Text)
     terms = Column(JSONB, nullable=False)
     counts = Column(JSONB)
+
+    @property
+    def operation(self):
+        return self.terms.get("operation", "count")
 
 
 class ComputeJob(Base):

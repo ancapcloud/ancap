@@ -17,6 +17,7 @@ from app.db.models import (
 from app.db.session import SessionLocal
 from app.schemas.ai_providers import BuyerOrder, OrderView
 from app.services import ai_orders, ai_providers
+from app.services.compute_catalog import attach
 from app.services.llm import _call_teneta_claude, workflow_provider_credentials
 from app.services.workflow_ops_support import seal, unseal
 
@@ -125,6 +126,7 @@ async def execute(buyer, key, body):
             "Select one offer and one request",
         )
         ai_orders.require(previous is None, "Already submitted. Check orders.")
+        prompt = await attach(session, buyer, body.compute_order_id, body.prompt)
         offer = terms["offers"][0]
         pair = (
             await session.execute(
@@ -161,12 +163,15 @@ async def execute(buyer, key, body):
         order.history = [
             {
                 **order.history[0],
+                "compute_order_id": str(body.compute_order_id)
+                if body.compute_order_id
+                else None,
                 "seller_consent_at": stamp.isoformat(),
                 "external_review_48h": True,
             }
         ]
         model = listing.model
-    text = await invoke(secret, model, body.prompt)
+    text = await invoke(secret, model, prompt)
     async with SessionLocal.begin() as session:
         quote, order = await ai_orders.existing(session, key, buyer)
         if order.status == "reserved":
