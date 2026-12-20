@@ -10,6 +10,7 @@ import { aiMarket } from "@/locales/aiMarket";
 import { Ask, PaidOrders } from "./PaidOrders";
 import { paid } from "./paid";
 import { Workflow } from "./Workflow";
+import { ComputeNodes } from "./ComputeNodes";
 import { workflowText } from "./workflowText";
 
 type Offer = {
@@ -204,6 +205,7 @@ export default function AIModels() {
           !isLoading && <Link className={primary} href="/login?next=%2Fai%2Fmodels">{c.login}</Link>}
       </div>
       {user && <PaidOrders key={user.id} revision={updates} />}
+      {user && <ComputeNodes key={user.id} />}
     </main>
   </div>;
 }

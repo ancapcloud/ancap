@@ -98,6 +98,40 @@ test("workflow confirms the total and named fallback before submission", async (
   await expect(page.locator("#orders")).toContainText("beta → gamma");
 });
 
+test("node owner can register, review telemetry and revoke", async ({page})=>{
+  let registered=false, enabled=true;
+  await page.route("**/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me")) return ok({id:"buyer",email:"node@example.test",display_name:"Node owner"});
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/compute/nodes/node")){enabled=false;return route.fulfill({status:204});}
+    if(path.endsWith("/compute/jobs"))return ok({id:"sample-test",status:"queued",attempts:0});
+    if(path.endsWith("/compute/jobs/sample-test"))return ok({id:"sample-test",status:"verified",attempts:1});
+    if(path.endsWith("/compute/nodes")){
+      if(route.request().method()==="POST"){registered=true;return ok({id:"node",token:"one-time-secret"});}
+      return ok(registered?[{id:"node",name:"Desktop",enabled,online:true,verified_jobs:1,estimated_acp:"0.95",
+        metrics:{cpu_count:8,cpu_percent:12,gpu_percent:null,ram_total_mb:4096,ram_used_mb:512}}]:[]);
+    }
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("My compute nodes").click();
+  await page.getByLabel("Node name").fill("Desktop");
+  await page.getByRole("button",{name:"Register",exact:true}).click();
+  await expect(page.getByText(/ANCAP_NODE_TOKEN=one-time-secret/)).toBeVisible();
+  await page.getByRole("button",{name:"Hide",exact:true}).click();
+  await expect(page.getByText(/one-time-secret/)).toHaveCount(0);
+  await expect(page.getByText("GPU · No signal")).toBeVisible();
+  await expect(page.getByText(/Estimated reward · 0.95 ACP/)).toBeVisible();
+  await page.getByRole("button",{name:"Queue public sample"}).click();
+  await expect(page.getByText("Queued · sample-test · 0/3")).toBeVisible();
+  await expect(page.getByText("Verified · sample-test · 1/3")).toBeVisible({timeout:15000});
+  page.once("dialog", dialog=>dialog.accept());
+  await page.getByRole("button",{name:"Revoke access"}).click();
+  await expect(page.getByText("Desktop · Revoked")).toBeVisible();
+});
+
 test("private order notice links to acceptance", async ({ page }) => {
   await page.route("**/v1/**", route => {
     const path = new URL(route.request().url()).pathname;

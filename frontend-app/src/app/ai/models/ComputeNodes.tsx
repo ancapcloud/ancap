@@ -1,0 +1,110 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
+import { apiFetch } from "@/lib/api";
+import { aiMarket } from "@/locales/aiMarket";
+
+const labels = {
+  en: ["My compute nodes","Node name","Register","Revoke access","Online","Offline","Revoked","Copy the secret now. It is shown only once.","Hide","Queue public sample","Verified","Estimated reward","Pilot only. No payouts. Nodes report their own metrics.","Queued","No signal"],
+  ru: ["Мои вычислительные узлы","Название узла","Зарегистрировать","Отозвать доступ","В сети","Нет связи","Отключён","Сохраните секрет сейчас. Он показывается один раз.","Скрыть","Поставить тест в очередь","Проверено","Расчётное вознаграждение","Пилот без выплат. Показатели передаёт сам узел.","В очереди","Данных нет"],
+  uk: ["Мої обчислювальні вузли","Назва вузла","Зареєструвати","Відкликати доступ","У мережі","Немає зв’язку","Вимкнено","Збережіть секрет зараз. Він показується лише раз.","Приховати","Додати тест до черги","Перевірено","Орієнтовна винагорода","Пілот без виплат. Дані передає вузол.","У черзі","Немає даних"],
+  de: ["Meine Rechenknoten","Name","Registrieren","Zugriff widerrufen","Online","Offline","Deaktiviert","Schlüssel jetzt sichern. Er wird nur einmal angezeigt.","Ausblenden","Test einreihen","Geprüft","Geschätzte Vergütung","Pilot ohne Auszahlung. Messwerte vom Knoten gemeldet.","Eingereiht","Keine Daten"],
+  "zh-Hant": ["我的運算節點","節點名稱","註冊","撤銷存取權","在線","離線","已撤銷","請立即儲存密鑰，僅顯示一次。","隱藏","加入公開測試","已驗證","預估報酬","試行期間不付款。指標由節點自行回報。","已排隊","沒有資料"],
+};
+type NodeRow = {
+  id:string; name:string; enabled:boolean; online:boolean; seen_at:string|null;
+  metrics:null|{cpu_percent:number;cpu_count:number;gpu_percent:number|null;gpu_count:number|null;ram_total_mb:number;ram_used_mb:number};
+  verified_jobs:number; estimated_acp:string;
+};
+const button="rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-semibold disabled:opacity-50";
+
+export function ComputeNodes() {
+  const {lang}=useLanguage();
+  const t=labels[lang], c=aiMarket[lang];
+  const [rows,setRows]=useState<NodeRow[]>([]);
+  const [opened,open]=useState(false);
+  const [version,refresh]=useState(0);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState(false);
+  const [secret,setSecret]=useState<{id:string;token:string}|null>(null);
+  const [job,setJob]=useState<{id:string;status:string;attempts:number}|null>(null);
+  const pending=job?.status==="queued" || job?.status==="running";
+  useEffect(()=>{
+    if (!opened || !pending || !job) return;
+    const controller=new AbortController();
+    const timer=window.setInterval(async ()=>{
+      try {
+        const next=await apiFetch("/compute/jobs/"+job.id,{cache:"no-store",signal:controller.signal});
+        if (!controller.signal.aborted && next?.id===job.id) {
+          setJob(next);
+          if (next.status==="verified") refresh(n=>n+1);
+        }
+      } catch { if(!controller.signal.aborted) setError(true); }
+    },5000);
+    return ()=>{ controller.abort();window.clearInterval(timer); };
+  },[opened,pending,job]);
+  useEffect(()=>{
+    if (!opened) return;
+    const controller=new AbortController();
+    async function load(){
+      try {
+        const list=await apiFetch("/compute/nodes",{cache:"no-store",signal:controller.signal});
+        if (!controller.signal.aborted && Array.isArray(list)) setRows(list);
+      } catch { if (!controller.signal.aborted) setError(true); }
+    }
+    void load();
+    const timer=window.setInterval(load,20000);
+    return ()=>{ controller.abort(); window.clearInterval(timer); };
+  },[opened,version]);
+  async function send(path:string,body?:object){
+    if (busy) return;
+    setBusy(true);setError(false);
+    try {
+      const result=await apiFetch("/compute/"+path,body?{method:"POST",body:JSON.stringify(body)}:{method:"DELETE"});
+      if(path==="nodes") setSecret(result);
+      if(path==="jobs") setJob(result);
+      if(path==="nodes/"+secret?.id) setSecret(null);
+      refresh(n=>n+1);
+    } catch {setError(true);}
+    finally {setBusy(false);}
+  }
+  return <details onToggle={e=>open(e.currentTarget.open)} className="mt-8 rounded-2xl border border-[var(--border)] p-5">
+    <summary className="cursor-pointer text-xl font-semibold">{t[0]}</summary>
+    <p className="my-3 text-sm text-[var(--text-muted)]">{t[12]}</p>
+    <form className="flex flex-wrap gap-2" onSubmit={e=>{
+      e.preventDefault();
+      const name=String(new FormData(e.currentTarget).get("name")).trim();
+      if(name) void send("nodes",{name});
+    }}>
+      <input className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2" name="name" required maxLength={64} aria-label={t[1]} placeholder={t[1]}/>
+      <button className={button} disabled={busy || !!secret}>{t[2]}</button>
+      <button className={button} type="button" disabled={busy || pending} onClick={()=>void send("jobs",{request_id:crypto.randomUUID()})}>{t[9]}</button>
+      <button className={button} type="button" onClick={()=>{setError(false);refresh(n=>n+1);}}>{c.refresh}</button>
+    </form>
+    {secret && <div className="my-4 grid gap-2 rounded-xl bg-[var(--card)] p-4">
+      <strong>{t[7]}</strong>
+      <code className="break-all">ANCAP_NODE_ID={secret.id}</code>
+      <code className="break-all">ANCAP_NODE_TOKEN={secret.token}</code>
+      <code className="break-all">ANCAP_API={window.location.origin}</code>
+      <code>python -m scripts.compute_agent</code>
+      <button className={button} onClick={()=>setSecret(null)}>{t[8]}</button>
+    </div>}
+    {error && <p role="alert">{c.error}</p>}
+    {job && <p role="status" className="mt-2 break-all text-sm">{job.status==="verified"?t[10]:job.status==="queued"?t[13]:job.status==="running"?aiMarket[lang].loading:c.error} · {job.id} · {job.attempts}/3</p>}
+    <div className="mt-4 grid gap-3 md:grid-cols-2">
+      {rows.map(n=><div key={n.id} className="min-w-0 rounded-xl bg-[var(--card)] p-4">
+        <h3 className="break-words font-semibold">{n.name} · {!n.enabled?t[6]:n.online?t[4]:t[5]}</h3>
+        <p className="text-xs text-[var(--text-muted)]">{n.seen_at?new Date(n.seen_at).toLocaleString(lang):t[14]}</p>
+        {n.metrics && <div className="my-3 grid gap-1 text-sm tabular-nums">
+          <span>CPU × {n.metrics.cpu_count} · {n.metrics.cpu_percent}%</span>
+          <span>GPU · {n.metrics.gpu_percent==null?t[14]:n.metrics.gpu_percent.toFixed(1)+"%"}</span>
+          <span>RAM · {n.metrics.ram_used_mb} / {n.metrics.ram_total_mb} MiB</span>
+        </div>}
+        <p>{t[10]} · {n.verified_jobs}</p>
+        <p className="mb-3">{t[11]} · {n.estimated_acp} ACP</p>
+        {n.enabled && <button className={button} disabled={busy} onClick={()=>{if(window.confirm(t[3]+" · "+n.name+"?"))void send("nodes/"+n.id);}}>{t[3]}</button>}
+      </div>)}
+    </div>
+  </details>;
+}

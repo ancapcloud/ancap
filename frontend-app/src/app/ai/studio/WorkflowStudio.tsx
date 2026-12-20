@@ -9,6 +9,8 @@ import { workflowOpsCopy } from "@/locales/workflowOps";
 import { aiMarket } from "@/locales/aiMarket";
 import { ResearchPanel } from "./ResearchPanel";
 import { DraftCost, StepModel, useStepOffers } from "./StepModel";
+import { Workflow } from "../models/Workflow";
+import { PaidOrders } from "../models/PaidOrders";
 import { researchPacketCopy, researchClientExportCopy } from "@/locales/researchOps";
 import {
   downloadWorkflowJson,
@@ -123,6 +125,7 @@ export function WorkflowStudio() {
     [notice, setNotice] = useState("");
   const offers = useStepOffers(tab === "builder", user?.id);
   const [stepModels, setStepModels] = useState<string[]>([""]);
+  const [paidRevision, setPaidRevision] = useState(0);
   const [projectId, setProjectId] = useState(""),
     [projectName, setProjectName] = useState(""),
     [context, setContext] = useState(""),
@@ -161,6 +164,14 @@ export function WorkflowStudio() {
   const project = data.projects.find((p) => p.id === projectId);
   const automation = data.automations.find((a) => a.id === automationId);
   const isOwner = !automation || automation.owner_user_id === data.user_id;
+  const paidOffers = offers?.external.filter(o => o.paid_available) ?? [];
+  const paidSteps = steps.map((slug, i) => ({
+    offer_id: stepModels[i],
+    fallback_id: "",
+    instruction: [catalog.find(t => t.slug === slug)?.title || slug, i === 0 ? task : ""].filter(Boolean).join("\n"),
+  }));
+  const paidReady = isOwner && !batchRows.length && !offers?.failed && steps.length >= 2 && steps.length <= 5 &&
+    paidSteps.every(s => paidOffers.some(o => o.id === s.offer_id));
   const canEditProject =
     !project ||
     project.owner_user_id === data.user_id ||
@@ -953,6 +964,9 @@ export function WorkflowStudio() {
                 {c.addStep}
               </button>
               <DraftCost choices={offers} ids={stepModels} rows={Math.max(1, batchRows.length)} />
+              {paidReady && <Workflow key={JSON.stringify([user?.id,automationId,paidSteps])} offers={paidOffers}
+                preset={paidSteps} done={() => setPaidRevision(n => n + 1)} />}
+              {(paidReady || paidRevision > 0) && user && <PaidOrders key={user.id} revision={paidRevision} />}
               <div className="mt-5 space-y-4">
                 {label(
                   c.inputs,
