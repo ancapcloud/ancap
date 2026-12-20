@@ -12,6 +12,7 @@ const button = "rounded-xl border border-[var(--border)] px-4 py-2 text-sm font-
 const primary = "rounded-xl bg-emerald-400 px-4 py-2 font-semibold text-slate-950 disabled:opacity-50";
 const field = "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3";
 type Order = {
+  bundle?:{recipe_id:string|null;operation:string|null;node_id:string|null;attempts:number;ai_acp:string;author_acp:string;compute_acp:string;fee_acp:string|null};
   executed_offers?: string[];
   quote_id: string;
   status: "reserved" | "review" | "disputed" | "paid" | "refunded";
@@ -112,6 +113,12 @@ export function PaidOrders({ revision }: { revision: number }) {
         <p className="break-words font-semibold">{row.model} · {row.charge_acp} ACP · {t[row.status]}</p>
         <p className="break-all text-xs text-[var(--text-muted)]">{new Date(row.created_at).toLocaleString(lang)} · {row.quote_id}</p>
         {!!row.executed_offers?.length && <p className="text-sm">{workflowText[lang].used} · {row.executed_offers.map(id => id.slice(0,8)).join(" → ")}</p>}
+        {row.bundle&&<div className="break-all text-sm">
+          <p>AI {row.bundle.ai_acp} + {lang==="ru"?"Автор":"Author"} {row.bundle.author_acp} + Compute {row.bundle.compute_acp} ACP</p>
+          {row.bundle.recipe_id&&<p>Workflow · {row.bundle.recipe_id}</p>}
+          {row.bundle.operation&&<p>{row.bundle.operation} · {row.bundle.node_id} · {lang==="ru"?"Попыток":"Attempts"} {row.bundle.attempts}</p>}
+          {row.bundle.fee_acp&&<p>{lang==="ru"?"Комиссия включена":"Fee included"} · {row.bundle.fee_acp} ACP</p>}
+        </div>}
         {row.answer && <p className="whitespace-pre-wrap break-words rounded-xl bg-[var(--card)] p-4">{row.answer}</p>}
         {row.status === "review" && row.due_at && <>
           <p>{t.deadline} {new Date(row.due_at).toLocaleString(lang)}</p>

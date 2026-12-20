@@ -13,10 +13,11 @@ const words={
 };
 export function useTools(){return words[useLanguage().lang];}
 export const kinds=["count","stats","lengths","qwen"];
-export function Operation({disabled,onChange,extended=true,qwen=true}:{qwen?:boolean;disabled?:boolean;onChange?:(value:string)=>void;extended?:boolean}){
+export const models:Record<string,string>={qwen:"Qwen 2.5 3B",coder:"Qwen 2.5 Coder 7B"};
+export function Operation({disabled,onChange,extended=true,qwen=true,coder=true}:{coder?:boolean;qwen?:boolean;disabled?:boolean;onChange?:(value:string)=>void;extended?:boolean}){
   const t=useTools();
   return <label>{t[13]} <select name="operation" className="rounded-lg border bg-[var(--bg)] p-2" disabled={disabled} onChange={e=>onChange?.(e.target.value)}>
-    {kinds.slice(0,extended?(qwen?4:3):1).map((value,i)=><option key={value} value={value}>{value==="qwen"?"Qwen 2.5 3B":t[i]}</option>)}
+    {[...kinds.slice(0,extended?3:1),...Object.keys(models).filter(key=>extended&&(key==="qwen"?qwen:coder))].map((value,i)=><option key={value} value={value}>{models[value]||t[i]}</option>)}
   </select></label>;
 }
 export type Rating={reliability?:number|null;completed?:number;refunded?:number};

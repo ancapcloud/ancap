@@ -1,4 +1,5 @@
 "use client";
+import {models} from "./ComputeTools";
 
 import {useEffect,useState} from "react";
 import {useLanguage} from "@/components/LanguageProvider";
@@ -22,7 +23,7 @@ export function ComputeOrders(){
   const t=computeLabels[lang],p=paid[lang];
   const tools=useTools();
   const [operation,choose]=useState("count");
-  const local=operation==="qwen";
+  const local=!!models[operation];
   const [sources,setSources]=useState<{quote_id:string;answer:string}[]>([]);
   const [source,setSource]=useState("");
   useEffect(()=>{
@@ -52,7 +53,7 @@ export function ComputeOrders(){
   },[lang,revision]);
   if(!history.enabled && !history.items.length && !message)return null;
   return <section className="mt-4 grid gap-3 rounded-xl bg-[var(--card)] p-4">
-    <h3 className="font-semibold">{local?"Qwen 2.5 3B":operation==="count"?t[0]:tools[kinds.indexOf(operation)]}</h3>
+    <h3 className="font-semibold">{local?models[operation]:operation==="count"?t[0]:tools[kinds.indexOf(operation)]}</h3>
     {history.enabled && <form className="flex flex-wrap items-end gap-3" onSubmit={async e=>{
       e.preventDefault();
       const max=new FormData(e.currentTarget).get("max");
@@ -87,13 +88,13 @@ export function ComputeOrders(){
         <option value="">{lang==="ru"?"Свой текст":"Custom text"}</option>
         {sources.map(s=><option key={s.quote_id} value={s.quote_id}>{s.quote_id}</option>)}
       </select></label>}
-      <textarea key={source} readOnly={!!source} defaultValue={sources.find(s=>s.quote_id===source)?.answer} className={field} name="text" required maxLength={2000} aria-label={local?"Qwen 2.5 3B":operation==="count"?t[0]:tools[kinds.indexOf(operation)]} disabled={busy}/>
+      <textarea key={source} readOnly={!!source} defaultValue={sources.find(s=>s.quote_id===source)?.answer} className={field} name="text" required maxLength={2000} aria-label={local?models[operation]:operation==="count"?t[0]:tools[kinds.indexOf(operation)]} disabled={busy}/>
       <label><input type="checkbox" required disabled={busy}/> {local?(lang==="ru"?"Передать этот публичный текст владельцу узла для краткого пересказа. Выплата после приёмки, возврат через 48 ч без приёмки.":"Send this public text to the node owner for summarization. Payment on acceptance, refund after 48h without acceptance."):operation==="count"?t[4]:tools[15]}</label>
       <button className="rounded-xl bg-emerald-400 p-2 font-semibold text-slate-950" disabled={busy}>{p.reserve} {match.charge_acp} ACP</button>
     </form>}
     {message && <p role="status">{message}</p>}
     {history.items.map(row=><details key={row.id}><summary className="cursor-pointer break-all">{row.status==="review"?p.review:row.status==="paid"?p.paid:row.status==="refunded"?p.refunded:p.reserved} · {row.id}</summary>
-      <p>{row.operation==="qwen"?"Qwen 2.5 3B":tools[kinds.indexOf(row.operation || "count")]}</p>
+      <p>{models[row.operation||""]||tools[kinds.indexOf(row.operation || "count")]}</p>
       {row.answer && <p className="break-words">{row.device} · {row.answer}</p>}
       {row.status==="review" && <button className={field} disabled={busy} onClick={async()=>{
         setBusy(true);

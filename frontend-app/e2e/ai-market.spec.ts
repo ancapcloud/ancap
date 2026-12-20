@@ -67,7 +67,7 @@ for (const action of ["accept", "dispute"]) {
   });
 }
 
-test("workflow confirms the total and named fallback before submission", async ({ page }) => {
+for(const bundled of [false,true]) test("workflow confirms the total and named fallback before submission "+bundled, async ({ page }) => {
   let submitted = false;
   await page.route("**/v1/**", route => {
     const request = route.request();
@@ -80,8 +80,11 @@ test("workflow confirms the total and named fallback before submission", async (
       expect(request.postDataJSON().offer_ids).toEqual(["alpha","gamma"]);
       return ok({ id:"quote",status:"current",estimate:{charge_acp:"26.00"} });
     }
+    if(path.endsWith("/recipes/sample"))return ok({id:"sample",price_eur:"0.01",author_id:"author",steps:[{offer_id:"alpha",fallback_id:"beta",instruction:"Draft"},{offer_id:"gamma",fallback_id:null,instruction:"Edit"}]});
+    if(path.endsWith("/compute/match"))return ok({node_id:"first",backup_id:"second",charge_acp:"2.00"});
     if (path.endsWith("/quote/workflow")) {
-      expect(request.postDataJSON()).toEqual({ confirmed_acp:"26.00",confirm_external_review_48h:true,
+      expect(request.postDataJSON()).toEqual({ confirmed_acp:bundled?"29":"26.00",confirm_external_review_48h:true,
+        ...(bundled?{recipe_id:"sample",compute:{operation:"coder",node_id:"first",backup_id:"second",charge_acp:"2.00",consent_public:true}}:{}),
         steps:[{offer_id:"alpha",fallback_id:"beta",instruction:"Draft"},{offer_id:"gamma",fallback_id:null,instruction:"Edit"}] });
       submitted=true;
       return ok({});
@@ -97,7 +100,16 @@ test("workflow confirms the total and named fallback before submission", async (
   await page.getByLabel("Backup").first().selectOption("beta");
   await page.getByLabel("Instruction 1").fill("Draft");
   await page.getByLabel("Instruction 2").fill("Edit");
-  const submit=page.getByRole("button",{name:"Reserve €0.26 · 26 ACP"});
+  if(bundled){
+    await page.getByLabel("Recipe ID").fill("sample");
+    await page.getByText("Load by ID").click();
+    await expect(page.getByText(/Author · author/)).toBeVisible();
+    await expect(page.getByLabel("Instruction 1")).toBeDisabled();
+    await page.getByLabel("Final summary").selectOption("coder");
+    await page.getByText("Find compute nodes").click();
+    await page.getByLabel(/Send the public AI answer/).check();
+  }
+  const submit=page.getByRole("button",{name:bundled?"Reserve €0.29 · 29 ACP":"Reserve €0.26 · 26 ACP"});
   await expect(submit).toBeDisabled();
   await page.getByLabel(/Forward the previous/).check();
   await submit.click();

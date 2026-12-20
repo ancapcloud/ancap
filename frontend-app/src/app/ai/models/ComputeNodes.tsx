@@ -1,4 +1,5 @@
 "use client";
+import {models} from "./ComputeTools";
 
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -18,7 +19,7 @@ type NodeRow = Rating & {
   operation?:string;
   trading_enabled?: boolean; latency_ms?:number; valid_until?:string; price_eur?:string; earned_acp?:string;
   id:string; name:string; enabled:boolean; online:boolean; seen_at:string|null;
-  metrics:null|{qwen?:boolean;catalog_v2?:boolean;cpu_percent:number;cpu_count:number;gpu_percent:number|null;gpu_count:number|null;ram_total_mb:number;ram_used_mb:number};
+  metrics:null|{coder?:boolean;qwen?:boolean;catalog_v2?:boolean;cpu_percent:number;cpu_count:number;gpu_percent:number|null;gpu_count:number|null;ram_total_mb:number;ram_used_mb:number};
   verified_jobs:number; estimated_acp:string;
 };
 const button="rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-semibold disabled:opacity-50";
@@ -113,16 +114,18 @@ export function ComputeNodes() {
         {n.latency_ms && n.valid_until && <p className="text-sm">{trading[8]} · {n.latency_ms} ms · {new Date(n.valid_until).toLocaleString(lang)}</p>}
         {n.earned_acp && <p>{trading[7]} · {n.earned_acp} ACP</p>}
         <Reliability node={n}/>
-        {n.price_eur && <p>{n.operation==="qwen"?"Qwen 2.5 3B":tools[kinds.indexOf(n.operation || "count")]}</p>}
+        {n.price_eur && <p>{models[n.operation||""]||tools[kinds.indexOf(n.operation || "count")]}</p>}
         {n.enabled && n.price_eur ? <button className={button} disabled={busy} onClick={()=>void send("nodes/"+n.id+"/offer",{price_eur:null})}>{trading[6]} · €{n.price_eur}</button> :
           n.trading_enabled && n.online && n.valid_until && Date.parse(n.valid_until)>Date.now() &&
           <form className="my-3 flex flex-wrap items-end gap-2" onSubmit={e=>{
             e.preventDefault();
             const price=String(new FormData(e.currentTarget).get("price"));
             const operation=String(new FormData(e.currentTarget).get("operation"));
-            if(window.confirm((operation==="qwen"?(lang==="ru"?"Qwen · выплата после приёмки, возврат через 48 ч":"Qwen · paid on acceptance, refund after 48h"):tools[kinds.indexOf(operation)])+" · €"+price+" · "+trading[10])) void send("nodes/"+n.id+"/offer",{price_eur:price,operation});
+            const allow_bundle=!!models[operation] && new FormData(e.currentTarget).has("bundle");
+            if(window.confirm((allow_bundle?(lang==="ru"?"Workflow · приёмка или спор в течение 48 ч":"Workflow · 48h review or dispute"):!!models[operation]?(lang==="ru"?"Qwen · выплата после приёмки, возврат через 48 ч":"Qwen · paid on acceptance, refund after 48h"):tools[kinds.indexOf(operation)])+" · €"+price+" · "+trading[10])) void send("nodes/"+n.id+"/offer",{price_eur:price,operation,...(allow_bundle?{allow_bundle:true}:{})});
           }}>
-            <Operation qwen={!!n.metrics?.qwen} extended={!!n.metrics?.catalog_v2}/>
+            <Operation coder={!!n.metrics?.coder} qwen={!!n.metrics?.qwen} extended={!!n.metrics?.catalog_v2}/>
+            {(n.metrics?.qwen||n.metrics?.coder)&&<label><input type="checkbox" name="bundle"/> {lang==="ru"?"Разрешить Workflow с приёмкой и спорами. Автовыплата через 48 ч без спора.":"Allow Workflow review and disputes. Auto-payment after 48h without dispute."}</label>}
             <label>{trading[10]} <input className="max-w-full rounded-xl border bg-[var(--bg)] p-2" name="price" type="number" step="0.01" min="0.01" max="10" required/></label>
             <button disabled={busy} className={button}>{trading[5]}</button>
           </form>}
