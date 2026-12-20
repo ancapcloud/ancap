@@ -9,6 +9,7 @@ from app.api.deps import (
     require_platform_admin,
 )
 from app.schemas.ai_providers import (
+    BuyerOrder,
     DisputeResolution,
     DraftEstimate,
     DraftEstimateRequest,
@@ -16,17 +17,53 @@ from app.schemas.ai_providers import (
     OpenDispute,
     OrderDecision,
     OrderView,
+    PaidConsent,
+    PaidRequest,
     ProviderCheck,
     ProviderCreate,
     ProviderView,
     QuoteRequest,
     SavedQuote,
 )
-from app.services import ai_orders, ai_quotes
+from app.services import ai_execution, ai_orders, ai_quotes
 from app.services import ai_providers as providers
 from app.services.rate_limit import enforce_rate_limit
 
 router = APIRouter(tags=["AI Marketplace"])
+
+
+@router.post("/ai-providers/{listing_id}/consent", response_model=ProviderView)
+async def paid_consent(
+    listing_id: UUID,
+    body: PaidConsent,
+    session: CommittedDbSession,
+    user_id: str = Depends(require_auth),
+):
+    return await ai_execution.consent(session, user_id, listing_id, body.allow_one_call)
+
+
+@router.post("/ai-models/quotes/{quote_id}/execute", response_model=BuyerOrder)
+async def execute_quote(
+    quote_id: UUID,
+    body: PaidRequest,
+    response: Response,
+    user_id: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    await enforce_rate_limit(key=f"paid-model:{user_id}", limit=10, window_seconds=60)
+    return await ai_execution.execute(user_id, quote_id, body)
+
+
+@router.get("/ai-models/orders", response_model=list[BuyerOrder])
+async def buyer_orders(
+    session: DbSession,
+    response: Response,
+    user_id: str = Depends(require_auth),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(25, ge=1, le=100),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await ai_execution.inbox(session, user_id, offset, limit)
 
 
 @router.get("/ai-models/disputes", response_model=list[OpenDispute])

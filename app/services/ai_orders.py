@@ -26,6 +26,7 @@ from app.db.models import (
 )
 from app.schemas.ai_providers import OpenDispute, OrderView
 from app.services import ai_providers, ai_quotes, ledger
+from app.services.notifications import create_notification
 
 
 def require(condition, detail):
@@ -79,7 +80,24 @@ async def move(session, order, source, kind, owner, amount, event, stage):
     return str(entry.id)
 
 
+async def notify_buyer(session, quote, status):
+    return await create_notification(
+        session,
+        recipient_user_id=UUID(str(quote.buyer_id)),
+        recipient_agent_id=None,
+        type=f"ai_order_{status}",
+        payload={
+            "quote_id": str(quote.id),
+            "status": status,
+            "url": "/ai/models#orders",
+        },
+        dedupe_key=f"ai-order:{quote.id}:{status}",
+    )
+
+
 async def record(session, order, status, action, actor, **details):
+    if status in ("paid", "refunded", "disputed"):
+        await notify_buyer(session, await session.get(Quote, order.quote_id), status)
     order.status = status
     order.history = [
         *order.history,

@@ -82,8 +82,13 @@ async def list_notifications(
     return list(r.scalars().all())
 
 
-async def mark_notification_read(session: AsyncSession, *, notification_id: UUID) -> None:
-    await session.execute(
-        update(NotificationEvent).where(NotificationEvent.id == notification_id).values(is_read=True, read_at=datetime.utcnow())
+async def mark_notification_read(session: AsyncSession, *, notification_id: UUID, recipient_user_id: UUID) -> None:
+    updated = await session.scalar(
+        update(NotificationEvent).where(
+            NotificationEvent.id == notification_id,
+            NotificationEvent.recipient_user_id == recipient_user_id,
+        ).values(is_read=True, read_at=datetime.utcnow()).returning(NotificationEvent.id)
     )
+    if updated is None:
+        raise HTTPException(404, "Notification not found")
 

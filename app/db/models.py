@@ -3677,6 +3677,7 @@ class WorkflowConnection(Base):
 
 class AIModelOrder(Base):
     __tablename__ = "ai_model_orders"
+    result_box = Column(Text)
     quote_id = Column(UUID(as_uuid=False), ForeignKey("ai_model_quotes.id", ondelete="RESTRICT"), primary_key=True)
     status = Column(String(16), nullable=False)
     manual = Column(Boolean, nullable=False)
@@ -3704,6 +3705,7 @@ class AIModelQuote(Base):
 
 class AIProviderListing(Base):
     __tablename__ = "ai_provider_listings"
+    paid_consent_at = Column(DateTime(timezone=True))
     id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
     connection_id = Column(UUID(as_uuid=False), ForeignKey("workflow_connections.id", ondelete="CASCADE"), nullable=False, unique=True)
     price_eur = Column(Numeric(12, 2), nullable=False)

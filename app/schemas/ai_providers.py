@@ -82,7 +82,27 @@ class DisputeResolution(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
+class PaidConsent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    allow_one_call: bool = Field(strict=True)
+
+
+class PaidRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    offer_id: UUID
+    confirmed_acp: Decimal = Field(gt=0, decimal_places=2)
+    prompt: str = Field(min_length=1, max_length=2000)
+    confirm_external_review_48h: bool = Field(strict=True)
+
+
+class BuyerOrder(OrderView):
+    answer: str | None
+    model: str
+    receipt: UUID | None
+
+
 class ModelOffer(BaseModel):
+    paid_available: bool = False
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     model: str
@@ -93,6 +113,8 @@ class ModelOffer(BaseModel):
 
 
 class ProviderView(BaseModel):
+    paid_consent_at: datetime | None = None
+    paid_enabled: bool = False
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     connection_id: UUID

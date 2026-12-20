@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from app.config import get_settings
 from app.db.models import AIProviderListing as Listing
 from app.db.models import WorkflowConnection as Connection
 from app.schemas.ai_providers import (
@@ -36,6 +37,7 @@ def now():
 
 def view(row):
     result = ProviderView.model_validate(row)
+    result.paid_enabled = get_settings().ff_ai_paid_calls
     if result.status in ("verified", "published") and result.checked_at <= now() - TTL:
         result.status = "expired"
     return result
@@ -148,6 +150,7 @@ async def check(session, owner, listing_id, publish):
         )
         .values(
             status=status,
+            paid_consent_at=None,
             checked_at=stamp,
             latency_ms=int((monotonic() - start) * 1000),
         )
@@ -276,6 +279,8 @@ def public_offer(row):
     charge = eur_to_acp(row.price_eur)
     (line,) = allocate([QuoteLine(str(row.id), "ai", int(charge * 100))])
     return ModelOffer(
+        paid_available=get_settings().ff_ai_paid_calls
+        and row.paid_consent_at is not None,
         id=row.id,
         model=row.model,
         price_eur=row.price_eur,

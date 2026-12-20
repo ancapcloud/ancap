@@ -254,6 +254,145 @@ def test_ai_escrow(client, offer, monkeypatch, scenario):
     )
 
 
+@pytest.mark.parametrize("outcome", ["success", "truncated", "timeout"])
+def test_paid_execution(client, offer, monkeypatch, outcome):
+    import asyncio
+    from decimal import Decimal
+    from uuid import UUID
+
+    import httpx
+    from sqlalchemy import select
+
+    from app.config import get_settings
+    from app.db.models import (
+        AIModelOrder,
+        AIModelQuote,
+        LedgerEventTypeEnum,
+        NotificationEvent,
+    )
+    from app.db.session import SessionLocal
+    from app.services import ledger
+
+    owner, _, key = offer
+    buyer = register(client)
+    calls = []
+
+    async def passed(*args):
+        return True
+
+    async def invoke(self, url, *, headers, json):
+        assert url == "https://api.anthropic.com/v1/messages"
+        assert json["model"] == "test-model" and 0 < json["max_tokens"] <= 512
+        calls.append((json["messages"][0]["content"], headers["x-api-key"]))
+        if outcome == "timeout":
+            raise httpx.ReadTimeout("Provider unavailable")
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Private answer"}],
+                "stop_reason": "end_turn" if outcome == "success" else "max_tokens",
+            },
+        )
+
+    monkeypatch.setattr(providers, "probe", passed)
+    monkeypatch.setattr(httpx.AsyncClient, "post", invoke)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "ff_ai_paid_calls", False)
+    published = client.post(
+        f"{ROOT}/{key}/checks",
+        headers=owner,
+        json={"confirm_provider_call": True, "publish_on_success": True},
+    )
+    assert published.status_code == 200
+    consent = f"{ROOT}/{key}/consent"
+    allow = {"allow_one_call": True}
+    denied = client.post(consent, headers=owner, json=allow)
+    assert denied.status_code == 409
+    monkeypatch.setattr(settings, "ff_ai_paid_calls", True)
+    denied = client.post(consent, headers=buyer, json=allow)
+    assert denied.status_code == 404
+    granted = client.post(consent, headers=owner, json=allow)
+    assert granted.status_code == 200, granted.text
+    assert catalog(client)[key]["paid_available"]
+    q = client.post(
+        "/v1/ai-models/quotes",
+        headers=buyer,
+        json={"request_id": str(uuid4()), "offer_ids": [key]},
+    ).json()
+    qid = q["id"]
+    url = f"/v1/ai-models/quotes/{qid}/execute"
+    body = {
+        "offer_id": key,
+        "confirmed_acp": "13.00",
+        "prompt": "Private prompt",
+        "confirm_external_review_48h": True,
+    }
+
+    async def fund():
+        async with SessionLocal.begin() as s:
+            quote = await s.get(AIModelQuote, qid)
+            acc = await ledger.get_or_create_account(
+                s, "user", UUID(str(quote.buyer_id))
+            )
+            await ledger.append_event(
+                s,
+                LedgerEventTypeEnum.deposit,
+                "ACP",
+                Decimal(13),
+                dst_account_id=acc.id,
+            )
+
+    asyncio.run(fund())
+    revoked = client.post(consent, headers=owner, json={"allow_one_call": False})
+    assert revoked.status_code == 200
+    denied = client.post(url, headers=buyer, json=body)
+    assert denied.status_code == 409
+    granted = client.post(consent, headers=owner, json=allow)
+    denied = client.post(
+        url, headers=buyer, json={**body, "confirm_external_review_48h": False}
+    )
+    assert denied.status_code == 403
+    result = client.post(url, headers=buyer, json=body)
+    assert result.status_code == 200, result.text
+    replay = client.post(url, headers=buyer, json=body)
+    assert replay.status_code == 409
+    assert calls == [("Private prompt", SECRET)]
+    assert not catalog(client)[key]["paid_available"]
+    orders = "/v1/ai-models/orders"
+    assert client.get(orders, headers=owner).json() == []
+    assert client.get(orders, headers=buyer).json() == [result.json()]
+    ok = outcome == "success"
+    assert result.json()["status"] == ("review" if ok else "refunded")
+    assert result.json()["answer"] == ("Private answer" if ok else None)
+
+    async def check():
+        async with SessionLocal.begin() as s:
+            row = await s.get(AIModelOrder, qid)
+            assert "Private" not in str(row.history) + str(row.result_box)
+            note = await s.scalar(
+                select(NotificationEvent).where(
+                    NotificationEvent.dedupe_key == f"ai-order:{qid}:{row.status}"
+                )
+            )
+            assert note and "Private" not in str(note.payload_json)
+
+    asyncio.run(check())
+    notes = client.get("/v1/notifications", headers=buyer).json()
+    note = next(n for n in notes if n["payload"].get("quote_id") == qid)
+    read_url = f"/v1/notifications/{note['id']}/read"
+    denied = client.post(read_url, headers=owner)
+    assert denied.status_code == 404
+    marked = client.post(read_url, headers=buyer)
+    assert marked.status_code == 204
+    if ok:
+        accepted = client.post(
+            f"{orders}/{qid}/decision", headers=buyer, json={"action": "accept"}
+        )
+        assert accepted.json()["status"] == "paid"
+
+
 def test_listing_access(client, offer):
     owner, body, key = offer
     other = register(client)
@@ -311,7 +450,9 @@ def test_probe_publish_expiry_and_revoke(client, offer, monkeypatch):
     params["publish_on_success"] = True
     assert client.post(path, headers=owner, json=params).json()["status"] == "published"
     public = catalog(client)[key]
+    assert public["paid_available"] is False
     assert set(public) == {
+        "paid_available",
         "id",
         "model",
         "price_eur",
