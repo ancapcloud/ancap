@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[x] P1 PostgreSQL workflow checkpoints and compute job leases (migration 112). Studio can launch paid text steps after explicit confirmation. Owner-scoped compute nodes, live resource snapshots, revocation and estimated rewards are available in the public-sample pilot.
+
 [x] P1 sequential paid text workflows in AI Marketplace (migration 111). Provider budgets, explicit same-price/model backups and actual seller payouts. Local two-process compute failover tested on a fixed public sample. See [pilot runbook](docs/COMPUTE_PILOT_RU.md).
 
 [x] P1 buyer-only AI quote snapshots and revalidation (migration 108).
