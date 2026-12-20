@@ -1,6 +1,6 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
-[~] P1 saved AI estimates and internal escrow require migrations 108–109 before API and scheduler rollout. Check buyer-only reads, stale quotes and jobs/tick ai_orders.failed. No public reserve or delivery endpoint. Keep paid routing disabled until consent, verified delivery, notification and operational review are wired. Reconcile open orders before rollback. Downgrading 109 drops order history.
+[~] P1 AI orders require migrations 108–110 before API and scheduler rollout. FF_AI_PAID_CALLS defaults to false. Verify the encryption key is stable across instances, jobs/tick is running and ai_orders.failed stays zero. Before general release run an authorized, capped Anthropic pilot with separate seller and buyer accounts. Check notification delivery, acceptance, dispute and refund. Disable new calls via the flag while continuing to process existing orders. Reconcile open orders and back up results before rollback. Downgrading 110 drops answers and seller consent, downgrading 109 drops order history.
 
 [x] [Marketplace roadmap](docs/MARKETPLACE_ROADMAP_RU.md) tracks rollout boundaries. External estimates never reserve or transfer funds.
 

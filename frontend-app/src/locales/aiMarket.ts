@@ -3,7 +3,7 @@ import type { Language } from "@/locales/translations";
 export const aiMarket = {
   "en": {
     title: "AI Marketplace",
-    intro: "Compare verified connections and estimated prices per request. Paid requests are not available yet.",
+    intro: "Compare verified connections and estimated prices per request.",
     public: "Model catalog",
     mine: "My offers",
     connect: "Connect my AI",
@@ -38,7 +38,7 @@ export const aiMarket = {
   },
   "ru": {
     title: "Маркетплейс ИИ",
-    intro: "Сравните проверенные подключения и расчётные цены за запрос. Платные запросы пока недоступны.",
+    intro: "Сравните проверенные подключения и расчётные цены за запрос.",
     public: "Каталог моделей",
     mine: "Мои предложения",
     connect: "Подключить свой ИИ",
@@ -73,7 +73,7 @@ export const aiMarket = {
   },
   "uk": {
     title: "Маркетплейс ШІ",
-    intro: "Порівнюйте перевірені підключення та орієнтовні ціни за запит. Платні запити поки недоступні.",
+    intro: "Порівнюйте перевірені підключення та орієнтовні ціни за запит.",
     public: "Каталог моделей",
     mine: "Мої пропозиції",
     connect: "Підключити свій ШІ",
@@ -108,7 +108,7 @@ export const aiMarket = {
   },
   "de": {
     title: "KI-Marktplatz",
-    intro: "Geprüfte Verbindungen und geschätzte Preise pro Anfrage. Bezahlte Anfragen sind noch nicht verfügbar.",
+    intro: "Geprüfte Verbindungen und geschätzte Preise pro Anfrage.",
     public: "Modellkatalog",
     mine: "Meine Angebote",
     connect: "Eigene KI verbinden",
@@ -143,7 +143,7 @@ export const aiMarket = {
   },
   "zh-Hant": {
     title: "AI 市集",
-    intro: "比較已驗證的連線和每次請求的預估價格。付費請求尚未開放。",
+    intro: "比較已驗證的連線和每次請求的預估價格。",
     public: "模型目錄",
     mine: "我的方案",
     connect: "連接我的 AI",

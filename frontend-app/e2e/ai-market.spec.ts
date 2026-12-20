@@ -15,6 +15,67 @@ const offer = {
   per_request: { charge_acp: "13.00", racp_equivalent: "130.00", fee_acp: "1.30", provider_acp: "11.70" },
 };
 
+for (const action of ["accept", "dispute"]) {
+  test("paid request and " + action, async ({ page }) => {
+    let status = "";
+    const order = () => ({ status, quote_id: "quote", charge_acp: "13.00", model: "test-model",
+      created_at: "2026-12-01T10:00:00Z", due_at: "2026-12-03T10:00:00Z", answer: "A private answer" });
+    await page.route("**/v1/**", route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const ok = (json: unknown) => route.fulfill({ json });
+      if (path.endsWith("/users/me")) return ok({ id: "buyer", email: "buyer@example.test", display_name: "Buyer" });
+      if (path.endsWith("/ai-models")) return ok([{ ...offer, paid_available: true }]);
+      if (path.endsWith("/workflow-ops")) return ok({ connections: [] });
+      if (path.endsWith("/ai-providers")) return ok([]);
+      if (path.endsWith("/orders")) return ok(status ? [order()] : []);
+      if (path.endsWith("/quotes")) return ok({ id: "quote", status: "current", estimate: offer.per_request });
+      if (path.endsWith("/quote/execute")) {
+        expect(request.postDataJSON()).toEqual({ offer_id: "listing", confirmed_acp: "13.00",
+          prompt: "My question", confirm_external_review_48h: true });
+        status = "review";
+        return ok(order());
+      }
+      if (path.endsWith("/quote/decision")) {
+        expect(request.postDataJSON().action).toBe(action);
+        status = action === "accept" ? "paid" : "disputed";
+        return ok(order());
+      }
+      return ok({ items: [] });
+    });
+    await page.goto("/ai/models");
+    await page.getByText("Ask this model", { exact: true }).click();
+    await page.getByLabel("Your question").fill("My question");
+    await page.getByLabel(/Send this text/).check();
+    await page.getByRole("button", { name: /Reserve 13/ }).click();
+    await expect(page.getByText("A private answer")).toBeVisible();
+    if (action === "accept") {
+      await page.getByRole("button", { name: /Accept and pay/ }).click();
+      await expect(page.locator("#orders")).toContainText("· Paid");
+    } else {
+      await page.locator("#orders summary").click();
+      await page.getByLabel("Reason for dispute").fill("Incorrect answer");
+      await page.getByRole("button", { name: "Dispute", exact: true }).click();
+      await expect(page.locator("#orders")).toContainText("· In dispute");
+    }
+  });
+}
+
+test("private order notice links to acceptance", async ({ page }) => {
+  await page.route("**/v1/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/users/me")) return route.fulfill({ json: { id: "buyer", email: "buyer@example.test", display_name: "Buyer" } });
+    if (path.endsWith("/notifications")) return route.fulfill({ json: [{
+      id: "notice", type: "ai_order_review", payload: { quote_id: "quote" },
+      priority: "normal", is_read: false, created_at: "2026-12-01T10:00:00Z",
+    }] });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto("/notifications");
+  await expect(page.getByText("Awaiting review", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open orders · quote/ })).toHaveAttribute("href", "/ai/models#orders");
+});
+
 test("Russian catalog can recover from a temporary API failure", async ({page}) => {
   await page.route("**/v1/**", route => {
     const url = new URL(route.request().url());
@@ -52,6 +113,7 @@ test("guest sees estimates and can page through the mobile catalog", async ({ pa
 
 test("offers stay private until explicit publication and can be removed", async ({page}) => {
   let status = "";
+  let allowed = false;
   const checks: unknown[] = [];
   await page.route("**/v1/**", route => {
     const request = route.request();
@@ -67,7 +129,12 @@ test("offers stay private until explicit publication and can be removed", async 
         expect(request.postDataJSON()).toEqual({ connection_id: "connection", price_eur: "0.13" });
         status = "pending";
       }
-      return ok(status ? [{...offer, connection_id:"connection", status}] : []);
+      return ok(status ? [{...offer, connection_id:"connection", status, paid_enabled:true,
+        paid_consent_at: allowed ? "2026-12-01T10:00:00Z" : null }] : []);
+    }
+    if (path.endsWith("/listing/consent")) {
+      allowed = request.postDataJSON().allow_one_call;
+      return ok({});
     }
     if (path.endsWith("/listing/checks")) {
       checks.push(request.postDataJSON());
@@ -90,6 +157,11 @@ test("offers stay private until explicit publication and can be removed", async 
   await page.getByRole("button", {name:"Check and publish for 24 hours"}).click();
   await expect(page.locator("main article")).toHaveCount(1);
   expect(checks).toEqual([false,true].map(publish_on_success => ({confirm_provider_call:true,publish_on_success})));
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", {name:"Allow one paid call"}).click();
+  await page.getByRole("button", {name:"Revoke permission"}).click();
+  await expect(page.getByRole("button", {name:"Allow one paid call"})).toBeVisible();
+  expect(allowed).toBe(false);
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", {name:"Remove offer"}).click();
   await expect(page.getByLabel("Studio connection")).toBeVisible();

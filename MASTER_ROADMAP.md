@@ -2,7 +2,9 @@
 
 [x] P1 buyer-only AI quote snapshots and revalidation (migration 108).
 
-[x] P1 internal AI escrow, acceptance, dispute queue, refunds and settlement (migration 109). Live routing, seller consent capture and delivery verification remain open.
+[x] P1 internal AI escrow, acceptance, dispute queue, refunds and settlement (migration 109).
+
+[x] P1 opt-in single-call Anthropic pilot (migration 110). Seller consent, response validation, encrypted delivery, buyer notifications and acceptance UI. Live verification pending.
 
 [x] [Marketplace roadmap](docs/MARKETPLACE_ROADMAP_RU.md) and server-side draft estimates for external step costs across batch rows.
 
