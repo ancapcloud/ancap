@@ -46,7 +46,7 @@ for (const action of ["accept", "dispute"]) {
     await page.goto("/ai/models");
     await page.getByText("Ask this model", { exact: true }).click();
     await page.getByLabel("Your question").fill("My question");
-    await page.getByLabel(/Send this text/).check();
+    await page.locator("article").getByLabel(/Send this text/).check();
     await page.getByRole("button", { name: /Reserve 13/ }).click();
     await expect(page.getByText("A private answer")).toBeVisible();
     if (action === "accept") {
@@ -60,6 +60,43 @@ for (const action of ["accept", "dispute"]) {
     }
   });
 }
+
+test("workflow confirms the total and named fallback before submission", async ({ page }) => {
+  let submitted = false;
+  await page.route("**/v1/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const ok = (json: unknown) => route.fulfill({ json });
+    if (path.endsWith("/users/me")) return ok({ id: "buyer", email: "buyer@example.test", display_name: "Buyer" });
+    if (path.endsWith("/workflow-ops")) return ok({ connections: [] });
+    if (path.endsWith("/ai-models")) return ok(["alpha","beta","gamma"].map(id => ({...offer,id,paid_available:true})));
+    if (path.endsWith("/quotes")) {
+      expect(request.postDataJSON().offer_ids).toEqual(["alpha","gamma"]);
+      return ok({ id:"quote",status:"current",estimate:{charge_acp:"26.00"} });
+    }
+    if (path.endsWith("/quote/workflow")) {
+      expect(request.postDataJSON()).toEqual({ confirmed_acp:"26.00",confirm_external_review_48h:true,
+        steps:[{offer_id:"alpha",fallback_id:"beta",instruction:"Draft"},{offer_id:"gamma",fallback_id:null,instruction:"Edit"}] });
+      submitted=true;
+      return ok({});
+    }
+    if (path.endsWith("/orders") && submitted) return ok([{quote_id:"quote",model:"Workflow",status:"review",
+      executed_offers:["beta","gamma"],created_at:"2026-12-01T10:00:00Z",answer:"Final",charge_acp:"26.00"}]);
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("Workflow · 2–5").click();
+  await page.getByLabel("Step 1").selectOption("alpha");
+  await page.getByLabel("Step 2").selectOption("gamma");
+  await page.getByLabel("Backup").first().selectOption("beta");
+  await page.getByLabel("Instruction 1").fill("Draft");
+  await page.getByLabel("Instruction 2").fill("Edit");
+  const submit=page.getByRole("button",{name:"Reserve €0.26 · 26 ACP"});
+  await expect(submit).toBeDisabled();
+  await page.getByLabel(/Forward the previous/).check();
+  await submit.click();
+  await expect(page.locator("#orders")).toContainText("beta → gamma");
+});
 
 test("private order notice links to acceptance", async ({ page }) => {
   await page.route("**/v1/**", route => {
@@ -114,6 +151,7 @@ test("guest sees estimates and can page through the mobile catalog", async ({ pa
 test("offers stay private until explicit publication and can be removed", async ({page}) => {
   let status = "";
   let allowed = false;
+  let remaining = 0;
   const checks: unknown[] = [];
   await page.route("**/v1/**", route => {
     const request = route.request();
@@ -130,7 +168,12 @@ test("offers stay private until explicit publication and can be removed", async 
         status = "pending";
       }
       return ok(status ? [{...offer, connection_id:"connection", status, paid_enabled:true,
-        paid_consent_at: allowed ? "2026-12-01T10:00:00Z" : null }] : []);
+        calls_left:remaining, paid_consent_at: allowed ? "2026-12-01T10:00:00Z" : null }] : []);
+    }
+    if (path.endsWith("/listing/budget")) {
+      remaining = request.postDataJSON().calls;
+      allowed = remaining > 0;
+      return ok({});
     }
     if (path.endsWith("/listing/consent")) {
       allowed = request.postDataJSON().allow_one_call;
@@ -162,6 +205,11 @@ test("offers stay private until explicit publication and can be removed", async 
   await page.getByRole("button", {name:"Revoke permission"}).click();
   await expect(page.getByRole("button", {name:"Allow one paid call"})).toBeVisible();
   expect(allowed).toBe(false);
+  await page.getByLabel("Call limit").fill("7");
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", {name:"Allow calls"}).click();
+  await expect(page.getByText("Remaining · 7")).toBeVisible();
+  await page.getByRole("button", {name:"Revoke permission"}).click();
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", {name:"Remove offer"}).click();
   await expect(page.getByLabel("Studio connection")).toBeVisible();

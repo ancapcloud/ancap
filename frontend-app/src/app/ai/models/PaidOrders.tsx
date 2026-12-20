@@ -5,11 +5,13 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
 import { aiMarket } from "@/locales/aiMarket";
 import { paid } from "./paid";
+import { workflowText } from "./workflowText";
 
 const button = "rounded-xl border border-[var(--border)] px-4 py-2 text-sm font-semibold hover:border-emerald-500 disabled:opacity-50";
 const primary = "rounded-xl bg-emerald-400 px-4 py-2 font-semibold text-slate-950 disabled:opacity-50";
 const field = "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3";
 type Order = {
+  executed_offers?: string[];
   quote_id: string;
   status: "reserved" | "review" | "disputed" | "paid" | "refunded";
   charge_acp: string;
@@ -73,6 +75,11 @@ export function PaidOrders({ revision }: { revision: number }) {
   const [error, setError] = useState(false);
   useEffect(() => { setOffset(0); }, [revision]);
   useEffect(() => {
+    if (!rows.some(row => row.status === "reserved")) return;
+    const timer = window.setTimeout(() => reload(n => n + 1), 5000);
+    return () => window.clearTimeout(timer);
+  }, [rows]);
+  useEffect(() => {
     const controller = new AbortController();
     apiFetch(`/ai-models/orders?offset=${offset}&limit=11`, { cache: "no-store", signal: controller.signal })
       .then(data => { if (!controller.signal.aborted && Array.isArray(data)) setRows(data); })
@@ -100,6 +107,7 @@ export function PaidOrders({ revision }: { revision: number }) {
       {rows.slice(0,10).map(row => <div key={row.quote_id} className="mt-5 grid gap-3 border-t border-[var(--border)] pt-4">
         <p className="break-words font-semibold">{row.model} · {row.charge_acp} ACP · {t[row.status]}</p>
         <p className="break-all text-xs text-[var(--text-muted)]">{new Date(row.created_at).toLocaleString(lang)} · {row.quote_id}</p>
+        {!!row.executed_offers?.length && <p className="text-sm">{workflowText[lang].used} · {row.executed_offers.map(id => id.slice(0,8)).join(" → ")}</p>}
         {row.answer && <p className="whitespace-pre-wrap break-words rounded-xl bg-[var(--card)] p-4">{row.answer}</p>}
         {row.status === "review" && row.due_at && <>
           <p>{t.deadline} {new Date(row.due_at).toLocaleString(lang)}</p>
