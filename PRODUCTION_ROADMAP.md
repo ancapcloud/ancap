@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] P1 multi-step orders need migration 111. Drain older API and scheduler instances before enabling routing. Do not mix 110 and 111 workers. Keep FF_AI_PAID_CALLS disabled until authorized live verification. Resolve open routed orders before downgrade and export routing history. Two independent processes verified locally. Separate-host compute verification and durable job recovery remain open.
+
 [~] P1 AI orders require migrations 108–110 before API and scheduler rollout. FF_AI_PAID_CALLS defaults to false. Verify the encryption key is stable across instances, jobs/tick is running and ai_orders.failed stays zero. Before general release run an authorized, capped Anthropic pilot with separate seller and buyer accounts. Check notification delivery, acceptance, dispute and refund. Disable new calls via the flag while continuing to process existing orders. Reconcile open orders and back up results before rollback. Downgrading 110 drops answers and seller consent, downgrading 109 drops order history.
 
 [x] [Marketplace roadmap](docs/MARKETPLACE_ROADMAP_RU.md) tracks rollout boundaries. External estimates never reserve or transfer funds.
