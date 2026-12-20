@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { aiMarket } from "@/locales/aiMarket";
 import { paid } from "./paid";
 import { workflowText } from "./workflowText";
+import { Attachment } from "./ComputeTools";
 
 const button = "rounded-xl border border-[var(--border)] px-4 py-2 text-sm font-semibold hover:border-emerald-500 disabled:opacity-50";
 const primary = "rounded-xl bg-emerald-400 px-4 py-2 font-semibold text-slate-950 disabled:opacity-50";
@@ -31,6 +32,7 @@ export function Ask({ id, amount, done }: { id: string; amount: string; done: ()
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [complete, setComplete] = useState(false);
+  const [compute,attach]=useState("");
 
   if (complete) return <a className="underline" href="#orders">{t.open}</a>;
   return <details className="mt-4">
@@ -46,6 +48,7 @@ export function Ask({ id, amount, done }: { id: string; amount: string; done: ()
         if (quote.status !== "current" || Number(quote.estimate.charge_acp) !== Number(amount)) throw Error();
         await post("/ai-models/quotes/" + quote.id + "/execute", {
           offer_id: id, confirmed_acp: amount, prompt, confirm_external_review_48h: true,
+          compute_order_id:compute || undefined,
         });
         setComplete(true);
         document.getElementById("orders")?.scrollIntoView();
@@ -57,7 +60,8 @@ export function Ask({ id, amount, done }: { id: string; amount: string; done: ()
       }
     }}>
       <label>{t.question}<textarea className={field} name="prompt" required maxLength={2000} disabled={busy}/></label>
-      <label><input type="checkbox" required disabled={busy}/> {t.confirm}</label>
+      <Attachment id={compute} change={attach} disabled={busy}/>
+      <label key={compute}><input type="checkbox" required disabled={busy}/> {t.confirm}</label>
       <button className={primary} disabled={busy || failed}>{busy ? aiMarket[lang].loading : t.reserve + " " + amount + " ACP"}</button>
       {failed && <a role="alert" href="#orders">{aiMarket[lang].error} {t.retry}</a>}
     </form>

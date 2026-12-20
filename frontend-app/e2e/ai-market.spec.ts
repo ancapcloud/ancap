@@ -28,11 +28,12 @@ for (const action of ["accept", "dispute"]) {
       if (path.endsWith("/ai-models")) return ok([{ ...offer, paid_available: true }]);
       if (path.endsWith("/workflow-ops")) return ok({ connections: [] });
       if (path.endsWith("/ai-providers")) return ok([]);
+      if (path.endsWith("/compute/orders")) return ok({items:[{id:"compute-test",operation:"stats",status:"paid",counts:{words:7}}]});
       if (path.endsWith("/orders")) return ok(status ? [order()] : []);
       if (path.endsWith("/quotes")) return ok({ id: "quote", status: "current", estimate: offer.per_request });
       if (path.endsWith("/quote/execute")) {
         expect(request.postDataJSON()).toEqual({ offer_id: "listing", confirmed_acp: "13.00",
-          prompt: "My question", confirm_external_review_48h: true });
+          prompt: "My question", confirm_external_review_48h: true,compute_order_id:action==="accept"?"compute-test":undefined });
         status = "review";
         return ok(order());
       }
@@ -46,6 +47,11 @@ for (const action of ["accept", "dispute"]) {
     await page.goto("/ai/models");
     await page.getByText("Ask this model", { exact: true }).click();
     await page.getByLabel("Your question").fill("My question");
+    if(action==="accept"){
+      await page.locator("article").getByRole("button",{name:/Attach verified/}).click();
+      await page.locator("article").getByLabel("Attach verified Compute result").selectOption("compute-test");
+      await expect(page.locator("article")).toContainText('"words":7');
+    }
     await page.locator("article").getByLabel(/Send this text/).check();
     await page.getByRole("button", { name: /Reserve 13/ }).click();
     await expect(page.getByText("A private answer")).toBeVisible();
@@ -110,7 +116,12 @@ test("compute seller grants one job and buyer confirms public input",async ({pag
       price=req.postDataJSON().price_eur;
       return route.fulfill({status:204});
     }
-    if(path.endsWith("/compute/match"))return ok({node_id:"other",price_eur:"0.02",charge_acp:"2.00",latency_ms:300});
+    if(path.endsWith("/compute/trials"))return ok({id:"trial",status:"running"});
+    if(path.endsWith("/compute/trials/trial"))return ok({id:"trial",status:"verified",result:18});
+    if(path.endsWith("/compute/match")){
+      expect(new URL(req.url()).searchParams.get("policy")).toBe("reliability");
+      return ok({node_id:"other",price_eur:"0.02",charge_acp:"2.00",latency_ms:300,reliability:80,completed:6,refunded:1});
+    }
     if(path.endsWith("/compute/orders")){
       if(req.method()==="POST"){
         expect(req.postDataJSON()).toMatchObject({node_id:"other",confirmed_acp:"2.00",public_text:"One one",consent_public:true});
@@ -128,12 +139,16 @@ test("compute seller grants one job and buyer confirms public input",async ({pag
   await page.getByRole("button",{name:"Offer one job"}).click();
   await page.getByRole("button",{name:/Withdraw offer/}).click();
   await expect(page.getByRole("button",{name:"Offer one job"})).toBeVisible();
+  await page.getByLabel("Priority").selectOption("reliability");
   await page.getByRole("button",{name:"Find node"}).click();
+  await expect(page.getByText("Reliability · 80% · 6/7")).toBeVisible();
   await page.getByLabel("Public word count").fill("One one");
   await page.getByLabel(/I agree to send public text/).check();
   await page.getByRole("button",{name:"Reserve 2.00 ACP"}).click();
   await page.getByText("Paid · receipt").click();
   await expect(page.getByText("one · 2")).toBeVisible();
+  await page.getByRole("button",{name:"Run two-node AI test"}).click();
+  await expect(page.getByText("Verified · ReLU · 18")).toBeVisible({timeout:15000});
 });
 
 test("node owner can register, review telemetry and revoke", async ({page})=>{

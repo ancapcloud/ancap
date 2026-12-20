@@ -22,8 +22,10 @@ test("Studio queues only confirmed text instructions and displays the buyer resu
     if(path.endsWith("/workflow-ops")) return ok({user_id:owner,projects:[project],connections:[],automations:[],runs:[]});
     if(path.endsWith("/ai-models")) return ok(["alpha","beta"].map(id=>({id,model:"text",paid_available:true,price_eur:"0.15"})));
     if(path.endsWith("/ai-models/quotes")) return ok({id:"order",status:"current",estimate:{charge_acp:"30.00"}});
+    if(path.endsWith("/compute/orders")) return ok({items:[{id:"result-id",status:"paid",operation:"lengths",counts:{4:3}}]});
     if(path.endsWith("/order/workflow")){
       const body=route.request().postDataJSON();
+      expect(body.compute_order_id).toBe("result-id");
       expect(body.steps).toEqual([{offer_id:"alpha",instruction:"Draft",fallback_id:null},{offer_id:"beta",instruction:"Verify",fallback_id:null}]);
       expect(JSON.stringify(body)).not.toContain("Brand evidence");
       submitted=true;
@@ -40,6 +42,8 @@ test("Studio queues only confirmed text instructions and displays the buyer resu
   await page.getByText("Workflow · 2 · 30 ACP").click();
   await page.getByLabel("Instruction 1").fill("Draft");
   await page.getByLabel("Instruction 2").fill("Verify");
+  await page.getByRole("button",{name:/Attach verified/}).click();
+  await page.getByLabel("Attach verified Compute result").selectOption("result-id");
   const reserve=page.getByRole("button",{name:/Reserve €0.30/});
   await expect(reserve).toBeDisabled();
   await page.getByLabel(/Forward the previous/).check();

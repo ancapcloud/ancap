@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { aiMarket } from "@/locales/aiMarket";
 import { paid } from "./paid";
 import { workflowText } from "./workflowText";
+import { Attachment } from "./ComputeTools";
 
 type Offer = { id: string; model: string; price_eur: string };
 const field = "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2";
@@ -19,6 +20,7 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [compute,attach]=useState("");
   if (!offers.length) return null;
   const selected = steps.map(s => offers.find(o => o.id === s.offer_id));
   const amount = selected.reduce((sum,o) => sum + Math.round(Number(o?.price_eur || 0) * 100), 0);
@@ -44,8 +46,10 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
         await apiFetch("/ai-models/quotes/" + quote.id + "/workflow", {method:"POST",body:JSON.stringify({
           steps:steps.map(s => ({ ...s, fallback_id:s.fallback_id || null })),
           confirmed_acp:quote.estimate.charge_acp, confirm_external_review_48h:true,
+          compute_order_id:compute || undefined,
         })});
         change(preset ?? [blank, blank]);
+        attach("");
         document.getElementById("orders")?.scrollIntoView();
       } catch {
         setError(true);
@@ -80,6 +84,7 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
         {steps.length < 5 && <button type="button" disabled={busy} onClick={() => change([...steps,blank])}>+ {t.add}</button>}
         {steps.length > 2 && <button type="button" disabled={busy} onClick={() => change(steps.slice(0,-1))}>− {t.remove}</button>}
       </div>}
+      <Attachment id={compute} change={id=>{attach(id);setConfirmed(false);}} disabled={busy}/>
       <label><input disabled={busy} required type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/> {t.share} {c.confirm}</label>
       <button disabled={busy || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
         {busy ? aiMarket[lang].loading : c.reserve + " €" + (amount/100).toFixed(2) + " · " + amount + " ACP"}
