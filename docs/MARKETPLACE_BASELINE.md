@@ -55,6 +55,8 @@ Verification is checked at save, publication, enqueue and before the worker star
 
 ## Pricing comparison
 
+Studio can request a draft estimate via authenticated POST /v1/ai-models/estimate with offer_ids (one per external step, up to five) and rows (1–20). Duplicate IDs represent distinct calls. The service reads published prices and groups fees by provider. Owned, stale or unpublished IDs invalidate the estimate. The estimate excludes normal workflow charges and does not reserve credits or send content to models. See the [marketplace roadmap](MARKETPLACE_ROADMAP_RU.md).
+
 The isolated calculator in app/services/marketplace_quote.py accepts amounts in a single integer accounting unit and discounts in basis points. Callers must group by recipient and service before quoting. Never include a GPU twice if its cost is bundled into an AI line. At EUR 10, the example splits 1,000 ACP into 200/500/300. A 200 basis-point AI discount yields 995 charged, 85 retained and 170/455/285 allocated. No production fee or transfer is changed.
 
 ## Remaining release gates

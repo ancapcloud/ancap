@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[x] [Marketplace roadmap](docs/MARKETPLACE_ROADMAP_RU.md) tracks rollout boundaries. External estimates never reserve or transfer funds.
+
 [~] Local step routing requires a current owned verification. Test publication, expiry and scheduled runs with a real provider before rollout.
 
 [~] /ai/models passed local Chromium tests with mocked APIs. Verify the deployed API and provider billing consent before commercial rollout.

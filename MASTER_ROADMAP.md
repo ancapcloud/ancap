@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[x] [Marketplace roadmap](docs/MARKETPLACE_ROADMAP_RU.md) and server-side draft estimates for external step costs across batch rows.
+
 [x] Studio versions support per-step owned AI offers. Third-party listings can be compared in drafts only.
 
 [x] /ai/models catalog and seller controls in five languages, linked from Studio and Workflows. Private checks and public listing are distinct actions.
