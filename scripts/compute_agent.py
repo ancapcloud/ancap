@@ -11,6 +11,52 @@ import httpx
 
 from app.services.compute_pilot import SAMPLE, word_counts
 
+MODEL = "qwen2.5:3b"
+
+
+def local_model():
+    return httpx.Client(
+        base_url="http://127.0.0.1:11434/api/", trust_env=False, timeout=85
+    )
+
+
+def infer(text, device):
+    if (
+        os.getenv("ANCAP_QWEN") != "1"
+        or device not in ("cpu", "gpu")
+        or not 1 <= len(text) <= 2000
+    ):
+        raise ValueError("Invalid local assignment")
+    with local_model() as client:
+        data = (
+            client.post(
+                "generate",
+                json={
+                    "model": MODEL,
+                    "stream": False,
+                    "system": "Summarize the supplied text in one short sentence in its original language.",
+                    "prompt": text,
+                    "options": {
+                        "num_ctx": 4096,
+                        "num_predict": 128,
+                        "temperature": 0,
+                        "num_gpu": 0 if device == "cpu" else 99,
+                    },
+                },
+            )
+            .raise_for_status()
+            .json()
+        )
+        models = client.get("ps").raise_for_status().json()["models"]
+        if not any(
+            m["name"] == MODEL and (m["size_vram"] > 0) == (device == "gpu")
+            for m in models
+        ):
+            raise ValueError("Requested device unavailable")
+        if data.get("done_reason") != "stop" or not data["response"].strip():
+            raise ValueError("Incomplete inference")
+        return data["response"].strip()
+
 
 def metrics():
     import psutil
@@ -42,6 +88,17 @@ def metrics():
             )
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
+    if os.getenv("ANCAP_QWEN") == "1" and data["catalog_v2"]:
+        try:
+            with local_model() as client:
+                data["qwen"] = any(
+                    m["name"] == MODEL
+                    for m in client.get("tags", timeout=3)
+                    .raise_for_status()
+                    .json()["models"]
+                )
+        except (httpx.HTTPError, ValueError, KeyError):
+            data["qwen"] = False
     return data
 
 
@@ -107,10 +164,16 @@ def tick(client):
     if os.environ.get("ANCAP_ISOLATED") == "1":
         work = client.post("work").raise_for_status().json()
         if work:
-            counts = isolated_count(work["text"], work["kind"])
+            if work["kind"] == "qwen":
+                result = {
+                    "answer": infer(work["text"], work["device"]),
+                    "device": work["device"],
+                }
+            else:
+                result = {"counts": isolated_count(work["text"], work["kind"])}
             client.post(
                 "work/" + str(UUID(work["id"])),
-                json={"lease_id": work["lease_id"], "counts": counts},
+                json={"lease_id": work["lease_id"], **result},
             ).raise_for_status()
             return
     job = client.post("claim").raise_for_status().json()
@@ -154,7 +217,7 @@ def main():
                 print("Compute API status", exc.response.status_code)
             except httpx.RequestError:
                 print("Compute API unavailable")
-            except (OSError, subprocess.SubprocessError):
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
                 print("Isolated worker unavailable. No host fallback.")
             time.sleep(20)
 

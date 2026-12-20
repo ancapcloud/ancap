@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-Operation = Literal["count", "stats", "lengths"]
+Operation = Literal["count", "stats", "lengths", "qwen"]
 
 
 class Registration(BaseModel):
@@ -15,6 +15,7 @@ class Registration(BaseModel):
 
 class Metrics(BaseModel):
     catalog_v2: bool = False
+    qwen: bool = False
     ai_trial: bool = False
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     cpu_percent: float = Field(ge=0, le=100)
@@ -102,6 +103,7 @@ class Match(BaseModel):
 
 
 class Purchase(BaseModel):
+    workflow_id: UUID | None = None
     operation: Operation = "count"
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     request_id: UUID
@@ -112,6 +114,10 @@ class Purchase(BaseModel):
 
 
 class OrderView(BaseModel):
+    charge_acp: Decimal
+    answer: str | None = None
+    device: Literal["cpu", "gpu"] | None = None
+    workflow_id: UUID | None = None
     operation: Operation
     model_config = ConfigDict(from_attributes=True)
     id: UUID
@@ -126,7 +132,14 @@ class History(BaseModel):
 
 
 class Work(Assignment):
+    device: Literal["cpu", "gpu"] | None = None
     kind: str
+
+
+class Inference(Result):
+    counts: None = None
+    answer: str = Field(min_length=1, max_length=2000)
+    device: Literal["cpu", "gpu"]
 
 
 class Proof(Result):

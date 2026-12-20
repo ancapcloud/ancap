@@ -397,8 +397,10 @@ def test_paid_execution(client, offer, monkeypatch, outcome):
         assert accepted.json()["status"] == "paid"
 
 
-@pytest.mark.parametrize("fail_all", [False, True])
-def test_paid_workflow(client, monkeypatch, fail_all):
+@pytest.mark.parametrize(
+    ("fail_all", "expire"), [(False, False), (False, True), (True, False)]
+)
+def test_paid_workflow(client, monkeypatch, fail_all, expire):
     import asyncio
     from decimal import Decimal
     from uuid import UUID
@@ -456,7 +458,7 @@ def test_paid_workflow(client, monkeypatch, fail_all):
                 s,
                 LedgerEventTypeEnum.deposit,
                 "ACP",
-                Decimal(26),
+                Decimal(28),
                 dst_account_id=accounts[0].id,
             )
             return [x.id for x in accounts]
@@ -554,6 +556,119 @@ def test_paid_workflow(client, monkeypatch, fail_all):
             Decimal("11.70"),
             Decimal("11.70"),
         ]
+        import os
+
+        from app.services.compute_pilot import word_counts
+        from scripts.compute_agent import infer
+
+        monkeypatch.setattr(get_settings(), "ff_compute_orders", True)
+        seller = owners[0]
+        base = "/v1/compute"
+        node = client.post(
+            base + "/nodes", headers=seller, json={"name": "Local"}
+        ).json()
+        h = {"Authorization": "", "X-Node-Token": node["token"]}
+        path = base + "/nodes/" + node["id"]
+        metrics = {
+            "cpu_percent": 10,
+            "cpu_count": 4,
+            "ram_total_mb": 8192,
+            "ram_used_mb": 1000,
+            "catalog_v2": True,
+            "qwen": True,
+            "gpu_count": 1,
+            "gpu_percent": 15,
+        }
+        if not expire and os.getenv("TEST_LOCAL_QWEN") == "1":
+            from scripts.compute_agent import metrics as sample
+
+            monkeypatch.setenv("ANCAP_ISOLATED", "1")
+            monkeypatch.setenv("ANCAP_QWEN", "1")
+            metrics = sample()
+        assert (
+            client.post(path + "/heartbeat", headers=h, json=metrics).status_code == 204
+        )
+        job = client.post(path + "/work", headers=h).json()
+        proof = client.post(
+            path + "/work/" + job["id"],
+            headers=h,
+            json={"lease_id": job["lease_id"], "counts": word_counts(job["text"])},
+        )
+        assert proof.json()["status"] == "verified"
+        assert (
+            client.post(
+                path + "/offer",
+                headers=seller,
+                json={"operation": "qwen", "price_eur": "0.02"},
+            ).status_code
+            == 204
+        )
+        body = {
+            "operation": "qwen",
+            "workflow_id": key,
+            "request_id": str(uuid4()),
+            "confirmed_acp": 2,
+            "consent_public": True,
+            "node_id": node["id"],
+            "public_text": "final",
+        }
+        orders = base + "/orders"
+        assert (
+            client.post(
+                orders, headers=buyer, json={**body, "public_text": "changed"}
+            ).status_code
+            == 409
+        )
+        order = client.post(orders, headers=buyer, json=body).json()
+        assert order["status"] == "queued"
+        job = client.post(path + "/work", headers=h).json()
+        assert job["text"] == "final"
+        if not expire and os.getenv("TEST_LOCAL_QWEN") == "1":
+            print("Local Qwen device", job["device"])
+        answer = (
+            infer(job["text"], job["device"])
+            if not expire and os.getenv("TEST_LOCAL_QWEN") == "1"
+            else "Local summary"
+        )
+        result = {
+            "lease_id": job["lease_id"],
+            "device": job["device"],
+            "answer": answer,
+        }
+        submit = path + "/work/" + order["id"]
+        assert (
+            client.post(
+                submit,
+                headers=h,
+                json={**result, "device": "cpu" if job["device"] == "gpu" else "gpu"},
+            ).status_code
+            == 409
+        )
+        assert client.post(submit, headers=h, json=result).json()["status"] == "review"
+        assert asyncio.run(balances())[1] == after[1]
+        accept = orders + "/" + order["id"] + "/accept"
+        assert client.post(accept, headers=seller).status_code == 409
+        if expire:
+            from app.services import compute_orders
+
+            future = compute_orders.now() + timedelta(hours=49)
+            monkeypatch.setattr(compute_orders, "now", lambda: future)
+
+            async def sweep():
+                async with SessionLocal.begin() as s:
+                    await compute_orders.sweep(s)
+
+            asyncio.run(sweep())
+            assert (
+                client.get(orders + "/" + order["id"], headers=buyer).json()["status"]
+                == "refunded"
+            )
+            assert asyncio.run(balances()) == after
+            return
+        for _ in range(2):
+            assert client.post(accept, headers=buyer).json()["status"] == "paid"
+        end = asyncio.run(balances())
+        assert end[0] == after[0] - 2 and end[1] == after[1] + Decimal("1.90")
 
 
 def test_listing_access(client, offer):

@@ -273,3 +273,24 @@ def test_compute_trading(client, monkeypatch):
         result = proof(job, counts if timeout else {"wrong": 1})
         assert result.json()["status"] == "refunded"
         assert asyncio.run(balances()) == paid_balances
+
+
+def test_local_device_selection():
+    from types import SimpleNamespace
+
+    node = SimpleNamespace(
+        metrics={
+            "gpu_count": 1,
+            "gpu_percent": 0,
+            "cpu_percent": 10,
+            "ram_total_mb": 4096,
+            "ram_used_mb": 256,
+        }
+    )
+    assert orders.device(node) is None
+    node.metrics["qwen"] = True
+    assert orders.device(node) == "gpu"
+    node.metrics["gpu_percent"] = 95
+    assert orders.device(node) == "cpu"
+    node.metrics["ram_used_mb"] = 3000
+    assert orders.device(node) is None

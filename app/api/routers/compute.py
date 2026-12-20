@@ -10,6 +10,7 @@ from app.schemas.compute import (
     Assignment,
     Enqueue,
     History,
+    Inference,
     JobView,
     Match,
     Metrics,
@@ -122,6 +123,13 @@ async def purchase(
     return await orders.buy(session, user, body)
 
 
+@router.post("/orders/{key}/accept", response_model=OrderView)
+async def accept_inference(
+    key: UUID, session: CommittedDbSession, user: str = Depends(require_auth)
+):
+    return await orders.accept(session, user, key)
+
+
 @router.get("/orders/{key}", response_model=OrderView)
 async def read_order(
     key: UUID, session: DbSession, response: Response, user: str = Depends(require_auth)
@@ -140,7 +148,7 @@ async def work(
 @router.post("/nodes/{node_id}/work/{key}")
 async def prove(
     key: UUID,
-    body: Proof,
+    body: Proof | Inference,
     session: CommittedDbSession,
     node: Annotated[ComputeNode, Depends(agent)],
 ):

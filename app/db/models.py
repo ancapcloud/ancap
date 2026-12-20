@@ -3717,6 +3717,22 @@ class ComputeOrder(Base):
     def operation(self):
         return self.terms.get("operation", "count")
 
+    @property
+    def answer(self):
+        return self.terms.get("answer")
+
+    @property
+    def device(self):
+        return self.terms.get("device")
+
+    @property
+    def workflow_id(self):
+        return self.terms.get("workflow_id")
+
+    @property
+    def charge_acp(self):
+        return Decimal(self.terms["gross"]).scaleb(-2)
+
 
 class ComputeJob(Base):
     __tablename__ = "compute_jobs"

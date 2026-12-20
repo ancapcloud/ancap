@@ -14,6 +14,8 @@ from sqlalchemy.dialects.postgresql import insert
 from app.config import get_settings
 from app.constants import PLATFORM_ACCOUNT_OWNER_ID
 from app.db.models import (
+    AIModelOrder,
+    AIModelQuote,
     ComputeJob,
 )
 from app.db.models import (
@@ -25,6 +27,7 @@ from app.db.models import (
 from app.db.models import (
     LedgerEventTypeEnum as Event,
 )
+from app.schemas.compute import Inference
 from app.services import compute_catalog as catalog
 from app.services import compute_trials, ledger
 from app.services.ai_orders import require, spendable
@@ -32,6 +35,7 @@ from app.services.compute_pilot import word_counts
 from app.services.compute_queue import now
 from app.services.eur_pricing import eur_to_acp
 from app.services.marketplace_quote import QuoteLine, allocate
+from app.services.workflow_ops_support import unseal
 
 ACTIVE = ("queued", "running")
 
@@ -75,8 +79,31 @@ async def offer(s, user, key, price, operation="count"):
             operation == "count" or node.metrics.get("catalog_v2"),
             "Upgrade the node agent",
         )
+        require(operation != "qwen" or device(node), "Local model unavailable")
         node.benchmark = {**node.benchmark, "operation": operation}
     node.price_eur = price
+
+
+def device(node):
+    metrics = node.metrics
+    if not metrics.get("qwen"):
+        return None
+    if (
+        metrics.get("gpu_count")
+        and (
+            metrics.get("gpu_percent")
+            if metrics.get("gpu_percent") is not None
+            else 100
+        )
+        < 85
+    ):
+        return "gpu"
+    if (
+        metrics["cpu_percent"] < 70
+        and metrics["ram_total_mb"] - metrics["ram_used_mb"] >= 3072
+    ):
+        return "cpu"
+    return None
 
 
 def idle():
@@ -111,6 +138,7 @@ async def match(s, user, max_eur, operation="count", policy="balanced"):
         n
         for n in rows
         if ready(n)
+        and (operation != "qwen" or device(n))
         and n.benchmark.get("operation", "count") == operation
         and (operation == "count" or n.metrics.get("catalog_v2"))
     ]
@@ -130,6 +158,7 @@ async def match(s, user, max_eur, operation="count", policy="balanced"):
         candidates,
         key=lambda x: (
             priority(x),
+            operation == "qwen" and device(x) != "gpu",
             x.benchmark["latency_ms"],
             x.metrics["cpu_percent"],
             str(x.id),
@@ -179,9 +208,34 @@ async def read(s, user, key):
 async def buy(s, user, body):
     if not get_settings().ff_compute_orders or not body.consent_public:
         raise HTTPException(403, "Public data consent and compute trading required")
-    counts = catalog.evaluate(body.operation, body.public_text)
-    if not counts or len(counts) > 32 or "\x00" in body.public_text:
-        raise HTTPException(422, "Use 1–32 distinct words")
+    local = body.operation == "qwen"
+    source = str(body.workflow_id) if body.workflow_id else None
+    if source:
+        workflow = await s.scalar(
+            select(AIModelOrder)
+            .join(AIModelQuote, AIModelQuote.id == AIModelOrder.quote_id)
+            .where(
+                AIModelOrder.quote_id == source,
+                AIModelQuote.buyer_id == str(user),
+                AIModelOrder.status == "paid",
+            )
+        )
+        require(
+            local
+            and workflow
+            and workflow.routing
+            and workflow.routing.get("steps")
+            and workflow.result_box
+            and unseal(workflow.result_box, f"answer:{user}:{source}").strip()
+            == body.public_text,
+            "Workflow answer unavailable or changed",
+        )
+    if "\x00" in body.public_text:
+        raise HTTPException(422, "Invalid text")
+    if not local:
+        counts = catalog.evaluate(body.operation, body.public_text)
+        if not counts or len(counts) > 32:
+            raise HTTPException(422, "Use 1–32 distinct words")
     fingerprint = hashlib.sha256(body.public_text.encode()).hexdigest()
     node = await s.scalar(
         select(Node).where(Node.id == str(body.node_id)).with_for_update()
@@ -195,11 +249,15 @@ async def buy(s, user, body):
             and old.terms["fingerprint"] == fingerprint,
             "Request ID conflict",
         )
-        require(old.operation == body.operation, "Operation mismatch")
+        require(
+            old.workflow_id == source and old.operation == body.operation,
+            "Operation mismatch",
+        )
         return old
     require(
         node
         and ready(node)
+        and (not local or device(node))
         and node.price_eur
         and node.benchmark.get("operation", "count") == body.operation
         and (body.operation == "count" or node.metrics.get("catalog_v2"))
@@ -228,6 +286,8 @@ async def buy(s, user, body):
             payload=body.public_text,
             terms={
                 "operation": body.operation,
+                "workflow_id": source,
+                "device": device(node) if local else None,
                 "gross": share.charge,
                 "net": share.payout,
                 "fee": share.platform_fee,
@@ -246,15 +306,33 @@ async def buy(s, user, body):
     return order
 
 
-async def finish(s, order, counts=None):
+async def accept(s, user, key):
+    order = await s.scalar(
+        select(Order)
+        .where(
+            Order.id == str(key),
+            Order.buyer_id == str(user),
+            Order.status.in_(("review", "paid")),
+        )
+        .with_for_update()
+    )
+    require(order and order.operation == "qwen" and order.answer, "No answer to accept")
+    if order.status == "review":
+        await finish(s, order, approved=order.deadline > now())
+    return order
+
+
+async def finish(s, order, counts=None, *, approved=False):
     account, balance = await spendable(s, "compute_order", order.id)
     terms = order.terms
     require(
         terms["gross"] == terms["fee"] + terms["net"] == balance * 100,
         "Escrow mismatch",
     )
-    if counts is not None and counts == catalog.evaluate(
-        order.operation, order.payload
+    if approved or (
+        order.operation != "qwen"
+        and counts is not None
+        and counts == catalog.evaluate(order.operation, order.payload)
     ):
         await transfer(
             s, order, account, "user", order.owner_id, terms["net"], "payout"
@@ -295,7 +373,7 @@ async def sweep(s):
     rows = list(
         await s.scalars(
             select(Order)
-            .where(Order.status.in_(ACTIVE), Order.deadline <= now())
+            .where(Order.status.in_((*ACTIVE, "review")), Order.deadline <= now())
             .order_by(Order.deadline)
             .limit(50)
             .with_for_update(skip_locked=True)
@@ -327,15 +405,22 @@ async def work(s, node):
             if (
                 not get_settings().ff_compute_orders
                 or not current(node)
+                or (order.operation == "qwen" and not device(node))
                 or (order.operation != "count" and not node.metrics.get("catalog_v2"))
             ):
                 await finish(s, order)
                 return None
+            if order.operation == "qwen":
+                order.terms = {**order.terms, "device": device(node)}
             order.status = "running"
             order.lease_id = str(uuid4())
-            order.deadline = min(order.deadline, stamp + timedelta(seconds=60))
+            order.deadline = min(
+                order.deadline,
+                stamp + timedelta(seconds=120 if order.operation == "qwen" else 60),
+            )
             return {
                 "kind": order.operation,
+                "device": order.device,
                 "id": order.id,
                 "lease_id": order.lease_id,
                 "lease_until": order.deadline,
@@ -378,6 +463,7 @@ async def prove(s, node, key, body):
     proof = node.benchmark or {}
     if str(key) == str(node.id) and proof.get("challenge") == str(body.lease_id):
         require(datetime.fromisoformat(proof["until"]) > stamp, "Benchmark expired")
+        require(not isinstance(body, Inference), "Expected benchmark proof")
         passed = proof["counts"] == body.counts
         elapsed = max(
             1,
@@ -407,9 +493,26 @@ async def prove(s, node, key, body):
         .with_for_update()
     )
     if not order:
+        require(not isinstance(body, Inference), "Unknown assignment")
         trial = await compute_trials.submit(s, node, key, body)
         require(trial, "Unknown assignment")
         return trial
     if order.status == "running":
-        await finish(s, order, body.counts if order.deadline > stamp else None)
+        if (
+            order.operation == "qwen"
+            and isinstance(body, Inference)
+            and order.deadline > stamp
+        ):
+            require(
+                body.device == order.device
+                and body.answer.strip()
+                and "\x00" not in body.answer,
+                "Invalid inference",
+            )
+            order.terms = {**order.terms, "answer": body.answer.strip()}
+            order.payload = None
+            order.deadline = stamp + timedelta(hours=48)
+            order.status = "review"
+        else:
+            await finish(s, order, body.counts if order.deadline > stamp else None)
     return {"status": order.status}
