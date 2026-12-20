@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
 import { aiMarket } from "@/locales/aiMarket";
+import { ComputeOrders, computeLabels } from "./ComputeOrders";
 
 const labels = {
   en: ["My compute nodes","Node name","Register","Revoke access","Online","Offline","Revoked","Copy the secret now. It is shown only once.","Hide","Queue public sample","Verified","Estimated reward","Pilot only. No payouts. Nodes report their own metrics.","Queued","No signal"],
@@ -13,6 +14,7 @@ const labels = {
   "zh-Hant": ["我的運算節點","節點名稱","註冊","撤銷存取權","在線","離線","已撤銷","請立即儲存密鑰，僅顯示一次。","隱藏","加入公開測試","已驗證","預估報酬","試行期間不付款。指標由節點自行回報。","已排隊","沒有資料"],
 };
 type NodeRow = {
+  trading_enabled?: boolean; latency_ms?:number; valid_until?:string; price_eur?:string; earned_acp?:string;
   id:string; name:string; enabled:boolean; online:boolean; seen_at:string|null;
   metrics:null|{cpu_percent:number;cpu_count:number;gpu_percent:number|null;gpu_count:number|null;ram_total_mb:number;ram_used_mb:number};
   verified_jobs:number; estimated_acp:string;
@@ -22,6 +24,7 @@ const button="rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-se
 export function ComputeNodes() {
   const {lang}=useLanguage();
   const t=labels[lang], c=aiMarket[lang];
+  const trading=computeLabels[lang];
   const [rows,setRows]=useState<NodeRow[]>([]);
   const [opened,open]=useState(false);
   const [version,refresh]=useState(0);
@@ -71,7 +74,8 @@ export function ComputeNodes() {
   }
   return <details onToggle={e=>open(e.currentTarget.open)} className="mt-8 rounded-2xl border border-[var(--border)] p-5">
     <summary className="cursor-pointer text-xl font-semibold">{t[0]}</summary>
-    <p className="my-3 text-sm text-[var(--text-muted)]">{t[12]}</p>
+    <p className="my-3 text-sm text-[var(--text-muted)]">{trading[9]}</p>
+    {opened && <ComputeOrders/>}
     <form className="flex flex-wrap gap-2" onSubmit={e=>{
       e.preventDefault();
       const name=String(new FormData(e.currentTarget).get("name")).trim();
@@ -103,6 +107,18 @@ export function ComputeNodes() {
         </div>}
         <p>{t[10]} · {n.verified_jobs}</p>
         <p className="mb-3">{t[11]} · {n.estimated_acp} ACP</p>
+        {n.latency_ms && n.valid_until && <p className="text-sm">{trading[8]} · {n.latency_ms} ms · {new Date(n.valid_until).toLocaleString(lang)}</p>}
+        {n.earned_acp && <p>{trading[7]} · {n.earned_acp} ACP</p>}
+        {n.enabled && n.price_eur ? <button className={button} disabled={busy} onClick={()=>void send("nodes/"+n.id+"/offer",{price_eur:null})}>{trading[6]} · €{n.price_eur}</button> :
+          n.trading_enabled && n.online && n.valid_until && Date.parse(n.valid_until)>Date.now() &&
+          <form className="my-3 flex flex-wrap items-end gap-2" onSubmit={e=>{
+            e.preventDefault();
+            const price=String(new FormData(e.currentTarget).get("price"));
+            if(window.confirm(trading[5]+" · €"+price+" · "+trading[10])) void send("nodes/"+n.id+"/offer",{price_eur:price});
+          }}>
+            <label>{trading[10]} <input className="max-w-full rounded-xl border bg-[var(--bg)] p-2" name="price" type="number" step="0.01" min="0.01" max="10" required/></label>
+            <button disabled={busy} className={button}>{trading[5]}</button>
+          </form>}
         {n.enabled && <button className={button} disabled={busy} onClick={()=>{if(window.confirm(t[3]+" · "+n.name+"?"))void send("nodes/"+n.id);}}>{t[3]}</button>}
       </div>)}
     </div>

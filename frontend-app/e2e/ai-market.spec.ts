@@ -98,6 +98,44 @@ test("workflow confirms the total and named fallback before submission", async (
   await expect(page.locator("#orders")).toContainText("beta → gamma");
 });
 
+test("compute seller grants one job and buyer confirms public input",async ({page})=>{
+  let price:string|null=null,paid=false;
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me"))return ok({id:"buyer",email:"node@example.test",display_name:"Node owner"});
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/compute/nodes"))return ok([{id:"mine",name:"Desktop",enabled:true,online:true,verified_jobs:0,estimated_acp:"0.00",trading_enabled:true,price_eur:price,latency_ms:450,valid_until:"2099-01-01T10:00:00Z"}]);
+    if(path.endsWith("/mine/offer")){
+      price=req.postDataJSON().price_eur;
+      return route.fulfill({status:204});
+    }
+    if(path.endsWith("/compute/match"))return ok({node_id:"other",price_eur:"0.02",charge_acp:"2.00",latency_ms:300});
+    if(path.endsWith("/compute/orders")){
+      if(req.method()==="POST"){
+        expect(req.postDataJSON()).toMatchObject({node_id:"other",confirmed_acp:"2.00",public_text:"One one",consent_public:true});
+        paid=true;
+        return ok({});
+      }
+      return ok({enabled:true,items:paid?[{id:"receipt",status:"paid",counts:{one:2}}]:[]});
+    }
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("My compute nodes").click();
+  await page.getByLabel("Price in EUR · fee 5%").fill("0.04");
+  page.once("dialog", dialog=>dialog.accept());
+  await page.getByRole("button",{name:"Offer one job"}).click();
+  await page.getByRole("button",{name:/Withdraw offer/}).click();
+  await expect(page.getByRole("button",{name:"Offer one job"})).toBeVisible();
+  await page.getByRole("button",{name:"Find node"}).click();
+  await page.getByLabel("Public word count").fill("One one");
+  await page.getByLabel(/I agree to send public text/).check();
+  await page.getByRole("button",{name:"Reserve 2.00 ACP"}).click();
+  await page.getByText("Paid · receipt").click();
+  await expect(page.getByText("one · 2")).toBeVisible();
+});
+
 test("node owner can register, review telemetry and revoke", async ({page})=>{
   let registered=false, enabled=true;
   await page.route("**/v1/**",route=>{
