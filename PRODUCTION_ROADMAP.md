@@ -1,6 +1,6 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
-[~] P1 saved AI estimates require migration 108 before API rollout. Verify buyer-only reads and stale quotes after seller withdrawal. No ACP reservation.
+[~] P1 saved AI estimates and internal escrow require migrations 108–109 before API and scheduler rollout. Check buyer-only reads, stale quotes and jobs/tick ai_orders.failed. No public reserve or delivery endpoint. Keep paid routing disabled until consent, verified delivery, notification and operational review are wired. Reconcile open orders before rollback. Downgrading 109 drops order history.
 
 [x] [Marketplace roadmap](docs/MARKETPLACE_ROADMAP_RU.md) tracks rollout boundaries. External estimates never reserve or transfer funds.
 

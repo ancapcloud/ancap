@@ -507,6 +507,9 @@ async def _run_all_jobs(session: DbSession) -> dict:
     staking_rewards = await staking_rewards_tick(session)
     ledger_violations = await check_ledger_invariant(session)
     await set_ledger_invariant_halted(session, halted=len(ledger_violations) > 0)
+    from app.services.ai_orders import sweep
+
+    ai_order_results = {"paused": True} if ledger_violations else await sweep(session)
     bridge_rail = await bridge_rail_tick(session)
     try:
         async with session.begin_nested():
@@ -573,6 +576,7 @@ async def _run_all_jobs(session: DbSession) -> dict:
         "governance_checks": governance_checks,
         "graph_enforcement": graph_enforcement,
         "staking_rewards": staking_rewards,
+        "ai_orders": ai_order_results,
         "ledger_invariant_violations": [{"currency": c, "sum": str(s)} for c, s in ledger_violations],
         "bridge_rail": bridge_rail,
         "racp_redeem": racp_redeem,

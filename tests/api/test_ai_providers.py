@@ -96,6 +96,164 @@ def test_saved_quote(client, offer, monkeypatch):
     assert expired.json() == {**saved, "status": "expired"}
 
 
+@pytest.mark.parametrize(
+    "scenario", ["auto", "accept", "dispute", "timeout", "missing", "incomplete"]
+)
+def test_ai_escrow(client, offer, monkeypatch, scenario):
+    import asyncio
+    from decimal import Decimal
+    from uuid import UUID
+
+    from fastapi import HTTPException
+
+    from app.db.models import AIModelQuote, LedgerEventTypeEnum
+    from app.db.session import SessionLocal
+    from app.schemas.ai_providers import DisputeResolution
+    from app.services import ai_orders, ledger
+
+    owner, _, key = offer
+    buyer = register(client)
+
+    async def passed(*args):
+        return True
+
+    monkeypatch.setattr(providers, "probe", passed)
+    published = client.post(
+        f"{ROOT}/{key}/checks",
+        headers=owner,
+        json={"confirm_provider_call": True, "publish_on_success": True},
+    )
+    assert published.status_code == 200
+    large = scenario == "timeout"
+    response = client.post(
+        "/v1/ai-models/quotes",
+        headers=buyer,
+        json={
+            "request_id": str(uuid4()),
+            "offer_ids": [key] * (4 if large else 1),
+            "rows": 20 if large else 1,
+        },
+    )
+    key_id = response.json()["id"]
+    charge = Decimal(response.json()["estimate"]["charge_acp"])
+    url = "/v1/ai-models/orders/" + key_id
+    receipt = uuid4()
+
+    async def call(fn, *args, **kwargs):
+        async with SessionLocal.begin() as session:
+            return await fn(session, *args, **kwargs)
+
+    async def balance(session, kind, uid):
+        account = await ledger.get_or_create_account(session, kind, UUID(str(uid)))
+        return (await ledger.balance_for_account(session, account.id, "ACP")).get(
+            "ACP", 0
+        )
+
+    async def start():
+        async with SessionLocal.begin() as session:
+            q = await session.get(AIModelQuote, key_id)
+            uid = q.buyer_id
+            seller = q.terms["offers"][0]["seller"]
+            account = await ledger.get_or_create_account(
+                session, "user", UUID(str(uid))
+            )
+            before = await balance(session, "user", uid)
+            seller_before = await balance(session, "user", seller)
+            await ledger.append_event(
+                session,
+                LedgerEventTypeEnum.deposit,
+                "ACP",
+                charge,
+                dst_account_id=account.id,
+            )
+        kwargs = {
+            "criteria": "Verified output",
+            "subjective": scenario in ("accept", "dispute"),
+            "authorized_offers": {UUID(key)},
+        }
+        with pytest.raises(HTTPException):
+            await call(
+                ai_orders.reserve, key_id, uid, confirmed_acp=charge + 1, **kwargs
+            )
+        await asyncio.gather(
+            *(
+                call(ai_orders.reserve, key_id, uid, confirmed_acp=charge, **kwargs)
+                for _ in range(2)
+            )
+        )
+        assert await call(balance, "ai_order", key_id) == charge
+        assert await call(balance, "user", uid) == before
+        if scenario != "missing":
+            delivery = {
+                "receipt": receipt,
+                "verified_calls": 0
+                if scenario == "incomplete"
+                else (80 if large else 1),
+                "notified": True,
+            }
+            if scenario == "accept":
+                with pytest.raises(HTTPException):
+                    await call(
+                        ai_orders.deliver, key_id, **{**delivery, "notified": False}
+                    )
+            await asyncio.gather(
+                *(call(ai_orders.deliver, key_id, **delivery) for _ in range(2))
+            )
+        return uid, seller, before, seller_before
+
+    uid, seller, before, seller_before = asyncio.run(start())
+    assert client.get(url, headers=owner).status_code == 404
+    if scenario in ("accept", "timeout", "dispute"):
+        assert client.get(url, headers=buyer).json()["status"] == "review"
+    if scenario in ("accept", "dispute"):
+        decision = {"action": scenario, "reason": "Review"}
+        for _ in range(2):
+            result = client.post(url + "/decision", headers=buyer, json=decision)
+            assert result.status_code == 200, result.text
+    if scenario in ("timeout", "missing", "dispute"):
+        future = providers.now() + timedelta(hours=49)
+        monkeypatch.setattr(providers, "now", lambda: future)
+        if scenario == "timeout":
+            original = ledger.append_event
+
+            async def fail_fee(session, event, *args, **kwargs):
+                if event == LedgerEventTypeEnum.fee:
+                    raise RuntimeError("Simulated fee failure")
+                return await original(session, event, *args, **kwargs)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(ledger, "append_event", fail_fee)
+                failed = asyncio.run(call(ai_orders.sweep))
+                assert failed["failed"] == 1
+            assert asyncio.run(call(balance, "ai_order", key_id)) == charge
+            assert asyncio.run(call(balance, "user", seller)) == seller_before
+        asyncio.run(call(ai_orders.sweep))
+        replay = asyncio.run(call(ai_orders.sweep))
+        assert replay == {"closed": 0, "failed": 0}
+    if scenario == "dispute":
+        assert client.get(url, headers=buyer).json()["status"] == "disputed"
+        resolution = DisputeResolution(action="refund", reason="Missing requirement")
+        with pytest.raises(HTTPException):
+            asyncio.run(call(ai_orders.resolve, key_id, seller, resolution))
+        operator = uuid4()
+        queue = asyncio.run(call(ai_orders.disputes, operator, 0, 25))
+        assert any(
+            item.receipt == receipt and item.reason == "Review" for item in queue
+        )
+        assert not asyncio.run(call(ai_orders.disputes, seller, 0, 25))
+        for _ in range(2):
+            asyncio.run(call(ai_orders.resolve, key_id, operator, resolution))
+    paid = scenario in ("auto", "accept", "timeout")
+    assert client.get(url, headers=buyer).json()["status"] == (
+        "paid" if paid else "refunded"
+    )
+    assert asyncio.run(call(balance, "ai_order", key_id)) == 0
+    assert asyncio.run(call(balance, "user", uid)) == before + (0 if paid else charge)
+    assert asyncio.run(call(balance, "user", seller)) == seller_before + (
+        charge * Decimal("0.9") if paid else 0
+    )
+
+
 def test_listing_access(client, offer):
     owner, body, key = offer
     other = register(client)

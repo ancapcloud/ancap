@@ -3675,6 +3675,22 @@ class WorkflowConnection(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
 
 
+class AIModelOrder(Base):
+    __tablename__ = "ai_model_orders"
+    quote_id = Column(UUID(as_uuid=False), ForeignKey("ai_model_quotes.id", ondelete="RESTRICT"), primary_key=True)
+    status = Column(String(16), nullable=False)
+    manual = Column(Boolean, nullable=False)
+    criteria = Column(String(500), nullable=False)
+    charge_acp = Column(Numeric(24, 2), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    due_at = Column(DateTime(timezone=True), index=True)
+    history = Column(JSONB, nullable=False)
+    __table_args__ = (
+        CheckConstraint("status IN ('reserved','review','disputed','paid','refunded')", name="ck_ai_order_status"),
+        CheckConstraint("charge_acp > 0", name="ck_ai_order_charge"),
+    )
+
+
 class AIModelQuote(Base):
     __tablename__ = "ai_model_quotes"
     id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)

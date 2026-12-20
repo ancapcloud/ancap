@@ -2,22 +2,75 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
 
-from app.api.deps import CommittedDbSession, DbSession, require_auth
+from app.api.deps import (
+    CommittedDbSession,
+    DbSession,
+    require_auth,
+    require_platform_admin,
+)
 from app.schemas.ai_providers import (
+    DisputeResolution,
     DraftEstimate,
     DraftEstimateRequest,
     ModelOffer,
+    OpenDispute,
+    OrderDecision,
+    OrderView,
     ProviderCheck,
     ProviderCreate,
     ProviderView,
     QuoteRequest,
     SavedQuote,
 )
+from app.services import ai_orders, ai_quotes
 from app.services import ai_providers as providers
-from app.services import ai_quotes
 from app.services.rate_limit import enforce_rate_limit
 
 router = APIRouter(tags=["AI Marketplace"])
+
+
+@router.get("/ai-models/disputes", response_model=list[OpenDispute])
+async def disputes(
+    session: DbSession,
+    response: Response,
+    operator: str = Depends(require_platform_admin),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(25, ge=1, le=100),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await ai_orders.disputes(session, operator, offset, limit)
+
+
+@router.get("/ai-models/orders/{quote_id}", response_model=OrderView)
+async def read_order(
+    quote_id: UUID,
+    session: DbSession,
+    response: Response,
+    user_id: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    _, order = await ai_orders.existing(session, quote_id, user_id)
+    return order
+
+
+@router.post("/ai-models/orders/{quote_id}/decision", response_model=OrderView)
+async def decide_order(
+    quote_id: UUID,
+    body: OrderDecision,
+    session: CommittedDbSession,
+    user_id: str = Depends(require_auth),
+):
+    return await ai_orders.decide(session, quote_id, user_id, body)
+
+
+@router.post("/ai-models/orders/{quote_id}/resolution", response_model=OrderView)
+async def resolve_order(
+    quote_id: UUID,
+    body: DisputeResolution,
+    session: CommittedDbSession,
+    operator: str = Depends(require_platform_admin),
+):
+    return await ai_orders.resolve(session, quote_id, operator, body)
 
 
 @router.post("/ai-models/quotes", response_model=SavedQuote)

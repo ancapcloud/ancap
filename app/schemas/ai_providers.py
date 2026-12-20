@@ -53,6 +53,35 @@ class SavedQuote(QuoteRequest):
     estimate: DraftEstimate
 
 
+class OrderView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    quote_id: UUID
+    status: Literal["reserved", "review", "disputed", "paid", "refunded"]
+    manual: bool
+    criteria: str
+    charge_acp: Decimal
+    created_at: datetime
+    due_at: datetime | None
+
+
+class OpenDispute(OrderView):
+    reason: str
+    opened_at: datetime
+    receipt: UUID
+
+
+class OrderDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    action: Literal["accept", "dispute"]
+    reason: str | None = Field(default=None, min_length=1, max_length=500)
+
+
+class DisputeResolution(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    action: Literal["pay", "refund"]
+    reason: str = Field(min_length=1, max_length=500)
+
+
 class ModelOffer(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
