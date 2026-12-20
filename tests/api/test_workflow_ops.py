@@ -277,7 +277,8 @@ def test_step_offer_scope_and_revocation(client, monkeypatch):
     job["idempotency_key"] = "step-offer-queued"
     queued = client.post(mine + "/runs", headers=owner, json=job)
     assert queued.status_code == 202, queued.text
-    assert client.delete(url, headers=owner).status_code == 204
+    removed = client.delete(url, headers=owner)
+    assert removed.status_code == 204
     assert client.post("/v1/workflow-ops/tick", headers=owner).status_code == 200
     failed = client.get("/v1/workflow-ops/runs/" + queued.json()["id"], headers=owner).json()
     assert failed["state"] == "failed"

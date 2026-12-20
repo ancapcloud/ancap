@@ -88,8 +88,10 @@ def test_listing_access(client, offer):
         ).status_code
         == 404
     )
-    assert client.delete(path, headers=other).status_code == 404
-    assert client.delete(path, headers=owner).status_code == 204
+    denied = client.delete(path, headers=other)
+    assert denied.status_code == 404
+    removed = client.delete(path, headers=owner)
+    assert removed.status_code == 204
     assert client.post(ROOT, headers=owner, json=body).status_code == 201
 
 
@@ -151,12 +153,8 @@ def test_probe_publish_expiry_and_revoke(client, offer, monkeypatch):
         assert client.post(endpoint, headers=buyer, json=draft).status_code == 409
         assert key not in catalog(client)
         assert client.get(ROOT, headers=owner).json()[0]["status"] == "expired"
-    assert (
-        client.delete(
-            CONNECTIONS + "/" + body["connection_id"], headers=owner
-        ).status_code
-        == 200
-    )
+    removed = client.delete(CONNECTIONS + "/" + body["connection_id"], headers=owner)
+    assert removed.status_code == 200
     assert key not in catalog(client)
 
 
