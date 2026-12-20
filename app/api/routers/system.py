@@ -510,6 +510,9 @@ async def _run_all_jobs(session: DbSession) -> dict:
     from app.services.ai_orders import sweep
 
     ai_order_results = {"paused": True} if ledger_violations else await sweep(session)
+    from app.services.compute_queue import expire
+
+    await expire(session)
     bridge_rail = await bridge_rail_tick(session)
     try:
         async with session.begin_nested():
@@ -729,6 +732,8 @@ async def jobs_tick_async(
 
     job_run_id = await _enqueue_system_jobs_tick_run(trigger_source="api")
     background_tasks.add_task(_process_system_jobs_tick_queue, job_run_id)
+    from app.services.paid_workflows import drain
+    background_tasks.add_task(drain)
     return {
         "status": "queued",
         "message": "All jobs are running in the background",
@@ -738,7 +743,7 @@ async def jobs_tick_async(
 
 
 @router.post("/jobs/tick")
-async def jobs_tick(request: Request, session: DbSession):
+async def jobs_tick(request: Request, session: DbSession, background_tasks: BackgroundTasks):
     """
     Synchronous job tick: runs all jobs in the request path.
     Use only for manual emergency triggers (ops console).
@@ -746,4 +751,6 @@ async def jobs_tick(request: Request, session: DbSession):
     Requires CRON_SECRET (X-Cron-Secret header) outside development.
     """
     _enforce_cron_secret(request)
+    from app.services.paid_workflows import drain
+    background_tasks.add_task(drain)
     return await _run_all_jobs(session)

@@ -238,6 +238,11 @@ async def _finish(session, quote, order, pay, action, actor, **details):
             )
         )
     order.due_at = None
+    order.ready_at = None
+    if order.routing:
+        order.routing = {
+            k: v for k, v in order.routing.items() if k not in ("payload", "lease")
+        }
     return await record(
         session,
         order,

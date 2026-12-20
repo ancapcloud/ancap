@@ -3675,8 +3675,33 @@ class WorkflowConnection(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
 
 
+class ComputeNode(Base):
+    __tablename__ = "compute_nodes"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    owner_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False, index=True)
+    name = Column(String(64), nullable=False)
+    token_digest = Column(String(64), nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    seen_at = Column(DateTime(timezone=True))
+    metrics = Column(JSONB)
+
+
+class ComputeJob(Base):
+    __tablename__ = "compute_jobs"
+    id = Column(UUID(as_uuid=False), primary_key=True)
+    requester_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    status = Column(String(16), nullable=False)
+    node_id = Column(UUID(as_uuid=False), ForeignKey("compute_nodes.id"), index=True)
+    lease_id = Column(UUID(as_uuid=False))
+    lease_until = Column(DateTime(timezone=True), index=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    reward = Column(JSONB)
+
+
 class AIModelOrder(Base):
     __tablename__ = "ai_model_orders"
+    ready_at = Column(DateTime(timezone=True), index=True)
     routing = Column(JSONB)
     result_box = Column(Text)
     quote_id = Column(UUID(as_uuid=False), ForeignKey("ai_model_quotes.id", ondelete="RESTRICT"), primary_key=True)

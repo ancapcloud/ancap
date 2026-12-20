@@ -499,11 +499,36 @@ def test_paid_workflow(client, monkeypatch, fail_all):
         json={**body, "steps": [body["steps"][0]] * 2},
     )
     assert denied.status_code == 409 and not calls
-    started = client.post(path, headers=buyer, json=body)
-    assert started.status_code == 202, started.text
+    if not fail_all:
+        original_claim = paid_workflows.claim
+
+        async def stop_after_checkpoint(key, index, oid, lease):
+            if index == 1:
+                raise RuntimeError("Simulated worker restart")
+            return await original_claim(key, index, oid, lease)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(paid_workflows, "claim", stop_after_checkpoint)
+            with pytest.raises(RuntimeError, match="Simulated worker restart"):
+                client.post(path, headers=buyer, json=body)
+
+        async def check_checkpoint():
+            from app.db.models import AIModelOrder
+
+            async with SessionLocal.begin() as s:
+                row = await s.get(AIModelOrder, key)
+                assert row.routing["executed"] == [b]
+                assert "intermediate" not in str(row.routing)
+                row.ready_at = providers.now() - timedelta(seconds=1)
+
+        asyncio.run(check_checkpoint())
+        asyncio.run(paid_workflows.drain())
+    else:
+        started = client.post(path, headers=buyer, json=body)
+        assert started.status_code == 202, started.text
     replay = client.post(path, headers=buyer, json=body)
     assert replay.status_code == 409
-    asyncio.run(paid_workflows.run(key, ["draft", "edit"]))
+    asyncio.run(paid_workflows.run(key))
     order = client.get("/v1/ai-models/orders", headers=buyer).json()[0]
     assert calls[:2] == [(SECRET + "0", "draft"), (SECRET + "1", "draft")]
     for i, owner in enumerate(owners):

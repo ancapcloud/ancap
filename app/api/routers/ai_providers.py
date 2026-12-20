@@ -55,9 +55,7 @@ async def start_workflow(
 ):
     await enforce_rate_limit(key=f"paid-model:{user_id}", limit=10, window_seconds=60)
     order = await paid_workflows.start(user_id, quote_id, body)
-    tasks.add_task(
-        paid_workflows.run, quote_id, [step.instruction for step in body.steps]
-    )
+    tasks.add_task(paid_workflows.run, quote_id)
     return order
 
 

@@ -1,0 +1,94 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, Response
+
+from app.api.deps import CommittedDbSession, DbSession, require_auth
+from app.db.models import ComputeNode
+from app.schemas.compute import (
+    Assignment,
+    Enqueue,
+    JobView,
+    Metrics,
+    NodeView,
+    Registered,
+    Registration,
+    Result,
+)
+from app.services import compute_queue as queue
+from app.services.rate_limit import enforce_rate_limit
+
+router = APIRouter(prefix="/compute", tags=["Compute pilot"])
+
+
+async def agent(
+    node_id: UUID,
+    session: CommittedDbSession,
+    x_node_token: str = Header(min_length=30, max_length=128),
+):
+    return await queue.authenticate(session, node_id, x_node_token)
+
+
+@router.post("/nodes", response_model=Registered, status_code=201)
+async def register(
+    body: Registration,
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    await enforce_rate_limit(
+        key=f"node-registration:{user}", limit=10, window_seconds=60
+    )
+    return await queue.register(session, user, body.name)
+
+
+@router.get("/nodes", response_model=list[NodeView])
+async def mine(
+    session: DbSession, response: Response, user: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await queue.nodes(session, user)
+
+
+@router.delete("/nodes/{node_id}", status_code=204)
+async def revoke(
+    node_id: UUID, session: CommittedDbSession, user: str = Depends(require_auth)
+):
+    await queue.revoke(session, user, node_id)
+
+
+@router.post("/nodes/{node_id}/heartbeat", status_code=204)
+async def heartbeat(body: Metrics, node: Annotated[ComputeNode, Depends(agent)]):
+    node.seen_at = queue.now()
+    node.metrics = body.model_dump()
+
+
+@router.post("/nodes/{node_id}/claim", response_model=Assignment | None)
+async def claim(
+    session: CommittedDbSession, node: Annotated[ComputeNode, Depends(agent)]
+):
+    return await queue.claim(session, node)
+
+
+@router.post("/nodes/{node_id}/jobs/{job_id}", response_model=JobView)
+async def result(
+    job_id: UUID,
+    body: Result,
+    session: CommittedDbSession,
+    node: Annotated[ComputeNode, Depends(agent)],
+):
+    return await queue.complete(session, node, job_id, body)
+
+
+@router.post("/jobs", response_model=JobView)
+async def enqueue(
+    body: Enqueue, session: CommittedDbSession, user: str = Depends(require_auth)
+):
+    await enforce_rate_limit(key=f"compute-sample:{user}", limit=10, window_seconds=60)
+    return await queue.enqueue(session, user, body.request_id)
+
+
+@router.get("/jobs/{job_id}", response_model=JobView)
+async def status(job_id: UUID, session: DbSession, user: str = Depends(require_auth)):
+    return await queue.read(session, user, job_id)

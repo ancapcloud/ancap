@@ -1,7 +1,10 @@
 """Sequential external text steps. Only a verified step earns its fixed quoted share."""
 
+import json
+import logging
 from collections import Counter
 from dataclasses import asdict
+from datetime import timedelta
 from uuid import uuid4
 
 from cryptography.exceptions import InvalidTag
@@ -9,6 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.config import get_settings
+from app.db.models import AIModelOrder
 from app.db.models import AIProviderListing as Listing
 from app.db.models import WorkflowConnection as Connection
 from app.db.session import SessionLocal
@@ -97,17 +101,23 @@ async def start(buyer, key, body):
             "sellers": sorted({v["seller"] for v in offers.values()}),
             "attempts": [],
             "executed": [],
-            "started": False,
+            "payload": seal(
+                json.dumps([[step.instruction for step in body.steps], None]),
+                f"queue:{order.quote_id}",
+            ),
         }
+        order.ready_at = ai_providers.now()
         return ai_execution.buyer_view(order, quote)
 
 
-async def claim(key, index, oid):
+async def claim(key, index, oid, lease):
     async with SessionLocal.begin() as s:
         _, order = await ai_orders.existing(s, key)
         route = order.routing
         if (
-            not get_settings().ff_ai_paid_calls
+            route.get("lease") != lease
+            or any(a["step"] == index and a["offer"] == oid for a in route["attempts"])
+            or not get_settings().ff_ai_paid_calls
             or order.status != "reserved"
             or order.due_at <= ai_providers.now()
         ):
@@ -138,6 +148,7 @@ async def claim(key, index, oid):
         if not secret.strip():
             return None
         row.calls_left -= 1
+        order.ready_at = ai_providers.now() + timedelta(seconds=90)
         if not row.calls_left:
             row.paid_consent_at = None
         order.routing = {
@@ -150,16 +161,49 @@ async def claim(key, index, oid):
         return secret
 
 
-async def run(key, instructions):
+async def drain(limit=5):
+    async with SessionLocal() as s:
+        keys = list(
+            await s.scalars(
+                select(AIModelOrder.quote_id)
+                .where(
+                    AIModelOrder.ready_at <= ai_providers.now(),
+                    AIModelOrder.status == "reserved",
+                    AIModelOrder.due_at > ai_providers.now(),
+                )
+                .order_by(AIModelOrder.ready_at)
+                .limit(limit)
+            )
+        )
+    for key in keys:
+        try:
+            await run(key)
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "Workflow recovery failed for %s", key
+            )
+
+
+async def run(key):
+    lease = str(uuid4())
     async with SessionLocal.begin() as s:
         _, order = await ai_orders.existing(s, key)
-        if order.status != "reserved" or order.routing["started"]:
+        now = ai_providers.now()
+        if (
+            order.status != "reserved"
+            or not order.ready_at
+            or order.ready_at > now
+            or order.due_at <= now
+        ):
             return
         steps = order.routing["steps"]
-        order.routing = {**order.routing, "started": True}
-    executed = []
-    text = None
-    for i, step in enumerate(steps):
+        order.routing = {**order.routing, "lease": lease}
+        order.ready_at = now + timedelta(seconds=90)
+        executed = list(order.routing["executed"])
+        context = f"queue:{order.quote_id}"
+        instructions, text = json.loads(unseal(order.routing["payload"], context))
+    for i in range(len(executed), len(steps)):
+        step = steps[i]
         prompt = instructions[i]
         if i:
             # Never silently truncate a previous answer or exceed the consented input size.
@@ -168,7 +212,7 @@ async def run(key, instructions):
         if len(prompt) > 2000:
             break
         for oid in step["choices"]:
-            secret = await claim(key, i, oid)
+            secret = await claim(key, i, oid, lease)
             if secret:
                 text = await ai_execution.invoke(secret, step["model"], prompt)
                 if text:
@@ -176,9 +220,19 @@ async def run(key, instructions):
                     break
         if not text:
             break
+        async with SessionLocal.begin() as s:
+            _, order = await ai_orders.existing(s, key)
+            if order.status != "reserved" or order.routing.get("lease") != lease:
+                return
+            order.routing = {
+                **order.routing,
+                "executed": list(executed),
+                "payload": seal(json.dumps([instructions, text]), context),
+            }
+            order.ready_at = ai_providers.now() + timedelta(seconds=90)
     async with SessionLocal.begin() as s:
         quote, order = await ai_orders.existing(s, key)
-        if order.status != "reserved":
+        if order.status != "reserved" or order.routing.get("lease") != lease:
             return
         route = order.routing
         allocations = []
@@ -201,6 +255,9 @@ async def run(key, instructions):
             order.result_box = seal(text, f"answer:{quote.buyer_id}:{quote.id}")
             notification = await ai_orders.notify_buyer(s, quote, "review")
         order.routing = {**route, "executed": executed, "allocations": allocations}
+        order.routing.pop("payload")
+        order.routing.pop("lease")
+        order.ready_at = None
         await s.flush()
         await ai_orders.deliver(
             s,
