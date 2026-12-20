@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] P1 paid workflow handoff to local Qwen 2.5 3B with explicit public consent, CPU/GPU selection and buyer-approved Compute payout. One physical host tested. Independent second host and live external workflow pending.
+
 [x] P1 Compute catalog, outcome-based ranking, buyer-authorized AI and Studio attachments and two-node fixed ReLU trial (migration 114). Physical multi-GPU inference remains unverified.
 
 [x] P1 Compute public word counts (migration 113). Randomized challenge, isolated Docker runner, live price matching, one-job authorization, ACP escrow, verified payouts and refunds behind FF_COMPUTE_ORDERS. Physical hardware attestation and separate-host pilot remain open.
