@@ -530,6 +530,7 @@ class Settings(BaseSettings):
     anthropic_base_url: str = "https://api.tenetauniversity.com"
     anthropic_api_key: str = ""
     ff_ai_paid_calls: bool = False
+    ff_compute_orders: bool = False
     openai_api_key: str = ""
     # Homepage dialog and optional reserve execution. The key stays on the server.
     # Model selection is automatic and limited to OpenRouter free models.

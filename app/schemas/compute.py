@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -29,6 +30,11 @@ class Metrics(BaseModel):
 
 
 class NodeView(BaseModel):
+    latency_ms: int | None = None
+    valid_until: datetime | None = None
+    price_eur: Decimal | None = None
+    earned_acp: Decimal = Decimal(0)
+    trading_enabled: bool = False
     id: UUID
     name: str
     enabled: bool
@@ -68,3 +74,47 @@ class Assignment(BaseModel):
     lease_id: UUID
     lease_until: datetime
     text: str
+
+
+class Price(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    price_eur: Decimal | None = Field(gt=0, le=10, decimal_places=2)
+
+
+class Match(BaseModel):
+    node_id: UUID
+    price_eur: Decimal
+    charge_acp: Decimal
+    latency_ms: int
+
+
+class Purchase(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_id: UUID
+    node_id: UUID
+    confirmed_acp: Decimal = Field(gt=0, decimal_places=2)
+    public_text: str = Field(min_length=1, max_length=2000)
+    consent_public: bool = Field(strict=True)
+
+
+class OrderView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    status: str
+    deadline: datetime
+    counts: dict[str, int] | None
+
+
+class History(BaseModel):
+    enabled: bool
+    items: list[OrderView]
+
+
+class Work(Assignment):
+    kind: str
+
+
+class Proof(Result):
+    counts: dict[str, Annotated[int, Field(strict=True, ge=1, le=20000)]] = Field(
+        max_length=32
+    )

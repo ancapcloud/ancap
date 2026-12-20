@@ -3677,6 +3677,8 @@ class WorkflowConnection(Base):
 
 class ComputeNode(Base):
     __tablename__ = "compute_nodes"
+    benchmark = Column(JSONB)
+    price_eur = Column(Numeric(8, 2))
     id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
     owner_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False, index=True)
     name = Column(String(64), nullable=False)
@@ -3684,6 +3686,20 @@ class ComputeNode(Base):
     enabled = Column(Boolean, nullable=False, default=True)
     seen_at = Column(DateTime(timezone=True))
     metrics = Column(JSONB)
+
+
+class ComputeOrder(Base):
+    __tablename__ = "compute_orders"
+    id = Column(UUID(as_uuid=False), primary_key=True)
+    buyer_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False, index=True)
+    node_id = Column(UUID(as_uuid=False), ForeignKey("compute_nodes.id"), nullable=False, index=True)
+    owner_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    status = Column(String(16), nullable=False)
+    deadline = Column(DateTime(timezone=True), nullable=False, index=True)
+    lease_id = Column(UUID(as_uuid=False))
+    payload = Column(Text)
+    terms = Column(JSONB, nullable=False)
+    counts = Column(JSONB)
 
 
 class ComputeJob(Base):

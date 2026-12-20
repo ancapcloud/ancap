@@ -10,8 +10,10 @@ from fastapi import HTTPException
 from sqlalchemy import Integer, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from app.config import get_settings
 from app.db.models import ComputeJob as Job
 from app.db.models import ComputeNode as Node
+from app.db.models import ComputeOrder
 from app.services.compute_pilot import SAMPLE, word_counts
 from app.services.marketplace_quote import QuoteLine, allocate
 
@@ -33,6 +35,20 @@ async def register(s, user, name):
 
 
 async def nodes(s, user):
+    earnings = dict(
+        (
+            await s.execute(
+                select(
+                    ComputeOrder.node_id,
+                    func.sum(cast(ComputeOrder.terms["net"].astext, Integer)),
+                )
+                .where(
+                    ComputeOrder.owner_id == str(user), ComputeOrder.status == "paid"
+                )
+                .group_by(ComputeOrder.node_id)
+            )
+        ).all()
+    )
     rows = await s.execute(
         select(
             Node,
@@ -49,6 +65,13 @@ async def nodes(s, user):
             "id": n.id,
             "name": n.name,
             "enabled": n.enabled,
+            "latency_ms": (n.benchmark or {}).get("latency_ms"),
+            "valid_until": (n.benchmark or {}).get("until")
+            if (n.benchmark or {}).get("latency_ms")
+            else None,
+            "earned_acp": Decimal(earnings.get(n.id, 0)).scaleb(-2),
+            "price_eur": n.price_eur,
+            "trading_enabled": get_settings().ff_compute_orders,
             "metrics": n.metrics,
             "seen_at": n.seen_at,
             "online": bool(
@@ -70,6 +93,15 @@ async def revoke(s, user, key):
     if not row:
         raise HTTPException(404, "Node not found")
     row.enabled = False
+    row.price_eur = None
+    await s.execute(
+        update(ComputeOrder)
+        .where(
+            ComputeOrder.node_id == str(key),
+            ComputeOrder.status.in_(("queued", "running")),
+        )
+        .values(deadline=now())
+    )
     await s.execute(
         update(Job)
         .where(Job.node_id == str(key), Job.status == "running")
@@ -121,6 +153,13 @@ async def expire(s):
 
 
 async def claim(s, node):
+    if await s.scalar(
+        select(ComputeOrder.id).where(
+            ComputeOrder.node_id == node.id,
+            ComputeOrder.status.in_(("queued", "running")),
+        )
+    ):
+        return None
     stamp = now()
     if not node.seen_at or node.seen_at <= stamp - timedelta(seconds=90):
         raise HTTPException(409, "Send a fresh heartbeat")

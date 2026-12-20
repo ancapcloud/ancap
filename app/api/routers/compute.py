@@ -1,20 +1,29 @@
+from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 
 from app.api.deps import CommittedDbSession, DbSession, require_auth
 from app.db.models import ComputeNode
 from app.schemas.compute import (
     Assignment,
     Enqueue,
+    History,
     JobView,
+    Match,
     Metrics,
     NodeView,
+    OrderView,
+    Price,
+    Proof,
+    Purchase,
     Registered,
     Registration,
     Result,
+    Work,
 )
+from app.services import compute_orders as orders
 from app.services import compute_queue as queue
 from app.services.rate_limit import enforce_rate_limit
 
@@ -56,6 +65,68 @@ async def revoke(
     node_id: UUID, session: CommittedDbSession, user: str = Depends(require_auth)
 ):
     await queue.revoke(session, user, node_id)
+
+
+@router.post("/nodes/{node_id}/offer", status_code=204)
+async def offer(
+    node_id: UUID,
+    body: Price,
+    session: CommittedDbSession,
+    user: str = Depends(require_auth),
+):
+    await orders.offer(session, user, node_id, body.price_eur)
+
+
+@router.get("/match", response_model=Match | None)
+async def match(
+    session: DbSession,
+    response: Response,
+    max_eur: Annotated[Decimal, Query(gt=0, le=10)],
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await orders.match(session, user, max_eur)
+
+
+@router.get("/orders", response_model=History)
+async def history(
+    session: DbSession, response: Response, user: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await orders.history(session, user)
+
+
+@router.post("/orders", response_model=OrderView)
+async def purchase(
+    body: Purchase, session: CommittedDbSession, user: str = Depends(require_auth)
+):
+    await enforce_rate_limit(key=f"compute-order:{user}", limit=10, window_seconds=60)
+    return await orders.buy(session, user, body)
+
+
+@router.get("/orders/{key}", response_model=OrderView)
+async def read_order(
+    key: UUID, session: DbSession, response: Response, user: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await orders.read(session, user, key)
+
+
+@router.post("/nodes/{node_id}/work", response_model=Work | None)
+async def work(
+    session: CommittedDbSession, node: Annotated[ComputeNode, Depends(agent)]
+):
+    return await orders.work(session, node)
+
+
+@router.post("/nodes/{node_id}/work/{key}")
+async def prove(
+    key: UUID,
+    body: Proof,
+    session: CommittedDbSession,
+    node: Annotated[ComputeNode, Depends(agent)],
+):
+    return await orders.prove(session, node, key, body)
 
 
 @router.post("/nodes/{node_id}/heartbeat", status_code=204)

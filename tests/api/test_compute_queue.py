@@ -101,6 +101,7 @@ def test_compute_leases(client, monkeypatch):
 
 def test_agent_tick(client):
     import importlib.util
+    import os
 
     import httpx
     import pytest
@@ -129,6 +130,16 @@ def test_agent_tick(client):
         headers={"X-Node-Token": registered["token"]},
         transport=httpx.MockTransport(forward),
     ) as worker:
+        if os.getenv("TEST_DOCKER_COMPUTE") == "1":
+            from unittest.mock import patch
+
+            with patch.dict(os.environ, {"ANCAP_ISOLATED": "1"}):
+                compute_agent.tick(worker)
+            verified = client.get("/v1/compute/nodes").json()
+            assert (
+                next(n for n in verified if n["id"] == registered["id"])["latency_ms"]
+                > 0
+            )
         compute_agent.tick(worker)
     status = client.get("/v1/compute/jobs/" + job["id"]).json()
     assert status["status"] == "verified" and status["attempts"] == 1

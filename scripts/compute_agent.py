@@ -1,5 +1,6 @@
 """Outbound-only pilot agent. Run with python -m scripts.compute_agent."""
 
+import json
 import os
 import subprocess
 import time
@@ -41,8 +42,60 @@ def metrics():
     return data
 
 
+COUNT_PROGRAM = """import json,sys
+from collections import Counter
+text=json.load(sys.stdin)
+print(json.dumps(Counter(text.lower().replace('.','').split())))
+"""
+
+
+def isolated_count(text):
+    if not isinstance(text, str) or len(text) > 40000:
+        raise ValueError("Invalid input size")
+    output = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--pull=never",
+            "-i",
+            "--network=none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--user=65534:65534",
+            "--pids-limit=16",
+            "--memory=128m",
+            "--cpus=1",
+            "python:3.12-slim",
+            "python",
+            "-I",
+            "-S",
+            "-B",
+            "-c",
+            COUNT_PROGRAM,
+        ],
+        input=json.dumps(text).encode(),
+        stdout=subprocess.PIPE,
+        timeout=15,
+        check=True,
+    )
+    return json.loads(output.stdout)
+
+
 def tick(client):
     client.post("heartbeat", json=metrics()).raise_for_status()
+    if os.environ.get("ANCAP_ISOLATED") == "1":
+        work = client.post("work").raise_for_status().json()
+        if work:
+            if work["kind"] not in ("benchmark", "count"):
+                raise ValueError("Unsupported operation")
+            counts = isolated_count(work["text"])
+            client.post(
+                "work/" + str(UUID(work["id"])),
+                json={"lease_id": work["lease_id"], "counts": counts},
+            ).raise_for_status()
+            return
     job = client.post("claim").raise_for_status().json()
     if job is not None:
         if job["text"] != SAMPLE:
@@ -84,6 +137,8 @@ def main():
                 print("Compute API status", exc.response.status_code)
             except httpx.RequestError:
                 print("Compute API unavailable")
+            except (OSError, subprocess.SubprocessError):
+                print("Isolated worker unavailable. No host fallback.")
             time.sleep(20)
 
 
