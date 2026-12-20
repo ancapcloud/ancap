@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] Apply migration 114 before starting the API and scheduler. Upgrade agents for stats and lengths. Keep ANCAP_AI_TRIAL opt-in only. Drain non-count orders before rollback. The fixed ReLU test does not qualify a host for commercial AI inference.
+
 [~] P1 multi-step orders and node registry require migration 112. Funded compute orders require 113. Drain older API and scheduler instances first. Do not mix worker versions. Keep FF_AI_PAID_CALLS and FF_COMPUTE_ORDERS disabled until authorized live verification. Both jobs/tick endpoints schedule workflow recovery and expired compute refunds. Keep the workflow encryption key stable and monitor overdue ready_at rows. Drain queues before downgrade and export order, node and routing history. Local Docker and isolated ledger tests completed. Separate-host verification and hardware attestation remain open.
 
 [~] P1 AI orders require migrations 108–110 before API and scheduler rollout. FF_AI_PAID_CALLS defaults to false. Verify the encryption key is stable across instances, jobs/tick is running and ai_orders.failed stays zero. Before general release run an authorized, capped Anthropic pilot with separate seller and buyer accounts. Check notification delivery, acceptance, dispute and refund. Disable new calls via the flag while continuing to process existing orders. Reconcile open orders and back up results before rollback. Downgrading 110 drops answers and seller consent, downgrading 109 drops order history.
