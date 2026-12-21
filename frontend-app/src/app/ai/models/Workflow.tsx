@@ -36,6 +36,11 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
     }catch{setError(true)}finally{setBusy(false)}
   }
   const [mode,setMode]=useState("sequential");
+  const [teamMode,setTeamMode]=useState<"parallel"|"synthesis"|null>(null);
+  const [appliedTeamTask,setAppliedTeamTask]=useState("");
+  const [sharedTask,setSharedTask]=useState("");
+  const task=sharedTask.trim();
+  const taskReady=task.length>0&&task.length<=500&&!task.includes("\0");
   const invalidMerge=mode==="synthesis"&&steps.length<3;
   const [recipe,setRecipe]=useState<{id:string;price_eur:string;author_id:string}|null>(null);
   const [recipeId,setRecipeId]=useState("");
@@ -43,7 +48,13 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
   const [model,setModel]=useState("");
   const [tail,setTail]=useState<{node_id:string;backup_id?:string;charge_acp:string}|null>(null);
   const [consent,setConsent]=useState(false);
-  const normalized=steps.map(s=>({...s,fallback_id:s.fallback_id||null,instruction:s.instruction.trim()}));
+  const taskContext = teamMode === "synthesis" ? (ru ? "Исходная задача: " : "Original task: ") + appliedTeamTask + "\n\n" : "";
+  const normalized=steps.map((s,i)=>({
+    ...s,
+    fallback_id:s.fallback_id||null,
+    instruction:(i === steps.length-1 ? taskContext : "") + s.instruction.trim(),
+  }));
+  const overlongTeam=!!taskContext && normalized[normalized.length-1].instruction.length>500;
   const complete=steps.every(s=>s.instruction.trim() && s.offer_id);
   async function recipeAction(create:boolean){
     if(create&&!window.confirm(ru?"Все инструкции станут доступны по ID. Не публикуйте секреты.":"Anyone with the ID can read all instructions. Do not publish secrets."))return;
@@ -55,12 +66,16 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
       }else{
         const result=await apiFetch("/ai-models/recipes/"+encodeURIComponent(recipeId.trim()),{cache:"no-store"});
         change(result.steps.map((s:typeof blank)=>({...s,fallback_id:s.fallback_id||""})));
-        setRecipe(result);setMode(result.mode||"sequential");
+        setRecipe(result);setMode(result.mode||"sequential");setTeamMode(null);
       }
     }catch{setError(true)}finally{setBusy(false)}
   }
   if (!offers.length) return null;
   const selected = steps.map(s => offers.find(o => o.id === s.offer_id));
+  const workerCount=steps.length-(teamMode==="synthesis"?1:0);
+  const teamWorkers=selected.slice(0,workerCount);
+  const modelKey=(model:string)=>model.trim().toLowerCase();
+  const invalidTeam=!!teamMode&&(workerCount<2||teamWorkers.some(o=>!o?.model.trim())||new Set(teamWorkers.map(o=>modelKey(o?.model||""))).size!==workerCount);
   const amount = selected.reduce((sum,o) => sum + Math.round(Number(o?.price_eur || 0) * 100), 0);
   const author=Math.round(Number(recipe?.price_eur||0)*100);
   const total=amount+author+Number(tail?.charge_acp||0);
@@ -72,11 +87,36 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
   function option(o: Offer) {
     return <option key={o.id} value={o.id}>{o.model} · €{o.price_eur} · {o.id.slice(0,8)}</option>;
   }
+  function prepareTeam(next:"parallel"|"synthesis"){
+    if(busy||preset||recipe||!taskReady)return;
+    const draft=[...steps];
+    if(next==="synthesis"&&draft.length<3)draft.push(blank);
+    const synthesisInstruction=ru
+      ?"Сопоставь ответы на исходную задачу. Дай общий вывод, отметь расхождения и не добавляй неподтверждённых фактов."
+      :"Compare the answers to the original task. Summarize agreements, note disagreements, and do not invent facts.";
+    const nextSteps=draft.map((step,i)=>({
+      ...step,
+      instruction:next==="synthesis"&&i===draft.length-1
+        ?(mode==="synthesis"&&steps.length>=3&&step.instruction.trim()?step.instruction:synthesisInstruction)
+        :task,
+    }));
+    if(steps.some((step,i)=>step.instruction.trim()&&step.instruction.trim()!==nextSteps[i].instruction.trim())
+      &&!window.confirm(ru?"Заменить существующие инструкции новой общей задачей?":"Replace existing instructions with the new shared task?"))return;
+    change(nextSteps);
+    setMode(next);setTeamMode(next);setAppliedTeamTask(task);
+  }
+  function addStep(){
+    const next={...blank,instruction:teamMode?steps[0].instruction:""};
+    change(teamMode==="synthesis"?[...steps.slice(0,-1),next,steps[steps.length-1]]:[...steps,next]);
+  }
+  function removeStep(){
+    change(teamMode==="synthesis"?[...steps.slice(0,-2),steps[steps.length-1]]:steps.slice(0,-1));
+  }
   return <details className="my-5 rounded-2xl border border-[var(--border)] p-4">
     <summary className="cursor-pointer text-lg font-semibold">{preset ? "Workflow · " + preset.length + " · " + amount + " ACP" : "Workflow · 2–5"}</summary>
     <form className="mt-4 grid gap-4 text-sm" onSubmit={async event => {
       event.preventDefault();
-      if (busy || invalidMerge || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
+      if (busy || invalidMerge || invalidTeam || overlongTeam || !complete || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
       setBusy(true);
       try {
         const quote = await apiFetch("/ai-models/quotes", { method:"POST", body:JSON.stringify({
@@ -91,7 +131,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
           compute_order_id:compute || undefined,
         })});
         change(preset ?? [blank, blank]);
-        attach("");setMode("sequential");setTail(null);setModel("");setRecipeId("");
+        attach("");setMode("sequential");setTeamMode(null);setSharedTask("");setTail(null);setModel("");setRecipeId("");
         document.getElementById("orders")?.scrollIntoView();
       } catch {
         setError(true);
@@ -101,19 +141,36 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
         done();
       }
     }}>
+      {!preset&&!recipe&&<fieldset disabled={busy} className="grid gap-3 rounded-xl border p-3">
+        <legend>{ru?"Команда моделей":"Model team"}</legend>
+        <label>{ru?"Общая задача для моделей":"Shared task for the models"}
+          <input type="text" maxLength={500} className={field} value={sharedTask} onChange={e=>setSharedTask(e.target.value)}/>
+        </label>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" disabled={!taskReady} onClick={()=>prepareTeam("parallel")}>
+            {ru?"Сравнить ответы":"Compare answers"}
+          </button>
+          <button type="button" disabled={!taskReady} onClick={()=>prepareTeam("synthesis")}>
+            {ru?"Объединить ответы":"Combine answers"}
+          </button>
+        </div>
+        <p>{ru?"Выбери разные модели для первых ответов. В режиме объединения последний, отдельно оплачиваемый шаг получает исходную задачу и ответы и делает вывод. Это несколько моделей в одной задаче, не объединение GPU.":"Select different models for the initial answers. In combine mode, the separately priced final step receives the original task and their answers. This is a multi-model workflow, not GPU pooling."}</p>
+      </fieldset>}
       <label>{ru?"Выполнение шагов":"Step execution"}
-        <select className={field} disabled={busy||!!recipe} value={mode} onChange={e=>{setMode(e.target.value);setConfirmed(false);setConsent(false)}}>
+        <select className={field} disabled={busy||!!recipe} value={mode} onChange={e=>{setMode(e.target.value);setTeamMode(null);setConfirmed(false);setConsent(false)}}>
           <option value="sequential">{ru?"Последовательно":"Sequential"}</option>
           <option value="parallel">{ru?"Параллельно, показать все ответы":"Parallel, show all answers"}</option>
           <option value="synthesis">{ru?"Параллельно, последний шаг объединяет ответы":"Parallel, last step combines answers"}</option>
         </select>
       </label>
       {invalidMerge&&<p role="status">{ru?"Добавьте третий шаг для объединения ответов.":"Add a third step to combine answers."}</p>}
+      {overlongTeam&&<p role="status">{ru?"Сократите исходную задачу или итоговую инструкцию: вместе они должны уложиться в 500 символов.":"Shorten the original task or synthesis instruction: together they must fit within 500 characters."}</p>}
+      {invalidTeam&&<p role="status">{ru?"Для первых ответов нужны разные выбранные модели.":"Select different models for the initial answers."}</p>}
       {steps.map((s,i) => {
         const patch = (update: Partial<typeof blank>) => change(steps.map((item,k) => i === k ? {...item,...update} : item));
         const primary = selected[i];
         return <fieldset key={i} disabled={busy||!!recipe} className="grid min-w-0 gap-3 rounded-xl bg-[var(--bg)] p-3 sm:grid-cols-2">
-          <label>{t.step} {i+1}
+          <label>{teamMode==="synthesis"&&i===steps.length-1?(ru?"Модель для итогового вывода":"Synthesis model"):`${t.step} ${i+1}`}
             <select className={field} disabled={!!preset} required value={s.offer_id} onChange={e => patch({offer_id:e.target.value,fallback_id:""})}>
               <option value="">{aiMarket[lang].choose}</option>
               {offers.map(option)}
@@ -125,14 +182,14 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
               {offers.filter(o => o.id !== s.offer_id && o.model === primary?.model && o.price_eur === primary.price_eur).map(option)}
             </select>
           </label>
-          <label className="sm:col-span-2">{t.instruction} {i+1}
+          <label className="sm:col-span-2">{teamMode==="synthesis"&&i===steps.length-1?(ru?"Инструкция для итогового вывода":"Synthesis instruction"):`${t.instruction} ${i+1}`}
             <textarea required maxLength={500} className={field} value={s.instruction} onChange={e => patch({instruction:e.target.value})}/>
           </label>
         </fieldset>;
       })}
       {!preset && !recipe && <div className="flex flex-wrap gap-4">
-        {steps.length < 5 && <button type="button" disabled={busy} onClick={() => change([...steps,blank])}>+ {t.add}</button>}
-        {steps.length > 2 && <button type="button" disabled={busy} onClick={() => change(steps.slice(0,-1))}>− {t.remove}</button>}
+        {steps.length < 5 && <button type="button" disabled={busy} onClick={addStep}>+ {t.add}</button>}
+        {steps.length > (teamMode==="synthesis"?3:2) && <button type="button" disabled={busy} onClick={removeStep}>− {t.remove}</button>}
       </div>}
       {!preset&&!recipe&&<fieldset disabled={busy} className="grid gap-3 rounded-xl border p-3">
         <legend>{ru?"Подбор поставщиков ИИ":"AI provider selection"}</legend>
@@ -160,7 +217,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
         </div>
         {recipe?<p className="break-all">{ru?"Автор":"Author"} · {recipe.author_id} · €{recipe.price_eur}</p>:<>
           <label>{ru?"Цена автора, EUR":"Author price, EUR"}<input type="number" step="0.01" min="0.01" max="10" value={price} onChange={e=>setPrice(e.target.value)}/></label>
-          <button type="button" disabled={!complete||invalidMerge} onClick={()=>void recipeAction(true)}>{ru?"Опубликовать по ID":"Publish by ID"}</button>
+          <button type="button" disabled={!complete||invalidMerge||invalidTeam||overlongTeam} onClick={()=>void recipeAction(true)}>{ru?"Опубликовать по ID":"Publish by ID"}</button>
         </>}
       </fieldset>}
       <fieldset disabled={busy} className="grid gap-2 rounded-xl border p-3">
@@ -187,7 +244,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
       </fieldset>
       <Attachment id={compute} change={id=>{attach(id);setConfirmed(false);}} disabled={busy}/>
       <label><input disabled={busy} required type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/> {mode==="sequential"?t.share:mode==="parallel"?(ru?"Отправить каждому исполнителю только его инструкцию.":"Send each provider only its own instruction."):(ru?"Передать все ответы исполнителю последнего шага. Общий запрос до 2 000 символов.":"Forward all answers to the final provider. Combined prompt limit 2,000 characters.")} {c.confirm}</label>
-      <button disabled={busy || invalidMerge || !!(model&&(!tail||!consent)) || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
+      <button disabled={busy || invalidMerge || invalidTeam || overlongTeam || !!(model&&(!tail||!consent)) || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
         {busy ? aiMarket[lang].loading : c.reserve + " €" + (total/100).toFixed(2) + " · " + total + " ACP"}
       </button>
       {error && <a role="alert" href="#orders">{aiMarket[lang].error} {c.retry}</a>}
