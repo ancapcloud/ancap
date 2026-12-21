@@ -23,16 +23,33 @@ def test_two_shard_trial(client, monkeypatch):
 
     a, b = user(), user()
 
+    physical = os.getenv("TEST_ANCAP_SERVER") == "1"
+    if physical:
+        from scripts.compute_agent import isolated_count, metrics
+
+        monkeypatch.setenv("ANCAP_ISOLATED", "1")
+
     def worker(owner):
         resp = client.post(
             base + "/nodes", headers=owner, json={"name": "worker"}
         ).json()
         path = base + "/nodes/" + resp["id"]
         headers = {"X-Node-Token": resp["token"], "Authorization": ""}
+        if physical:
+            with monkeypatch.context() as ctx:
+                ctx.setenv("ANCAP_SERVER_CPU", "1" if owner == b else "0")
+                sample = metrics()
+                print(
+                    "server" if owner == b else "local",
+                    sample["cpu_count"],
+                    sample["ram_total_mb"],
+                )
         ping = client.post(
             path + "/heartbeat",
             headers=headers,
-            json={
+            json=sample
+            if physical
+            else {
                 "cpu_count": 4,
                 "cpu_percent": 4,
                 "ram_total_mb": 4096,
@@ -54,7 +71,13 @@ def test_two_shard_trial(client, monkeypatch):
             return client.post(path + "/work", headers=headers).json()
 
         challenge = claim()
-        verified = submit(challenge, word_counts(challenge["text"]))
+        verified = submit(
+            challenge,
+            isolated_count(challenge["text"], "benchmark", server=owner == b)
+            if physical
+            else word_counts(challenge["text"]),
+        )
+        assert verified.json()["status"] == "verified"
         assert verified.status_code == 200
         return claim, submit
 
@@ -72,6 +95,13 @@ def test_two_shard_trial(client, monkeypatch):
 
     def evaluate(job):
         part = int(job["kind"][-1])
+        if physical:
+            from scripts.compute_agent import isolated_count
+
+            server = job is jobs[1]
+            result = isolated_count(job["text"], job["kind"], server=server)
+            print("server" if server else "local", job["kind"], result)
+            return result
         if os.getenv("TEST_DOCKER_COMPUTE") == "1":
             from scripts.compute_agent import isolated_count
 

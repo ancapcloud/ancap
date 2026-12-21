@@ -60,6 +60,16 @@ def infer(text, device, operation="qwen"):
 
 
 def metrics():
+    if os.getenv("ANCAP_SERVER_CPU") == "1":
+        from scripts.compute_server_cpu import metrics as server_metrics
+
+        if os.getenv("ANCAP_ISOLATED") != "1":
+            raise ValueError("Server requires isolation")
+        return {
+            **server_metrics(),
+            "catalog_v2": True,
+            "ai_trial": os.getenv("ANCAP_AI_TRIAL") == "1",
+        }
     import psutil
 
     memory = psutil.virtual_memory()
@@ -121,7 +131,7 @@ print(json.dumps(result))
 """
 
 
-def isolated_count(text, kind="count"):
+def isolated_count(text, kind="count", *, server=False):
     if kind not in ("benchmark", "count", "stats", "lengths", "relu_0", "relu_1"):
         raise ValueError("Unsupported operation")
     if kind.startswith("relu_") and (
@@ -130,6 +140,10 @@ def isolated_count(text, kind="count"):
         raise ValueError("Trial not enabled or invalid vector")
     if not isinstance(text, str) or len(text) > 40000:
         raise ValueError("Invalid input size")
+    if server:
+        from scripts.compute_server_cpu import execute
+
+        return execute(COUNT_PROGRAM, json.dumps([kind, text]).encode())
     output = subprocess.run(
         [
             "docker",
@@ -167,12 +181,20 @@ def tick(client):
         work = client.post("work").raise_for_status().json()
         if work:
             if work["kind"] in MODELS:
+                if os.getenv("ANCAP_SERVER_CPU") == "1":
+                    raise ValueError("CPU relay does not provide LLM inference")
                 result = {
                     "answer": infer(work["text"], work["device"], work["kind"]),
                     "device": work["device"],
                 }
             else:
-                result = {"counts": isolated_count(work["text"], work["kind"])}
+                result = {
+                    "counts": isolated_count(
+                        work["text"],
+                        work["kind"],
+                        server=os.getenv("ANCAP_SERVER_CPU") == "1",
+                    )
+                }
             client.post(
                 "work/" + str(UUID(work["id"])),
                 json={"lease_id": work["lease_id"], **result},
@@ -184,7 +206,12 @@ def tick(client):
             raise ValueError("Unsupported compute task")
         client.post(
             "jobs/" + str(UUID(job["id"])),
-            json={"lease_id": job["lease_id"], "counts": word_counts(job["text"])},
+            json={
+                "lease_id": job["lease_id"],
+                "counts": isolated_count(job["text"], server=True)
+                if os.getenv("ANCAP_SERVER_CPU") == "1"
+                else word_counts(job["text"]),
+            },
         ).raise_for_status()
 
 
