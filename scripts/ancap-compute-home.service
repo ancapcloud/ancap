@@ -1,0 +1,22 @@
+[Unit]
+Description=ANCAP Home CPU statistics worker
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=ancapadmin
+WorkingDirectory=/opt/ancap-compute-home
+LoadCredential=token:/etc/ancap-compute-home/token
+EnvironmentFile=/etc/ancap-compute-home/node.env
+ExecStart=/usr/bin/python3 -E -s -B /opt/ancap-compute-home/compute_home.py
+Restart=always
+RestartSec=20
+RestartPreventExitStatus=77
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

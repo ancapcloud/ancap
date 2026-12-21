@@ -39,7 +39,9 @@ if ($Action -eq "Install") {
     $argsText = '-NoProfile -NonInteractive -WindowStyle Hidden -File "' + $PSCommandPath + '" -Action Run -Profile ' + $Profile
     $engine = if ($PSVersionTable.PSEdition -eq "Core") { "pwsh.exe" } else { "powershell.exe" }
     $program = New-ScheduledTaskAction -Execute (Join-Path $PSHOME $engine) -Argument $argsText -WorkingDirectory $root
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user.Name
+    $loginTrigger = New-ScheduledTaskTrigger -AtLogOn -User $user.Name
+    $watchTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 2)
+    $trigger = @($loginTrigger, $watchTrigger)
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -RestartCount 10 -RestartInterval (New-TimeSpan -Minutes 2) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     $principal = New-ScheduledTaskPrincipal -UserId $user.Name -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $name -Action $program -Trigger $trigger -Settings $settings -Principal $principal | Out-Null

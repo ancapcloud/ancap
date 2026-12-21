@@ -10,6 +10,7 @@ from uuid import UUID
 import httpx
 
 from app.services.compute_pilot import SAMPLE, word_counts
+from scripts.compute_tasks import COUNT_PROGRAM
 
 MODELS = {"qwen": "qwen2.5:3b", "coder": "qwen2.5-coder:7b-instruct"}
 
@@ -113,23 +114,6 @@ def metrics():
         except (httpx.HTTPError, ValueError, KeyError):
             data["qwen"] = False
     return data
-
-
-COUNT_PROGRAM = """import json,sys
-from collections import Counter
-kind,text=json.load(sys.stdin)
-if kind=="stats":
-    result=dict(words=len(text.split()),characters=len(text),lines=len(text.splitlines()),unique=len(set(text.lower().split())))
-elif kind=="lengths":
-    result=Counter(str(min(32,len(w))) for w in text.split())
-elif kind in ("relu_0","relu_1"):
-    x,y,z=map(int,text.split())
-    score=2*max(0,x+2*y-z)+max(0,-x+y+2*z) if kind=="relu_0" else max(0,2*x-y+z)+3*max(0,y-3*z)
-    result={"value":score}
-else:
-    result=Counter(text.lower().replace('.','').split())
-print(json.dumps(result))
-"""
 
 
 def isolated_count(text, kind="count", *, server=False):

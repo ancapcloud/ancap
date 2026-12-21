@@ -1,4 +1,4 @@
-"""SSH relay for the ANCAP CPU node. Credentials and API access stay on the coordinator."""
+"""CPU worker with local or SSH transport for fixed isolated tasks."""
 
 import json
 import shlex
@@ -35,9 +35,9 @@ print(json.dumps(dict(cpu_count=os.cpu_count(),cpu_percent=round(100*(1-(d-b)/ma
 """
 
 
-def metrics():
+def metrics(*, local=False):
     output = subprocess.run(
-        [*SSH, "python3 -I -S -B -"],
+        ["python3", "-I", "-S", "-B", "-"] if local else [*SSH, "python3 -I -S -B -"],
         input=SAMPLE_METRICS.encode(),
         stdout=subprocess.PIPE,
         timeout=12,
@@ -52,7 +52,7 @@ def metrics():
     }
 
 
-def execute(program, payload):
+def execute(program, payload, *, local=False):
     cmd = [
         "docker",
         "run",
@@ -78,7 +78,7 @@ def execute(program, payload):
         program,
     ]
     result = subprocess.run(
-        [*SSH, shlex.join(cmd)],
+        cmd if local else [*SSH, shlex.join(cmd)],
         input=payload,
         stdout=subprocess.PIPE,
         timeout=18,
