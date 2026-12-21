@@ -1440,16 +1440,19 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
 
     from app.config import get_settings
     from app.db.models import (
+        AIModelOrder,
         AIModelQuote,
         AIProviderListing,
         LedgerEventTypeEnum,
         WorkflowConnection,
         WorkflowRecipe,
+        WorkflowSubscription,
     )
     from app.db.session import SessionLocal
     from app.services import ledger
     from app.services import pc_provider as pc
     from app.services.workflow_ops_support import seal
+    from scripts.qwen_demand_pricing import count_recent_buyers, has_live_subscription
 
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
     base = "/v1/ai-models"
@@ -1542,6 +1545,7 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
             },
         ).json()["id"]
         if not i:
+            first_qid = qid
             asyncio.run(fund(qid))
         result = client.post(
             f"{base}/quotes/{qid}/workflow",
@@ -1574,3 +1578,32 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
             and sales["repeat"] == 1
             and Decimal(sales["earned"]) == Decimal(earned)
         )
+
+    async def verify_demand_and_subscription():
+        async with SessionLocal.begin() as s:
+            order = await s.get(AIModelOrder, qid)
+            order.created_at = providers.now() - timedelta(hours=49)
+            quote = await s.get(AIModelQuote, qid)
+            original = await s.get(WorkflowRecipe, rid)
+            regular = WorkflowRecipe(
+                id=str(uuid4()), author_id=original.author_id, title="Ordinary fallback",
+                publication=str(uuid4()), price_eur=original.price_eur,
+                steps={"mode": "sequential", "steps": [
+                    {"offer_id": str(uuid4()), "fallback_id": b, "instruction": "Test"}
+                ]},
+            )
+            await s.flush()
+            assert await count_recent_buyers(s, providers.now(), [rid], [], [first_qid]) == 1
+            assert not await has_live_subscription(s, [a, b], [rid])
+            s.add(regular)
+            await s.flush()
+            s.add(WorkflowSubscription(
+                id=str(uuid4()), buyer_id=quote.buyer_id, recipe_id=regular.id,
+                publication=regular.publication, interval_hours=24, remaining=1,
+                requested_runs=1, cap_acp=27, used_acp=0, per_run=27,
+                next_at=providers.now(), status="paused",
+            ))
+            await s.flush()
+            assert await has_live_subscription(s, [a, b], [rid])
+
+    asyncio.run(verify_demand_and_subscription())
