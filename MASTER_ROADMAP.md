@@ -1,3 +1,7 @@
+## Marketplace P1 - 2026-12-21
+
+[~] Owner-bound local Qwen 2.5 3B provider via outbound Compute agent and encrypted Redis jobs. Both physical nodes passed production benchmarks. Operator pairing is required. First funded, non-recurring Workflow settlement remains open.
+
 ## Marketplace P0 and P1 - 2026-12-19
 
 [~] P1 Compute subscriptions with explicit public consent, fixed budget, approved primary and backup, and settlement aggregate. Live owner registration, offer renewal and production transaction remain open.

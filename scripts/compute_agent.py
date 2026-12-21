@@ -230,6 +230,43 @@ def tick(client):
         ).raise_for_status()
 
 
+def provider_tick(client):
+    job = client.post("provider/claim").raise_for_status().json()
+    if not job:
+        return
+    key = str(UUID(job["id"]))
+    prompt = job["prompt"]
+    if not isinstance(prompt, str) or not 1 <= len(prompt) <= 2000:
+        raise ValueError("Invalid provider prompt")
+    with local_model() as ollama:
+        data = (
+            ollama.post(
+                "generate",
+                timeout=45,
+                json={
+                    "model": MODELS["qwen"],
+                    "prompt": prompt,
+                    "stream": False,
+                    "options": {
+                        "num_ctx": 4096,
+                        "num_predict": 512,
+                        "temperature": 0,
+                        "num_gpu": 99,
+                    },
+                },
+            )
+            .raise_for_status()
+            .json()
+        )
+        if data.get("done_reason") != "stop" or not isinstance(
+            data.get("response"), str
+        ):
+            return
+        text = data["response"].strip()
+        if text and len(text) <= 12000 and chr(0) not in text:
+            client.post("provider/" + key, json={"text": text}).raise_for_status()
+
+
 def serve(client):
     from concurrent.futures import ThreadPoolExecutor, wait
 
@@ -268,7 +305,18 @@ def serve(client):
                 print("Node temporarily unavailable. No host fallback.")
             else:
                 delay = 2
-                time.sleep(20)
+                if (
+                    os.getenv("ANCAP_PC_PROVIDER") == "1"
+                    and os.getenv("ANCAP_QWEN") == "1"
+                ):
+                    for _ in range(5):
+                        time.sleep(4)
+                        try:
+                            provider_tick(client)
+                        except (httpx.HTTPError, ValueError, TypeError, KeyError):
+                            break
+                else:
+                    time.sleep(20)
                 continue
             time.sleep(delay)
             delay = min(60, delay * 2)

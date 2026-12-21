@@ -19,7 +19,13 @@ from app.db.models import AIModelOrder
 from app.db.models import AIProviderListing as Listing
 from app.db.models import WorkflowConnection as Connection
 from app.db.session import SessionLocal
-from app.services import ai_execution, ai_orders, ai_providers, workflow_bundle
+from app.services import (
+    ai_execution,
+    ai_orders,
+    ai_providers,
+    pc_provider,
+    workflow_bundle,
+)
 from app.services.ai_orders import require
 from app.services.compute_catalog import attach
 from app.services.marketplace_quote import QuoteLine, allocate
@@ -33,7 +39,7 @@ def eligible(row, conn):
         and row.checked_at + ai_providers.TTL > ai_providers.now()
         and row.calls_left > 0
         and row.paid_consent_at
-        and conn.kind == "anthropic"
+        and conn.kind in ("anthropic", "pc_qwen")
         and conn.config_json.get("model", "claude-sonnet-4-6") == row.model
     )
 
@@ -176,10 +182,10 @@ async def claim(key, index, oid, lease):
         ):
             return None
         try:
-            secret = unseal(conn.secret_box, conn.owner_user_id)
+            secret = pc_provider.credential(conn)
         except (InvalidTag, ValueError, TypeError):
             return None
-        if not secret.strip():
+        if not (isinstance(secret, pc_provider.Worker) or secret.strip()):
             return None
         row.calls_left -= 1
         order.ready_at = ai_providers.now() + timedelta(seconds=90)

@@ -1,4 +1,4 @@
-"""Only the owner's Anthropic connector may be used for a synthetic check."""
+"""Only an owner-bound model connector may be used for a synthetic check."""
 
 import asyncio
 import secrets
@@ -22,11 +22,11 @@ from app.schemas.ai_providers import (
     ModelOffer,
     ProviderView,
 )
+from app.services import pc_provider
 from app.services.eur_pricing import eur_to_acp
 from app.services.llm import _call_teneta_claude, workflow_provider_credentials
 from app.services.marketplace_quote import QuoteLine, allocate
 from app.services.racp_decimal import RACP_PER_ACP
-from app.services.workflow_ops_support import unseal
 
 TTL = timedelta(hours=24)
 
@@ -47,7 +47,10 @@ def owned(owner):
     return (
         select(Listing, Connection)
         .join(Connection)
-        .where(Connection.owner_user_id == owner, Connection.kind == "anthropic")
+        .where(
+            Connection.owner_user_id == owner,
+            Connection.kind.in_(("anthropic", "pc_qwen")),
+        )
     )
 
 
@@ -57,7 +60,7 @@ async def register(session, owner, body):
         .where(
             Connection.id == str(body.connection_id),
             Connection.owner_user_id == owner,
-            Connection.kind == "anthropic",
+            Connection.kind.in_(("anthropic", "pc_qwen")),
         )
         .with_for_update()
     )
@@ -100,7 +103,14 @@ async def remove(session, owner, listing_id):
 
 async def probe(connection, model):
     challenge = secrets.token_hex(8)
-    key = unseal(connection.secret_box, connection.owner_user_id)
+    key = pc_provider.credential(connection)
+    if isinstance(key, pc_provider.Worker):
+        return (
+            await pc_provider.generate(
+                key, model, f"Reply with only this exact code: {challenge}"
+            )
+            == challenge
+        )
     if not key.strip():
         return False
     token = workflow_provider_credentials.set(
@@ -221,7 +231,7 @@ async def draft_terms(session, owner, body):
                 Listing.id.in_(list(counts)),
                 Listing.status == "published",
                 Listing.checked_at > now() - TTL,
-                Connection.kind == "anthropic",
+                Connection.kind.in_(("anthropic", "pc_qwen")),
                 Connection.owner_user_id != str(owner),
             )
             .order_by(Listing.id)
