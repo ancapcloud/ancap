@@ -1478,6 +1478,7 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
                 row.status = "published"
                 row.checked_at = row.paid_consent_at = providers.now()
                 row.calls_left = 10
+                row.latency_ms = 1
             s.add(
                 WorkflowRecipe(
                     id=rid,
@@ -1521,7 +1522,7 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
         return "test input from CPU"
 
     asyncio.run(configure())
-    public_offers = {row["id"]: row for row in client.get(base).json()}
+    public_offers = catalog(client)
     assert public_offers[a]["demand_price_cap_acp"] == 3
     assert public_offers[b]["demand_price_cap_acp"] == 3
     monkeypatch.setattr(pc, "generate", respond)
