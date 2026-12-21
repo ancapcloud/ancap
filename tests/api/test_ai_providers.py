@@ -51,10 +51,25 @@ def make_offer(client, secret):
 
 
 def catalog(client):
-    response = client.get("/v1/ai-models", headers={"Authorization": ""})
-    assert response.status_code == 200
-    assert SECRET not in response.text and "Private account label" not in response.text
-    return {row["id"]: row for row in response.json()}
+    rows = {}
+    offset = 0
+    limit = 25
+    while True:
+        response = client.get(
+            "/v1/ai-models",
+            params={"offset": offset, "limit": limit},
+            headers={"Authorization": ""},
+        )
+        assert response.status_code == 200
+        assert (
+            SECRET not in response.text and "Private account label" not in response.text
+        )
+        page = response.json()
+        assert all(row["id"] not in rows for row in page)
+        rows.update({row["id"]: row for row in page})
+        if len(page) < limit:
+            return rows
+        offset += limit
 
 
 def test_saved_quote(client, offer, monkeypatch):
