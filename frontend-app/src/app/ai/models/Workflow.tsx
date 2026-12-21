@@ -106,7 +106,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
     change(teamMode==="synthesis"?[...steps.slice(0,-2),steps[steps.length-1]]:steps.slice(0,-1));
   }
   return <details className="my-5 rounded-2xl border border-[var(--border)] p-4">
-    <summary className="cursor-pointer text-lg font-semibold">{preset ? "Workflow · " + preset.length + " · " + amount + " ACP" : (ru?"Команда моделей · 2–5 шагов":"Model team · 2–5 steps")}</summary>
+    <summary className="cursor-pointer text-lg font-semibold">{preset ? "Workflow · " + preset.length + " · " + amount + " ACP" : "Workflow · 2–5"}</summary>
     <form className="mt-4 grid gap-4 text-sm" onSubmit={async event => {
       event.preventDefault();
       if (busy || invalidMerge || invalidTeam || !complete || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
@@ -137,7 +137,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
       {!preset&&!recipe&&<fieldset disabled={busy} className="grid gap-3 rounded-xl border p-3">
         <legend>{ru?"Команда моделей":"Model team"}</legend>
         <label>{ru?"Общая задача для моделей":"Shared task for the models"}
-          <textarea maxLength={500} className={field} value={sharedTask} onChange={e=>setSharedTask(e.target.value)}/>
+          <input type="text" maxLength={500} className={field} value={sharedTask} onChange={e=>setSharedTask(e.target.value)}/>
         </label>
         <div className="flex flex-wrap gap-3">
           <button type="button" disabled={!taskReady} onClick={()=>prepareTeam("parallel")}>
