@@ -92,6 +92,7 @@ def metrics():
             timeout=3,
             text=True,
             stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ).splitlines()
         if values:
             data.update(
@@ -171,6 +172,7 @@ def isolated_count(text, kind="count", *, server=False):
         stdout=subprocess.PIPE,
         timeout=15,
         check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     return json.loads(output.stdout)
 

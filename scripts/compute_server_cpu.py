@@ -42,6 +42,7 @@ def metrics():
         stdout=subprocess.PIPE,
         timeout=12,
         check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     data = json.loads(output.stdout)
     if data["ram_total_mb"] - data["ram_used_mb"] < 512:
@@ -82,5 +83,6 @@ def execute(program, payload):
         stdout=subprocess.PIPE,
         timeout=18,
         check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     return json.loads(result.stdout)
