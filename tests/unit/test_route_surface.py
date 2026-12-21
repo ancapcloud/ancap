@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from app.main import app
+from app.main import ALL_ROUTERS, app
 from app.services.observability import metric_path_from_scope
 
 ALLOWED_NON_API_PATHS = {
@@ -22,7 +22,13 @@ def test_routers_are_mounted_once():
         for route in app.routes
     ]
     assert len(route_keys) == len(set(route_keys)), "duplicate (path, method) route entries"
-    assert len(app.routes) < 700, "API surface grew; routers must be mounted once"
+    expected = {
+        ("/v1" + route.path, tuple(sorted(getattr(route, "methods", None) or ())))
+        for router in ALL_ROUTERS
+        for route in router.routes
+    }
+    assert len(ALL_ROUTERS) == len({id(router) for router in ALL_ROUTERS})
+    assert {key for key in route_keys if key[0].startswith("/v1")} == expected
 
 
 def test_api_routes_live_under_v1():
