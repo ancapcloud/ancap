@@ -84,6 +84,7 @@ async def enqueue(s, buyer, key, body, subscription=None):
         )
         offers[str(listing.id)] = {
             "seller": str(conn.owner_user_id),
+            "local_qwen": conn.kind == "pc_qwen",
             "model": listing.model,
             "price": str(listing.price_eur),
             "units": int(ai_providers.eur_to_acp(listing.price_eur) * 100),
@@ -94,6 +95,13 @@ async def enqueue(s, buyer, key, body, subscription=None):
     for oid, n in Counter(ids).items():
         require(offers[oid]["limit"] >= n, "Insufficient primary call limit")
     steps = []
+    pair = None
+    if body.recipe_id and any(step.fallback_id for step in body.steps):
+        from app.db.models import WorkflowRecipe
+        from app.services.workflow_market import policy
+
+        recipe = await s.get(WorkflowRecipe, str(body.recipe_id))
+        pair = policy(recipe) if recipe else None
     for step in body.steps:
         oid = str(step.offer_id)
         choices = [oid]
@@ -101,12 +109,46 @@ async def enqueue(s, buyer, key, body, subscription=None):
             alt = str(step.fallback_id)
             require(
                 offers[oid]["seller"] != offers[alt]["seller"]
-                and all(offers[alt][k] == offers[oid][k] for k in ("price", "model")),
+                and offers[alt]["price"] == offers[oid]["price"]
+                and (
+                    offers[alt]["model"] == offers[oid]["model"]
+                    or (
+                        pair
+                        and pair["primary"] == oid
+                        and pair["reserve"] == alt
+                        and offers[alt]["local_qwen"]
+                        and offers[oid]["local_qwen"]
+                        and offers[oid]["model"] == pc_provider.MODEL
+                        and offers[alt]["model"] == pc_provider.CPU_MODEL
+                    )
+                ),
                 "Backup must match model and price with a different seller",
             )
             choices.append(alt)
-        steps.append({"choices": choices, "model": offers[oid]["model"]})
+        steps.append(
+            {
+                "choices": choices,
+                "model": offers[oid]["model"],
+                "models": {choice: offers[choice]["model"] for choice in choices},
+            }
+        )
     instructions = [step.instruction for step in body.steps]
+    if body.input_text is not None:
+        require(
+            body.input_text.strip()
+            and chr(0) not in body.input_text
+            and body.recipe_id
+            and not body.compute_order_id
+            and not subscription,
+            "Invalid custom input",
+        )
+        require("{{input}}" in instructions[0], "This recipe does not accept input")
+        instructions[0] = instructions[0].replace(
+            "{{input}}", body.input_text.strip(), 1
+        )
+        require(len(instructions[0]) <= 2000, "Input too long")
+    else:
+        require("{{input}}" not in instructions[0], "Workflow input required")
     instructions[0] = await attach(s, buyer, body.compute_order_id, instructions[0])
     bundle, parties = await workflow_bundle.prepare(s, buyer, body)
     order = await ai_orders.reserve(
@@ -242,7 +284,9 @@ async def parallel_steps(key, lease, steps, instructions, mode, cached, context)
             secret = await claim(key, i, oid, lease)
             if not secret:
                 continue
-            answer = await ai_execution.invoke(secret, steps[i]["model"], prompt)
+            answer = await ai_execution.invoke(
+                secret, steps[i].get("models", {}).get(oid, steps[i]["model"]), prompt
+            )
             if not answer:
                 continue
             async with SessionLocal.begin() as s:
@@ -316,7 +360,9 @@ async def run(key):
         for oid in step["choices"]:
             secret = await claim(key, i, oid, lease)
             if secret:
-                text = await ai_execution.invoke(secret, step["model"], prompt)
+                text = await ai_execution.invoke(
+                    secret, step.get("models", {}).get(oid, step["model"]), prompt
+                )
                 if text:
                     executed.append(oid)
                     break

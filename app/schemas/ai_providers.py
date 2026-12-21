@@ -120,6 +120,7 @@ class ComputeTail(BaseModel):
 
 
 class PaidWorkflow(BaseModel):
+    input_text: str | None = Field(default=None, min_length=1, max_length=1200)
     mode: Mode = "sequential"
     recipe_id: UUID | None = None
     compute: ComputeTail | None = None

@@ -39,7 +39,7 @@ async def refresh(row, conn, node, stamp):
     if (
         row.status != "published"
         or conn.kind != "pc_qwen"
-        or row.model != pc_provider.MODEL
+        or row.model not in pc_provider.MODELS
         or policy["price"] != str(row.price_eur)
         or not node
         or not node.enabled
@@ -53,7 +53,7 @@ async def refresh(row, conn, node, stamp):
     if (
         not node.seen_at
         or node.seen_at <= stamp - timedelta(seconds=90)
-        or not (node.metrics or {}).get("qwen")
+        or not (node.metrics or {}).get(pc_provider.MODELS[row.model])
     ):
         row.paid_consent_at = None
         return

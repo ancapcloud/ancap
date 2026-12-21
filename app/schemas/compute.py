@@ -17,6 +17,7 @@ class Metrics(BaseModel):
     catalog_v2: bool = False
     coder: bool = False
     qwen: bool = False
+    qwen_cpu: bool = False
     ai_trial: bool = False
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     cpu_percent: float = Field(ge=0, le=100)

@@ -137,7 +137,7 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
                 if (window.confirm(w.warning + " " + w.limit + " · " + calls + period)) void mutate(path + "/budget", { calls, renew_daily });
               }}>
                 <label>{w.limit}<input className={field} type="number" min="2" max="100" required name="calls" defaultValue="5"/></label>
-                {row.model==="qwen2.5:3b" && <label><input type="checkbox" name="renew"/> {lang==="ru"?"Ежедневно обновлять лимит и проверять Qwen до отзыва":"Renew daily and verify Qwen until revoked"}</label>}
+                {["qwen2.5:3b","qwen2.5:1.5b"].includes(row.model) && <label><input type="checkbox" name="renew"/> {lang==="ru"?"Ежедневно обновлять лимит и проверять Qwen до отзыва":"Renew daily and verify Qwen until revoked"}</label>}
                 <button className={button}>{w.grant}</button>
               </form>}
             <button className={button} onClick={() => {

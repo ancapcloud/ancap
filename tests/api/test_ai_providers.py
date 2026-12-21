@@ -1431,3 +1431,135 @@ def test_public_workflow_subscription(client, offer, monkeypatch):
         == 200
     )
     assert recipe not in catalog_rows()
+
+
+def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
+    import asyncio
+    from decimal import Decimal
+    from uuid import UUID
+
+    from app.config import get_settings
+    from app.db.models import (
+        AIModelQuote,
+        AIProviderListing,
+        LedgerEventTypeEnum,
+        WorkflowConnection,
+        WorkflowRecipe,
+    )
+    from app.db.session import SessionLocal
+    from app.services import ledger
+    from app.services import pc_provider as pc
+    from app.services.workflow_ops_support import seal
+
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    base = "/v1/ai-models"
+    buyer = register(client)
+    author, _, a = make_offer(client, SECRET + "primary")
+    backup, _, b = make_offer(client, SECRET + "reserve")
+    rid = str(uuid4())
+
+    async def configure():
+        async with SessionLocal.begin() as s:
+            for oid, model in [(b, pc.CPU_MODEL), (a, pc.MODEL)]:
+                row = await s.get(AIProviderListing, oid)
+                conn = await s.get(WorkflowConnection, row.connection_id)
+                node = str(uuid4())
+                conn.kind = "pc_qwen"
+                conn.config_json = {"model": model, "node": node}
+                conn.secret_box = seal(node, conn.owner_user_id)
+                row.model = model
+                row.status = "published"
+                row.checked_at = row.paid_consent_at = providers.now()
+                row.calls_left = 10
+            s.add(
+                WorkflowRecipe(
+                    id=rid,
+                    author_id=conn.owner_user_id,
+                    title="Backup",
+                    publication=str(uuid4()),
+                    price_eur=Decimal(".01"),
+                    steps={
+                        "qwen_pair": {
+                            "primary": a,
+                            "reserve": b,
+                            "price": "0.13",
+                            "input_label": "Text",
+                        },
+                        "mode": "sequential",
+                        "steps": [
+                            {"offer_id": a, "fallback_id": b, "instruction": x}
+                            for x in ["Rewrite {{input}}", "Review"]
+                        ],
+                    },
+                )
+            )
+
+    async def fund(qid):
+        async with SessionLocal.begin() as s:
+            q = await s.get(AIModelQuote, qid)
+            acc = await ledger.get_or_create_account(s, "user", UUID(str(q.buyer_id)))
+            await ledger.append_event(
+                s,
+                LedgerEventTypeEnum.deposit,
+                "ACP",
+                Decimal(54),
+                dst_account_id=acc.id,
+            )
+
+    async def respond(worker, model, prompt):
+        assert worker.model == model
+        if model == pc.MODEL:
+            return None
+        assert "test input" in prompt
+        return "test input from CPU"
+
+    asyncio.run(configure())
+    monkeypatch.setattr(pc, "generate", respond)
+    for i in range(2):
+        if i:
+            assert client.post(
+                f"{ROOT}/{a}/budget", headers=author, json={"calls": 0}
+            ).is_success
+        data = client.get(f"{base}/recipes/{rid}", headers=buyer).json()
+        assert data["steps"][0]["offer_id"] == (b if i else a)
+        qid = client.post(
+            base + "/quotes",
+            headers=buyer,
+            json={
+                "request_id": str(uuid4()),
+                "offer_ids": [x["offer_id"] for x in data["steps"]],
+            },
+        ).json()["id"]
+        if not i:
+            asyncio.run(fund(qid))
+        result = client.post(
+            f"{base}/quotes/{qid}/workflow",
+            headers=buyer,
+            json={
+                "recipe_id": rid,
+                "steps": data["steps"],
+                "input_text": "test input",
+                "confirmed_acp": "27",
+                "confirm_external_review_48h": True,
+            },
+        )
+        assert result.status_code == 202, result.text
+        latest = client.get(base + "/orders", headers=buyer).json()[0]
+        assert latest["executed_offers"] == [b, b] and latest["model"] == " → ".join(
+            [pc.CPU_MODEL] * 2
+        )
+        assert (
+            client.post(
+                f"{base}/orders/{qid}/decision",
+                headers=buyer,
+                json={"action": "accept"},
+            ).json()["status"]
+            == "paid"
+        )
+    for headers, earned in [(author, "1.70"), (backup, "46.80")]:
+        sales = client.get(base + "/earnings", headers=headers).json()["sales"]
+        assert (
+            sales["paid"] == 2
+            and sales["repeat"] == 1
+            and Decimal(sales["earned"]) == Decimal(earned)
+        )

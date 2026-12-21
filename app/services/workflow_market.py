@@ -36,17 +36,56 @@ from app.db.models import (
 from app.db.session import SessionLocal
 from app.schemas.ai_providers import ComputeTail, PaidWorkflow, QuoteRequest
 from app.services import ai_providers as providers
-from app.services import ai_quotes, paid_workflows, workflow_bundle
+from app.services import ai_quotes, paid_workflows, pc_provider, workflow_bundle
 from app.services.ai_orders import require
 from app.services.eur_pricing import eur_to_acp
 
 
 def spec(recipe):
     return (
-        recipe.steps
+        {"mode": recipe.steps["mode"], "steps": recipe.steps["steps"]}
         if isinstance(recipe.steps, dict)
         else {"steps": recipe.steps, "mode": "sequential"}
     )
+
+
+def policy(recipe):
+    return recipe.steps.get("qwen_pair") if isinstance(recipe.steps, dict) else None
+
+
+def resolve(recipe, offers, buyer=None):
+    data = spec(recipe)
+    pair = policy(recipe)
+    if not pair:
+        return data
+    usable = []
+    for oid, model in [
+        (pair["primary"], pc_provider.MODEL),
+        (pair["reserve"], pc_provider.CPU_MODEL),
+    ]:
+        if oid not in offers:
+            continue
+        provider, seller = offers[oid]
+        if (
+            seller != buyer
+            and provider.model == model
+            and provider.price_eur == Decimal(pair["price"])
+            and provider.calls_left >= len(data["steps"])
+        ):
+            usable.append(oid)
+    if not usable:
+        return None
+    return {
+        "mode": data["mode"],
+        "steps": [
+            {
+                **step,
+                "offer_id": usable[0],
+                "fallback_id": usable[1] if len(usable) > 1 else None,
+            }
+            for step in data["steps"]
+        ],
+    }
 
 
 async def publish(s, user, key, body):
@@ -132,7 +171,10 @@ async def inventory(s):
 def cost(recipe, offers, buyer=None):
     total = recipe.price_eur
     used = Counter()
-    for step in spec(recipe)["steps"]:
+    data = resolve(recipe, offers, buyer)
+    if not data:
+        return None
+    for step in data["steps"]:
         oid = step["offer_id"]
         if oid not in offers:
             return None
@@ -147,7 +189,7 @@ def cost(recipe, offers, buyer=None):
             other, owner = offers[alt]
             if (
                 owner in (buyer, seller)
-                or other.model != row.model
+                or (other.model != row.model and not policy(recipe))
                 or other.price_eur != row.price_eur
             ):
                 return None
@@ -171,7 +213,7 @@ async def catalog(s, offset, limit):
     offers = await inventory(s)
     results = []
     for row in recipes:
-        data = spec(row)
+        data = resolve(row, offers) or spec(row)
         total = cost(row, offers)
         results.append(
             {
@@ -182,6 +224,15 @@ async def catalog(s, offset, limit):
                 "author": score(authors[str(row.author_id)]),
                 "author_eur": str(row.price_eur),
                 "total_acp": str(total) if total else None,
+                "reserve_active": bool(
+                    policy(row)
+                    and total
+                    and data["steps"][0]["offer_id"] == policy(row)["reserve"]
+                ),
+                "backup_model": pc_provider.CPU_MODEL
+                if policy(row) and total and data["steps"][0].get("fallback_id")
+                else None,
+                "input_label": (policy(row) or {}).get("input_label"),
                 "available": bool(total and get_settings().ff_ai_paid_calls),
                 "steps": len(data["steps"]),
                 "providers": [
@@ -271,6 +322,10 @@ async def subscribe(s, user, key, body):
         and str(recipe.author_id) != str(user),
         "Publication unavailable",
     )
+    require(
+        not (policy(recipe) or {}).get("input_label"),
+        "Custom input requires a one-off run",
+    )
     tail = body.compute.model_dump(mode="json") if body.compute else None
     previous = await s.get(Sub, str(body.request_id))
     if previous:
@@ -296,14 +351,15 @@ async def subscribe(s, user, key, body):
         ),
         "Schedule already active",
     )
-    base = cost(recipe, await inventory(s), str(user))
+    offers = await inventory(s)
+    base = cost(recipe, offers, str(user))
     require(base is not None, "Offer unavailable")
     if body.compute:
         await workflow_bundle.prepare(
             s,
             user,
             PaidWorkflow(
-                **spec(recipe),
+                **resolve(recipe, offers, str(user)),
                 recipe_id=recipe.id,
                 compute=body.compute,
                 confirmed_acp=body.per_run,
@@ -370,7 +426,8 @@ async def trigger(s, row):
         if previous.status != "paid":
             row.next_at = now + timedelta(minutes=30)
             return
-    data = spec(recipe)
+    data = resolve(recipe, await inventory(s), str(row.buyer_id))
+    require(data, "Offer unavailable")
     quote = await ai_quotes.save(
         s,
         row.buyer_id,
@@ -433,6 +490,91 @@ async def schedule_due(limit):
             break
 
 
+async def sales(s, user):
+    """Count one settled order per recipe and buyer, regardless of payout roles."""
+    payout = LedgerEvent
+    oid = payout.metadata_["ai_order_id"].astext
+    receipts = (
+        select(
+            oid.label("oid"),
+            func.sum(payout.amount_value).label("amount"),
+            func.max(payout.ts).label("paid_at"),
+        )
+        .join(Account, Account.id == payout.dst_account_id)
+        .where(
+            Account.owner_type == "user",
+            Account.owner_id == str(user),
+            payout.amount_currency == "ACP",
+            payout.metadata_["stage"].astext == "payout",
+            oid.is_not(None),
+        )
+        .group_by(oid)
+        .subquery()
+    )
+    from sqlalchemy import String
+
+    rid = Order.routing["bundle"]["recipe"].astext
+    orders = (
+        select(
+            Recipe.title,
+            Recipe.id,
+            Quote.buyer_id,
+            receipts.c.amount,
+            receipts.c.paid_at,
+            (
+                Recipe.steps["qwen_pair"]["operator_order"].astext == receipts.c.oid
+            ).label("internal"),
+        )
+        .join_from(Order, Quote, Order.quote_id == Quote.id)
+        .join(Recipe, cast(Recipe.id, String) == rid)
+        .join(receipts, receipts.c.oid == cast(Order.quote_id, String))
+        .where(Order.status == "paid")
+        .order_by(receipts.c.paid_at, Order.quote_id)
+    )
+    return await summarize(await s.stream(orders), providers.now() - timedelta(days=30))
+
+
+async def summarize(rows, since):
+    seen = set()
+    stats = {}
+    internal = 0
+    repeat = 0
+    recent = Decimal(0)
+    gross = Decimal(0)
+    async for title, rid, buyer, amount, paid_at, operator in rows:
+        if operator:
+            internal += 1
+            continue
+        row = stats.setdefault(
+            rid,
+            {
+                "title": title or "Workflow",
+                "paid": 0,
+                "repeat": 0,
+                "earned": Decimal(0),
+            },
+        )
+        row["paid"] += 1
+        row["earned"] += amount
+        gross += amount
+        if paid_at >= since:
+            recent += amount
+        if (rid, buyer) in seen:
+            row["repeat"] += 1
+            repeat += 1
+        seen.add((rid, buyer))
+    top = sorted(stats.values(), key=lambda x: x["earned"], reverse=True)
+    return {
+        "paid": len(seen) + repeat,
+        "repeat": repeat,
+        "buyers": len({buyer for _, buyer in seen}),
+        "earned": str(gross),
+        "last_30d": str(recent),
+        "internal": internal,
+        "recipes": [{**x, "earned": str(x["earned"])} for x in top[:10]],
+    }
+
+
 async def earnings(s, user):
     event = LedgerEvent
     role = func.coalesce(event.metadata_["service"].astext, "legacy")
@@ -454,6 +596,7 @@ async def earnings(s, user):
         for name, amount, count in await s.execute(query)
     ]
     return {
+        "sales": await sales(s, user),
         "total_acp": str(sum((Decimal(x["acp"]) for x in lines), Decimal(0))),
         "lines": lines,
     }

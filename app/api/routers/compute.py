@@ -254,7 +254,7 @@ async def provider_claim(
 ):
     from app.services import pc_provider
 
-    if (node.metrics or {}).get("qwen"):
+    if any((node.metrics or {}).get(k) for k in ("qwen", "qwen_cpu")):
         return await pc_provider.take(node)
     return None
 

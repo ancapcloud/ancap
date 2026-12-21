@@ -37,19 +37,19 @@ async def prepare(s, buyer, body):
     sellers = set()
     if body.recipe_id:
         recipe = await s.get(WorkflowRecipe, str(body.recipe_id))
+        from app.services import workflow_market as market
+
+        require(recipe and str(recipe.author_id) != str(buyer), "Recipe mismatch")
+        expected = market.spec(recipe)
+        if market.policy(recipe):
+            expected = market.resolve(recipe, await market.inventory(s), str(buyer))
         require(
-            recipe
-            and str(recipe.author_id) != str(buyer)
-            and (
-                {"mode": "sequential", "steps": recipe.steps}
-                if isinstance(recipe.steps, list)
-                else recipe.steps
-            )
+            expected
             == {
                 "mode": body.mode,
                 "steps": [step.model_dump(mode="json") for step in body.steps],
             },
-            "Recipe mismatch",
+            "Recipe changed, refresh before confirming",
         )
         bundle.update(
             author=str(recipe.author_id),
