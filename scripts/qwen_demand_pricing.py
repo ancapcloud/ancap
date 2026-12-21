@@ -27,15 +27,10 @@ from app.db.models import (
 )
 from app.db.session import SessionLocal
 from app.services import ai_providers, pc_provider, workflow_market
+from app.services.qwen_price_policy import CAP, FLOOR, opt_in_matches
 
-FLOOR = 1
-CAP = 3
 WINDOW_HOURS = 24
 log = logging.getLogger(__name__)
-
-
-def opt_in_matches(policy, primary, reserve, role):
-    return policy == {"primary": primary, "reserve": reserve, "role": role, "cap_acp": CAP}
 
 
 def next_price(current_cents: int, distinct_buyers: int) -> int:
@@ -56,6 +51,9 @@ async def evaluate(primary: UUID, reserve: UUID, apply: bool):
     pair = {"primary": p, "reserve": r}
     ids = sorted(pair.values())
     require(p != r, "The offers must be distinct")
+    require(workflow_market.eur_to_acp(Decimal("0.01")) == Decimal(1)
+            and workflow_market.eur_to_acp(Decimal("0.03")) == Decimal(3),
+            "ACP conversion does not match the authorized range")
     now = ai_providers.now()
     async with SessionLocal.begin() as s:
         if not apply:
