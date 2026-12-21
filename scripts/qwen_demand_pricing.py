@@ -14,13 +14,14 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import String, cast, or_, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import (
     AIModelOrder,
     AIModelQuote,
     AIProviderListing,
+    LedgerEvent,
     WorkflowConnection,
     WorkflowRecipe,
     WorkflowSubscription,
@@ -44,6 +45,51 @@ def next_price(current_cents: int, distinct_buyers: int) -> int:
 def require(ok, message):
     if not ok:
         raise ValueError(message)
+
+
+async def count_recent_buyers(s, now, recipe_ids, owners, internal_order_ids):
+    # Orders may settle automatically after a 48-hour review; date the actual payout.
+    recent_payout = select(LedgerEvent.id).where(
+        LedgerEvent.metadata_["ai_order_id"].astext == cast(AIModelOrder.quote_id, String),
+        LedgerEvent.metadata_["stage"].astext == "payout",
+        LedgerEvent.amount_currency == "ACP",
+        LedgerEvent.ts >= now - timedelta(hours=WINDOW_HOURS),
+    ).exists()
+    buyer_q = (
+        select(AIModelQuote.buyer_id)
+        .join(AIModelOrder, AIModelOrder.quote_id == AIModelQuote.id)
+        .where(
+            AIModelOrder.status == "paid",
+            recent_payout,
+            AIModelOrder.routing["bundle"]["recipe"].astext.in_(recipe_ids),
+            AIModelQuote.buyer_id.not_in(owners),
+        )
+        .distinct()
+        .limit(15)
+    )
+    if internal_order_ids:
+        buyer_q = buyer_q.where(AIModelOrder.quote_id.not_in(internal_order_ids))
+    return len(list(await s.scalars(buyer_q)))
+
+
+async def has_live_subscription(s, ids, recipe_ids):
+    # Ordinary workflow recipes may use either offer as a main model or fallback.
+    # Older recipes store the steps array directly rather than in a steps field.
+    references = [
+        container.contains([{key: oid}])
+        for container in (WorkflowRecipe.steps, WorkflowRecipe.steps["steps"])
+        for key in ("offer_id", "fallback_id")
+        for oid in ids
+    ]
+    return await s.scalar(
+        select(WorkflowSubscription.id)
+        .join(WorkflowRecipe, WorkflowRecipe.id == WorkflowSubscription.recipe_id)
+        .where(
+            or_(WorkflowRecipe.id.in_(recipe_ids), *references),
+            WorkflowSubscription.status.in_(("active", "paused")),
+        )
+        .limit(1)
+    )
 
 
 async def evaluate(primary: UUID, reserve: UUID, apply: bool):
@@ -99,21 +145,7 @@ async def evaluate(primary: UUID, reserve: UUID, apply: bool):
             for x in recipes
             if (operator := workflow_market.policy(x).get("operator_order"))
         ]
-        buyer_q = (
-            select(AIModelQuote.buyer_id)
-            .join(AIModelOrder, AIModelOrder.quote_id == AIModelQuote.id)
-            .where(
-                AIModelOrder.status == "paid",
-                AIModelOrder.created_at >= now - timedelta(hours=WINDOW_HOURS),
-                AIModelOrder.routing["bundle"]["recipe"].astext.in_(recipe_ids),
-                AIModelQuote.buyer_id.not_in(owners),
-            )
-            .distinct()
-            .limit(15)
-        )
-        if internal_order_ids:
-            buyer_q = buyer_q.where(AIModelOrder.quote_id.not_in(internal_order_ids))
-        buyers = len(list(await s.scalars(buyer_q)))
+        buyers = await count_recent_buyers(s, now, recipe_ids, owners, internal_order_ids)
         current_cents = int(price * 100)
         proposed_cents = next_price(current_cents, buyers)
         proposed = Decimal(proposed_cents).scaleb(-2)
@@ -137,11 +169,7 @@ async def evaluate(primary: UUID, reserve: UUID, apply: bool):
             stamp = (connection.config_json or {}).get("demand_pricing_last_change")
             if stamp and datetime.fromisoformat(stamp) > changed_after:
                 return {**result, "blocked": "price changed within the last hour"}
-        subscribed = await s.scalar(select(WorkflowSubscription.id).where(
-            WorkflowSubscription.recipe_id.in_(recipe_ids),
-            WorkflowSubscription.status.in_(("active", "paused")),
-        ).limit(1))
-        if subscribed:
+        if await has_live_subscription(s, ids, recipe_ids):
             return {**result, "blocked": "workflow has an active or paused subscription"}
         reserved = await s.scalar(select(AIModelOrder.quote_id).join(
             AIModelQuote, AIModelQuote.id == AIModelOrder.quote_id
