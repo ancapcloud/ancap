@@ -7,11 +7,12 @@ from decimal import Decimal
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import Numeric, cast, func, or_, select
 
 from app.config import get_settings
 from app.db.models import (
     Account,
+    ComputeOrder,
     LedgerEvent,
 )
 from app.db.models import (
@@ -33,9 +34,9 @@ from app.db.models import (
     WorkflowSubscription as Sub,
 )
 from app.db.session import SessionLocal
-from app.schemas.ai_providers import PaidWorkflow, QuoteRequest
+from app.schemas.ai_providers import ComputeTail, PaidWorkflow, QuoteRequest
 from app.services import ai_providers as providers
-from app.services import ai_quotes, paid_workflows
+from app.services import ai_quotes, paid_workflows, workflow_bundle
 from app.services.ai_orders import require
 from app.services.eur_pricing import eur_to_acp
 
@@ -270,6 +271,7 @@ async def subscribe(s, user, key, body):
         and str(recipe.author_id) != str(user),
         "Publication unavailable",
     )
+    tail = body.compute.model_dump(mode="json") if body.compute else None
     previous = await s.get(Sub, str(body.request_id))
     if previous:
         require(
@@ -279,7 +281,8 @@ async def subscribe(s, user, key, body):
             and previous.requested_runs == body.runs
             and previous.per_run == body.per_run
             and previous.cap_acp == body.cap_acp
-            and previous.publication == str(body.publication),
+            and previous.publication == str(body.publication)
+            and previous.compute == tail,
             "Request ID conflict",
         )
         return previous
@@ -293,9 +296,23 @@ async def subscribe(s, user, key, body):
         ),
         "Schedule already active",
     )
+    base = cost(recipe, await inventory(s), str(user))
+    require(base is not None, "Offer unavailable")
+    if body.compute:
+        await workflow_bundle.prepare(
+            s,
+            user,
+            PaidWorkflow(
+                **spec(recipe),
+                recipe_id=recipe.id,
+                compute=body.compute,
+                confirmed_acp=body.per_run,
+                confirm_external_review_48h=True,
+            ),
+        )
+        base += body.compute.charge_acp
     require(
-        body.per_run == cost(recipe, await inventory(s), str(user))
-        and body.per_run * body.runs <= body.cap_acp,
+        body.per_run == base and body.per_run * body.runs <= body.cap_acp,
         "Price or budget mismatch",
     )
     row = Sub(
@@ -303,6 +320,7 @@ async def subscribe(s, user, key, body):
         buyer_id=str(user),
         recipe_id=str(key),
         publication=recipe.publication,
+        compute=tail,
         interval_hours=body.interval_hours,
         requested_runs=body.runs,
         remaining=body.runs,
@@ -360,13 +378,17 @@ async def trigger(s, row):
             request_id=uuid4(), offer_ids=[x["offer_id"] for x in data["steps"]]
         ),
     )
+    tail = ComputeTail.model_validate(row.compute) if row.compute else None
     amount = quote.estimate.charge_acp + eur_to_acp(recipe.price_eur)
+    if tail:
+        amount += tail.charge_acp
     require(
         amount == row.per_run and row.used_acp + amount <= row.cap_acp, "Budget changed"
     )
     body = PaidWorkflow(
         **data,
         recipe_id=recipe.id,
+        compute=tail,
         confirmed_acp=amount,
         confirm_external_review_48h=True,
     )
@@ -404,6 +426,7 @@ async def schedule_due(limit):
                         "Previous order interrupted": "previous_order",
                         "Budget changed": "price",
                         "Insufficient ACP": "balance",
+                        "Node unavailable or same owner": "compute",
                     }.get(str(exc.detail), "provider")
         except Exception:
             logging.getLogger(__name__).exception("Failed to enqueue subscription")
@@ -450,3 +473,40 @@ async def owned(s, user):
         }
         for row in rows
     ]
+
+
+async def network_income(s):
+    """Aggregate settled Compute turnover and actual ledger payouts, in ACP."""
+    event = LedgerEvent
+    payout_query = select(func.coalesce(func.sum(event.amount_value), 0)).where(
+        event.amount_currency == "ACP",
+        event.metadata_["stage"].astext == "payout",
+        or_(
+            event.metadata_["compute_order_id"].astext.is_not(None),
+            event.metadata_["service"].astext == "compute",
+        ),
+    )
+    paid_condition = ComputeOrder.status == "paid"
+    paid, refunded, gross, payout = (
+        await s.execute(
+            select(
+                func.count().filter(paid_condition),
+                func.count().filter(ComputeOrder.status == "refunded"),
+                func.coalesce(
+                    func.sum(cast(ComputeOrder.terms["gross"].astext, Numeric)).filter(
+                        paid_condition
+                    ),
+                    0,
+                ),
+                payout_query.scalar_subquery(),
+            ).select_from(ComputeOrder)
+        )
+    ).one()
+    turnover = gross / 100
+    return {
+        "paid_orders": paid,
+        "refunded_orders": refunded,
+        "turnover_acp": str(turnover),
+        "payout_acp": str(payout),
+        "fee_acp": str(turnover - payout),
+    }

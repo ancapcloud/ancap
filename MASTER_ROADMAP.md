@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] P1 Compute subscriptions with explicit public consent, fixed budget, approved primary and backup, and settlement aggregate. Live owner registration, offer renewal and production transaction remain open.
+
 [~] P1 opt-in public recipes, same-model price and performance comparison, outcome ratings, capped recurring orders and role-based income. Windows two-host pilot active with a local public-text queue. Production marketplace rollout and live seller validation remain open.
 
 [~] P1 concurrent text branches with ordered results or final synthesis, encrypted recovery, bounded Compute prices, capacity filters and paid-repeat analytics. Windows startup profiles are opt-in. Production registration and reboot validation remain open.

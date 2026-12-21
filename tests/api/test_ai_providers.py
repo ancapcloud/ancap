@@ -407,6 +407,7 @@ def test_paid_execution(client, offer, monkeypatch, outcome):
         (False, True, True),
         (False, False, "stats"),
         (False, True, "stats"),
+        (False, False, "subscription"),
     ],
 )
 def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
@@ -508,7 +509,7 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
         monkeypatch.setattr(get_settings(), "ff_compute_orders", True)
         import os
 
-        operation = "stats" if bundle == "stats" else "coder"
+        operation = "stats" if bundle in ("stats", "subscription") else "coder"
         physical = (
             operation == "stats"
             and not expire
@@ -647,7 +648,61 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
         json={**body, "steps": [body["steps"][0]] * 2},
     )
     assert denied.status_code == 409 and not calls
-    if not fail_all:
+    if bundle == "subscription":
+        from app.db.models import WorkflowSubscription
+        from app.services import workflow_market
+
+        catalog_path = recipes + "/" + recipe
+        published = client.post(
+            catalog_path + "/publication",
+            headers=owners[0],
+            json={"public": True, "title": "Scheduled Compute"},
+        )
+        assert published.status_code == 200
+        subscription = {
+            "request_id": str(uuid4()),
+            "publication": published.json()["publication"],
+            "interval_hours": 1,
+            "runs": 1,
+            "per_run": "29",
+            "cap_acp": "29",
+            "confirm_external_review_48h": True,
+            "compute": body["compute"],
+        }
+
+        def subscribe(data):
+            return client.post(
+                catalog_path + "/subscriptions", headers=buyer, json=data
+            )
+
+        assert (
+            subscribe(
+                {
+                    **subscription,
+                    "compute": {**body["compute"], "consent_public": False},
+                }
+            ).status_code
+            == 409
+        )
+        assert subscribe({**subscription, "cap_acp": "28"}).status_code == 409
+        assert subscribe(subscription).status_code == 200
+        assert subscribe(subscription).status_code == 200
+
+        async def launch():
+            async with SessionLocal.begin() as s:
+                row = await s.get(WorkflowSubscription, subscription["request_id"])
+                row.next_at = providers.now()
+            await workflow_market.schedule_due(2)
+            async with SessionLocal.begin() as s:
+                row = await s.get(WorkflowSubscription, subscription["request_id"])
+                assert row.remaining == 0 and row.used_acp == Decimal(29)
+                return row.last_quote_id
+
+        key = asyncio.run(launch())
+        assert key
+        path = f"{quotes}/{key}/workflow"
+        asyncio.run(paid_workflows.run(key))
+    elif not fail_all:
         original_claim = paid_workflows.claim
 
         async def stop_after_checkpoint(key, index, oid, lease):
@@ -756,6 +811,11 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
         assert receipt["attempts"] == 2
         assert receipt["node_id"] == tail["backup_id"]
         assert Decimal(receipt["fee_acp"]) == Decimal("2.85")
+        network = client.get("/v1/ai-models/network-income").json()
+        assert network["paid_orders"] >= 1
+        assert Decimal(network["turnover_acp"]) >= 2
+        assert Decimal(network["payout_acp"]) >= Decimal("1.90")
+        assert Decimal(network["fee_acp"]) >= Decimal("0.10")
         expected = [-29, Decimal("0.85"), Decimal("11.70"), Decimal("11.70")]
         expected[1 + owners.index(owner)] += Decimal("1.90")
         assert [

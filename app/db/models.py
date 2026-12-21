@@ -3701,6 +3701,7 @@ class ComputeTrial(Base):
 
 
 class WorkflowSubscription(Base):
+    compute = Column(JSONB)
     pause_reason = Column(String(24))
     requested_runs = Column(Integer,nullable=False)
     __tablename__ = "workflow_subscriptions"

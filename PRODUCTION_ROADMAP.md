@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] P1 migration 117_subscription_compute adds optional Compute terms to schedules. Before rollback cancel active Compute schedules and drain orders. Activate commercial flags only with verified owner registrations and funded buyer consent.
+
 [~] P1 migration 116_workflow_subscriptions. Back up schedules and recipe visibility before rollback. Upgrade before API and scheduler, deploy UI together, check protected jobs tick and settle outstanding orders. The Windows pilot queue has no production ledger access. Commercial node credentials and production deployment are separate.
 
 [~] P1 deploy API, scheduler and UI together. No schema change after 115. Drain parallel orders and dynamic offers before rollback. Enable the two Windows profiles only with dedicated owner credentials. Validate login, network recovery and revocation before unattended use.

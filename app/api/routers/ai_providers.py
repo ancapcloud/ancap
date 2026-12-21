@@ -77,6 +77,12 @@ async def optimize(
     return await market.optimize(session, user_id, body)
 
 
+@router.get("/ai-models/network-income")
+async def network_income(session: DbSession, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return await market.network_income(session)
+
+
 @router.get("/ai-models/earnings")
 async def earnings(
     session: DbSession, response: Response, user_id: str = Depends(require_auth)

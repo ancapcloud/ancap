@@ -190,6 +190,7 @@ class Publication(BaseModel):
 
 
 class SubscriptionRequest(BaseModel):
+    compute: ComputeTail | None = None
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
     publication: UUID
@@ -201,6 +202,7 @@ class SubscriptionRequest(BaseModel):
 
 
 class SubscriptionView(BaseModel):
+    compute: ComputeTail | None = None
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     recipe_id: UUID
