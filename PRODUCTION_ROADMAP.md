@@ -1,6 +1,6 @@
 ## Marketplace P1 - 2026-12-21
 
-[~] Owner-bound local Qwen 2.5 3B provider via outbound Compute agent and encrypted Redis jobs. Both physical nodes passed production benchmarks. Operator pairing is required. First funded, non-recurring Workflow settlement remains open.
+[x] Owner-bound local Qwen 2.5 3B provider via outbound Compute agent and encrypted Redis jobs. Both physical nodes passed production benchmarks. Operator pairing is required. First production one-time Workflow settlement verified (29 ACP, 26.15 paid to seller, 2.85 platform fee, zero escrow). The two accounts were funded by the same operator. Exclude this run from independent demand analysis. Two calls consumed, offer renewal requires fresh seller consent. Server relay benchmark only.
 
 ## Marketplace P0 and P1 - 2026-12-19
 
