@@ -3,17 +3,19 @@
 Run as an operator with --primary and --reserve listing UUIDs. Default is
 read-only: --apply authorizes one adjustment for both selected sellers.
 This is demand-linked pricing, not a bidding queue. No orders are created.
-A scheduler must only use --apply with both sellers' explicit opt-in.
+Applying requires matching stored opt-ins for both provider accounts.
 """
 
 import argparse
 import asyncio
 import json
+import logging
 from datetime import datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import or_, select, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import (
     AIModelOrder,
@@ -29,6 +31,11 @@ from app.services import ai_providers, pc_provider, workflow_market
 FLOOR = 1
 CAP = 3
 WINDOW_HOURS = 24
+log = logging.getLogger(__name__)
+
+
+def opt_in_matches(policy, primary, reserve, role):
+    return policy == {"primary": primary, "reserve": reserve, "role": role, "cap_acp": CAP}
 
 
 def next_price(current_cents: int, distinct_buyers: int) -> int:
@@ -118,7 +125,14 @@ async def evaluate(primary: UUID, reserve: UUID, apply: bool):
             "distinct_paid_buyers_24h_capped_at_15": buyers,
             "applied": False,
         }
-        if not apply or proposed == price:
+        if not apply:
+            return result
+        require(
+            all(opt_in_matches((rows[key][1].config_json or {}).get("qwen_demand_pricing"), p, r, role)
+                for role, key in pair.items()),
+            "Matching demand pricing opt-ins are required for both sellers",
+        )
+        if proposed == price:
             return result
         changed_after = now - timedelta(hours=1)
         for _, connection in rows.values():
@@ -175,6 +189,25 @@ async def evaluate(primary: UUID, reserve: UUID, apply: bool):
                 "Price or fallback verification failed; no changes committed",
             )
         return {**result, "applied": True}
+
+
+async def tick_opted_in():
+    setting = WorkflowConnection.config_json["qwen_demand_pricing"]
+    async with SessionLocal() as s:
+        rows = (await s.execute(
+            select(AIProviderListing.id, setting["reserve"].astext)
+            .join(WorkflowConnection)
+            .where(WorkflowConnection.kind == "pc_qwen", setting["role"].astext == "primary")
+            .order_by(AIProviderListing.id)
+            .limit(50)
+        )).all()
+    for primary, reserve in rows:
+        try:
+            result = await evaluate(UUID(str(primary)), UUID(str(reserve)), apply=True)
+            if result["applied"]:
+                log.info("Applied one Qwen demand-pricing step")
+        except (ValueError, KeyError, TypeError, SQLAlchemyError) as exc:
+            log.warning("Skipped invalid or busy Qwen demand-pricing pair (%s)", type(exc).__name__)
 
 
 def main():
