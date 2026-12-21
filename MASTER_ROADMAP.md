@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] P1 concurrent text branches with ordered results or final synthesis, encrypted recovery, bounded Compute prices, capacity filters and paid-repeat analytics. Windows startup profiles are opt-in. Production registration and reboot validation remain open.
+
 [~] P1 bundled checkout. Immutable recipe IDs, author and provider shares, two approved Compute candidates, Qwen 2.5 3B and Coder 7B, one escrow and buyer receipt. Two-host ReLU and 29 ACP test settlement verified with local GPU output and ANCAP CPU failover. Live external-provider checkout remains open.
 
 [~] P1 paid workflow handoff to local Qwen 2.5 3B with explicit public consent, CPU/GPU selection and buyer-approved Compute payout. One physical host tested. Second LLM-capable host and live external workflow pending.

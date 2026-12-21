@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] P1 deploy API, scheduler and UI together. No schema change after 115. Drain parallel orders and dynamic offers before rollback. Enable the two Windows profiles only with dedicated owner credentials. Validate login, network recovery and revocation before unattended use.
+
 [~] P1 bundle pilot. Apply migration 115 before deploying API and scheduler. Update node agents. Require explicit allow_bundle on node offers. Keep commercial flags off pending external provider validation. The ANCAP SSH relay is an opt-in CPU pilot. Do not assign it GPU work. Drain active orders, reviews and disputes and export recipes before rollback. Downgrade drops recipe data.
 
 [~] P1 local Qwen pilot only. Upgrade API, scheduler and agents together. Keep commercial flags off pending independent hosts and end-to-end live validation. Before rollback drain qwen queues and 48-hour reviews including refunds. See docs/COMPUTE_PILOT_RU.md.
