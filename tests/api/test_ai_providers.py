@@ -5,7 +5,6 @@ import pytest
 
 from app.services import ai_providers as providers
 
-
 ROOT = "/v1/ai-providers"
 CONNECTIONS = "/v1/workflow-ops/connections"
 SECRET = "test-only-provider-credential"
@@ -27,6 +26,10 @@ def register(client):
 
 @pytest.fixture
 def offer(client):
+    return make_offer(client, SECRET)
+
+
+def make_offer(client, secret):
     headers = register(client)
     response = client.post(
         CONNECTIONS,
@@ -34,7 +37,7 @@ def offer(client):
         json={
             "name": "Private account label",
             "kind": "anthropic",
-            "secret": SECRET,
+            "secret": secret,
             "config": {"model": "test-model"},
         },
     )
@@ -52,6 +55,906 @@ def catalog(client):
     assert response.status_code == 200
     assert SECRET not in response.text and "Private account label" not in response.text
     return {row["id"]: row for row in response.json()}
+
+
+def test_saved_quote(client, offer, monkeypatch):
+    owner, connection, key = offer
+    buyer = register(client)
+
+    async def passed(*args):
+        return True
+
+    monkeypatch.setattr(providers, "probe", passed)
+    published = client.post(
+        f"{ROOT}/{key}/checks",
+        headers=owner,
+        json={"confirm_provider_call": True, "publish_on_success": True},
+    )
+    assert published.status_code == 200
+    url = "/v1/ai-models/quotes"
+    body = {"request_id": str(uuid4()), "offer_ids": [key, key], "rows": 2}
+    response = client.post(url, headers=buyer, json=body)
+    assert response.status_code == 200, response.text
+    saved = response.json()
+    path = url + "/" + saved["id"]
+    assert saved["status"] == "current"
+    assert saved["estimate"]["charge_acp"] == "52.00"
+    assert (
+        SECRET not in response.text and connection["connection_id"] not in response.text
+    )
+    assert client.get(path, headers=owner).status_code == 404
+    replay = client.post(url, headers=buyer, json=body)
+    assert replay.json() == saved
+    conflict = client.post(url, headers=buyer, json={**body, "rows": 1})
+    assert conflict.status_code == 409
+    with monkeypatch.context() as patch:
+        patch.setattr(providers, "RACP_PER_ACP", 11)
+        changed = client.get(path, headers=buyer).json()
+        assert changed == {**saved, "status": "changed"}
+    removed = client.delete(f"{ROOT}/{key}", headers=owner)
+    assert removed.status_code == 204
+    assert client.get(path, headers=buyer).json() == {**saved, "status": "unavailable"}
+    future = providers.now() + timedelta(minutes=16)
+    monkeypatch.setattr(providers, "now", lambda: future)
+    expired = client.post(url, headers=buyer, json=body)
+    assert expired.json() == {**saved, "status": "expired"}
+
+
+@pytest.mark.parametrize(
+    "scenario", ["auto", "accept", "dispute", "timeout", "missing", "incomplete"]
+)
+def test_ai_escrow(client, offer, monkeypatch, scenario):
+    import asyncio
+    from decimal import Decimal
+    from uuid import UUID
+
+    from fastapi import HTTPException
+
+    from app.db.models import AIModelQuote, LedgerEventTypeEnum
+    from app.db.session import SessionLocal
+    from app.schemas.ai_providers import DisputeResolution
+    from app.services import ai_orders, ledger
+
+    owner, _, key = offer
+    buyer = register(client)
+
+    async def passed(*args):
+        return True
+
+    monkeypatch.setattr(providers, "probe", passed)
+    published = client.post(
+        f"{ROOT}/{key}/checks",
+        headers=owner,
+        json={"confirm_provider_call": True, "publish_on_success": True},
+    )
+    assert published.status_code == 200
+    large = scenario == "timeout"
+    response = client.post(
+        "/v1/ai-models/quotes",
+        headers=buyer,
+        json={
+            "request_id": str(uuid4()),
+            "offer_ids": [key] * (4 if large else 1),
+            "rows": 20 if large else 1,
+        },
+    )
+    key_id = response.json()["id"]
+    charge = Decimal(response.json()["estimate"]["charge_acp"])
+    url = "/v1/ai-models/orders/" + key_id
+    receipt = uuid4()
+
+    async def call(fn, *args, **kwargs):
+        async with SessionLocal.begin() as session:
+            return await fn(session, *args, **kwargs)
+
+    async def balance(session, kind, uid):
+        account = await ledger.get_or_create_account(session, kind, UUID(str(uid)))
+        return (await ledger.balance_for_account(session, account.id, "ACP")).get(
+            "ACP", 0
+        )
+
+    async def start():
+        async with SessionLocal.begin() as session:
+            q = await session.get(AIModelQuote, key_id)
+            uid = q.buyer_id
+            seller = q.terms["offers"][0]["seller"]
+            account = await ledger.get_or_create_account(
+                session, "user", UUID(str(uid))
+            )
+            before = await balance(session, "user", uid)
+            seller_before = await balance(session, "user", seller)
+            await ledger.append_event(
+                session,
+                LedgerEventTypeEnum.deposit,
+                "ACP",
+                charge,
+                dst_account_id=account.id,
+            )
+        kwargs = {
+            "criteria": "Verified output",
+            "subjective": scenario in ("accept", "dispute"),
+            "authorized_offers": {UUID(key)},
+        }
+        with pytest.raises(HTTPException):
+            await call(
+                ai_orders.reserve, key_id, uid, confirmed_acp=charge + 1, **kwargs
+            )
+        await asyncio.gather(
+            *(
+                call(ai_orders.reserve, key_id, uid, confirmed_acp=charge, **kwargs)
+                for _ in range(2)
+            )
+        )
+        assert await call(balance, "ai_order", key_id) == charge
+        assert await call(balance, "user", uid) == before
+        if scenario != "missing":
+            delivery = {
+                "receipt": receipt,
+                "verified_calls": 0
+                if scenario == "incomplete"
+                else (80 if large else 1),
+                "notified": True,
+            }
+            if scenario == "accept":
+                with pytest.raises(HTTPException):
+                    await call(
+                        ai_orders.deliver, key_id, **{**delivery, "notified": False}
+                    )
+            await asyncio.gather(
+                *(call(ai_orders.deliver, key_id, **delivery) for _ in range(2))
+            )
+        return uid, seller, before, seller_before
+
+    uid, seller, before, seller_before = asyncio.run(start())
+    assert client.get(url, headers=owner).status_code == 404
+    if scenario in ("accept", "timeout", "dispute"):
+        assert client.get(url, headers=buyer).json()["status"] == "review"
+    if scenario in ("accept", "dispute"):
+        decision = {"action": scenario, "reason": "Review"}
+        for _ in range(2):
+            result = client.post(url + "/decision", headers=buyer, json=decision)
+            assert result.status_code == 200, result.text
+    if scenario in ("timeout", "missing", "dispute"):
+        future = providers.now() + timedelta(hours=49)
+        monkeypatch.setattr(providers, "now", lambda: future)
+        if scenario == "timeout":
+            original = ledger.append_event
+
+            async def fail_fee(session, event, *args, **kwargs):
+                if event == LedgerEventTypeEnum.fee:
+                    raise RuntimeError("Simulated fee failure")
+                return await original(session, event, *args, **kwargs)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(ledger, "append_event", fail_fee)
+                failed = asyncio.run(call(ai_orders.sweep))
+                assert failed["failed"] == 1
+            assert asyncio.run(call(balance, "ai_order", key_id)) == charge
+            assert asyncio.run(call(balance, "user", seller)) == seller_before
+        asyncio.run(call(ai_orders.sweep))
+        replay = asyncio.run(call(ai_orders.sweep))
+        assert replay == {"closed": 0, "failed": 0}
+    if scenario == "dispute":
+        assert client.get(url, headers=buyer).json()["status"] == "disputed"
+        resolution = DisputeResolution(action="refund", reason="Missing requirement")
+        with pytest.raises(HTTPException):
+            asyncio.run(call(ai_orders.resolve, key_id, seller, resolution))
+        operator = uuid4()
+        queue = asyncio.run(call(ai_orders.disputes, operator, 0, 25))
+        assert any(
+            item.receipt == receipt and item.reason == "Review" for item in queue
+        )
+        assert not asyncio.run(call(ai_orders.disputes, seller, 0, 25))
+        for _ in range(2):
+            asyncio.run(call(ai_orders.resolve, key_id, operator, resolution))
+    paid = scenario in ("auto", "accept", "timeout")
+    assert client.get(url, headers=buyer).json()["status"] == (
+        "paid" if paid else "refunded"
+    )
+    assert asyncio.run(call(balance, "ai_order", key_id)) == 0
+    assert asyncio.run(call(balance, "user", uid)) == before + (0 if paid else charge)
+    assert asyncio.run(call(balance, "user", seller)) == seller_before + (
+        charge * Decimal("0.9") if paid else 0
+    )
+
+
+@pytest.mark.parametrize("outcome", ["success", "truncated", "timeout"])
+def test_paid_execution(client, offer, monkeypatch, outcome):
+    import asyncio
+    from decimal import Decimal
+    from uuid import UUID
+
+    import httpx
+    from sqlalchemy import select
+
+    from app.config import get_settings
+    from app.db.models import (
+        AIModelOrder,
+        AIModelQuote,
+        LedgerEventTypeEnum,
+        NotificationEvent,
+    )
+    from app.db.session import SessionLocal
+    from app.services import ledger
+
+    owner, _, key = offer
+    buyer = register(client)
+    calls = []
+
+    async def passed(*args):
+        return True
+
+    async def invoke(self, url, *, headers, json):
+        assert url == "https://api.anthropic.com/v1/messages"
+        assert json["model"] == "test-model" and 0 < json["max_tokens"] <= 512
+        calls.append((json["messages"][0]["content"], headers["x-api-key"]))
+        if outcome == "timeout":
+            raise httpx.ReadTimeout("Provider unavailable")
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Private answer"}],
+                "stop_reason": "end_turn" if outcome == "success" else "max_tokens",
+            },
+        )
+
+    monkeypatch.setattr(providers, "probe", passed)
+    monkeypatch.setattr(httpx.AsyncClient, "post", invoke)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "ff_ai_paid_calls", False)
+    published = client.post(
+        f"{ROOT}/{key}/checks",
+        headers=owner,
+        json={"confirm_provider_call": True, "publish_on_success": True},
+    )
+    assert published.status_code == 200
+    consent = f"{ROOT}/{key}/consent"
+    allow = {"allow_one_call": True}
+    denied = client.post(consent, headers=owner, json=allow)
+    assert denied.status_code == 409
+    monkeypatch.setattr(settings, "ff_ai_paid_calls", True)
+    denied = client.post(consent, headers=buyer, json=allow)
+    assert denied.status_code == 404
+    granted = client.post(consent, headers=owner, json=allow)
+    assert granted.status_code == 200, granted.text
+    assert catalog(client)[key]["paid_available"]
+    q = client.post(
+        "/v1/ai-models/quotes",
+        headers=buyer,
+        json={"request_id": str(uuid4()), "offer_ids": [key]},
+    ).json()
+    qid = q["id"]
+    url = f"/v1/ai-models/quotes/{qid}/execute"
+    body = {
+        "offer_id": key,
+        "confirmed_acp": "13.00",
+        "prompt": "Private prompt",
+        "confirm_external_review_48h": True,
+    }
+
+    async def fund():
+        async with SessionLocal.begin() as s:
+            quote = await s.get(AIModelQuote, qid)
+            acc = await ledger.get_or_create_account(
+                s, "user", UUID(str(quote.buyer_id))
+            )
+            await ledger.append_event(
+                s,
+                LedgerEventTypeEnum.deposit,
+                "ACP",
+                Decimal(13),
+                dst_account_id=acc.id,
+            )
+
+    asyncio.run(fund())
+    revoked = client.post(consent, headers=owner, json={"allow_one_call": False})
+    assert revoked.status_code == 200
+    denied = client.post(url, headers=buyer, json=body)
+    assert denied.status_code == 409
+    granted = client.post(consent, headers=owner, json=allow)
+    denied = client.post(
+        url, headers=buyer, json={**body, "confirm_external_review_48h": False}
+    )
+    assert denied.status_code == 403
+    result = client.post(url, headers=buyer, json=body)
+    assert result.status_code == 200, result.text
+    replay = client.post(url, headers=buyer, json=body)
+    assert replay.status_code == 409
+    assert calls == [("Private prompt", SECRET)]
+    assert not catalog(client)[key]["paid_available"]
+    orders = "/v1/ai-models/orders"
+    assert client.get(orders, headers=owner).json() == []
+    assert client.get(orders, headers=buyer).json() == [result.json()]
+    ok = outcome == "success"
+    assert result.json()["status"] == ("review" if ok else "refunded")
+    assert result.json()["answer"] == ("Private answer" if ok else None)
+
+    async def check():
+        async with SessionLocal.begin() as s:
+            row = await s.get(AIModelOrder, qid)
+            assert "Private" not in str(row.history) + str(row.result_box)
+            note = await s.scalar(
+                select(NotificationEvent).where(
+                    NotificationEvent.dedupe_key == f"ai-order:{qid}:{row.status}"
+                )
+            )
+            assert note and "Private" not in str(note.payload_json)
+
+    asyncio.run(check())
+    notes = client.get("/v1/notifications", headers=buyer).json()
+    note = next(n for n in notes if n["payload"].get("quote_id") == qid)
+    read_url = f"/v1/notifications/{note['id']}/read"
+    denied = client.post(read_url, headers=owner)
+    assert denied.status_code == 404
+    marked = client.post(read_url, headers=buyer)
+    assert marked.status_code == 204
+    if ok:
+        accepted = client.post(
+            f"{orders}/{qid}/decision", headers=buyer, json={"action": "accept"}
+        )
+        assert accepted.json()["status"] == "paid"
+
+
+@pytest.mark.parametrize(
+    ("fail_all", "expire", "bundle"),
+    [
+        (False, False, False),
+        (False, True, False),
+        (True, False, False),
+        (False, False, True),
+        (False, True, True),
+        (False, False, "stats"),
+        (False, True, "stats"),
+        (False, False, "subscription"),
+    ],
+)
+def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
+    import asyncio
+    from decimal import Decimal
+    from uuid import UUID
+
+    from app.config import get_settings
+    from app.db.models import AIModelQuote, LedgerEventTypeEnum
+    from app.db.session import SessionLocal
+    from app.services import ai_execution, ledger, paid_workflows
+
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+
+    async def passed(*args):
+        return True
+
+    monkeypatch.setattr(providers, "probe", passed)
+    buyer = register(client)
+    ids = []
+    owners = []
+    for i in range(3):
+        owner, _, oid = make_offer(client, SECRET + str(i))
+        owners.append(owner)
+        ids.append(oid)
+        p = client.post(
+            f"{ROOT}/{oid}/checks",
+            headers=owner,
+            json={"confirm_provider_call": True, "publish_on_success": True},
+        )
+        assert p.status_code == 200
+        budget = client.post(
+            f"{ROOT}/{oid}/budget", headers=owner, json={"calls": i + 1}
+        )
+        assert budget.json()["calls_left"] == i + 1
+    a, b, c = ids
+    quotes = "/v1/ai-models/quotes"
+
+    def quote(steps):
+        return client.post(
+            quotes, headers=buyer, json={"request_id": str(uuid4()), "offer_ids": steps}
+        ).json()["id"]
+
+    key = quote([a, c])
+
+    async def setup():
+        async with SessionLocal.begin() as s:
+            q = await s.get(AIModelQuote, key)
+            alt = await s.get(AIModelQuote, backup_key)
+            sellers = {
+                o["id"]: o["seller"] for o in q.terms["offers"] + alt.terms["offers"]
+            }
+            accounts = [
+                await ledger.get_or_create_account(s, "user", UUID(str(uid)))
+                for uid in [q.buyer_id, *(sellers[x] for x in ids)]
+            ]
+            await ledger.append_event(
+                s,
+                LedgerEventTypeEnum.deposit,
+                "ACP",
+                Decimal(29 if bundle else 28),
+                dst_account_id=accounts[0].id,
+            )
+            return [x.id for x in accounts]
+
+    backup_key = quote([b])
+    accounts = asyncio.run(setup())
+
+    async def balances():
+        async with SessionLocal.begin() as s:
+            return [
+                (await ledger.balance_for_account(s, aid, "ACP")).get("ACP", 0)
+                for aid in accounts
+            ]
+
+    before = asyncio.run(balances())
+    final_text = "final"
+    calls = []
+
+    async def invoke(secret, model, prompt):
+        calls.append((secret, prompt))
+        if secret == SECRET + "0" or fail_all:
+            return None
+        return "intermediate" if secret == SECRET + "1" else final_text
+
+    monkeypatch.setattr(ai_execution, "invoke", invoke)
+    body = {
+        "confirmed_acp": "26",
+        "confirm_external_review_48h": True,
+        "steps": [
+            {"offer_id": a, "fallback_id": b, "instruction": "draft"},
+            {"offer_id": c, "instruction": "edit"},
+        ],
+    }
+    path = f"{quotes}/{key}/workflow"
+    if bundle:
+        from app.services.compute_pilot import word_counts
+
+        monkeypatch.setattr(get_settings(), "ff_compute_orders", True)
+        import os
+
+        operation = "stats" if bundle in ("stats", "subscription") else "coder"
+        physical = (
+            operation == "stats"
+            and not expire
+            and os.getenv("TEST_ANCAP_SERVER") == "1"
+        )
+        live_coder = (
+            operation == "coder" and not expire and os.getenv("TEST_LOCAL_CODER") == "1"
+        )
+        if physical:
+            from scripts import compute_agent
+
+            monkeypatch.setenv("ANCAP_ISOLATED", "1")
+            monkeypatch.setenv("ANCAP_QWEN", "1")
+            final_text = compute_agent.infer(
+                "The ANCAP public test used two computers. Both returned valid results.",
+                "gpu",
+                "coder",
+            )
+            print("Local GPU output characters", len(final_text))
+        recipes = "/v1/ai-models/recipes"
+        recipe = client.post(
+            recipes,
+            headers=owners[0],
+            json={"steps": body["steps"], "price_eur": "0.01"},
+        ).json()["id"]
+        assert (
+            client.get(recipes + "/" + recipe, headers=buyer).json()["price_eur"]
+            == "0.01"
+        )
+        nodes = {}
+        for owner in owners[1:]:
+            base = "/v1/compute/nodes"
+            n = client.post(base, headers=owner, json={"name": operation}).json()
+            url = base + "/" + n["id"]
+            h = {"Authorization": "", "X-Node-Token": n["token"]}
+            nodes[n["id"]] = (url, h, owner)
+            metrics = {
+                "cpu_percent": 10,
+                "cpu_count": 4,
+                "ram_total_mb": 8192,
+                "ram_used_mb": 256,
+                "catalog_v2": True,
+                "coder": True,
+                "gpu_count": 1,
+                "gpu_percent": 10,
+            }
+            if physical:
+                with monkeypatch.context() as ctx:
+                    ctx.setenv("ANCAP_SERVER_CPU", "1" if owner == owners[2] else "0")
+                    import time
+
+                    for attempt in range(6):
+                        metrics = compute_agent.metrics()
+                        print("server" if owner == owners[2] else "local", metrics)
+                        if metrics["cpu_percent"] < 90:
+                            break
+                        time.sleep(2)
+                    assert metrics["cpu_percent"] < 90, (
+                        "Host too busy for a paid compute offer"
+                    )
+            assert (
+                client.post(url + "/heartbeat", headers=h, json=metrics).status_code
+                == 204
+            )
+            work = client.post(url + "/work", headers=h).json()
+            assert (
+                client.post(
+                    url + "/work/" + work["id"],
+                    headers=h,
+                    json={
+                        "lease_id": work["lease_id"],
+                        "counts": compute_agent.isolated_count(
+                            work["text"], "benchmark", server=owner == owners[2]
+                        )
+                        if physical
+                        else word_counts(work["text"]),
+                    },
+                ).json()["status"]
+                == "verified"
+            )
+            assert (
+                client.post(
+                    url + "/offer",
+                    headers=owner,
+                    json={
+                        "operation": operation,
+                        "price_eur": "0.02",
+                        "allow_bundle": True,
+                    },
+                ).status_code
+                == 204
+            )
+        match = client.get(
+            f"/v1/compute/match?bundle=true&operation={operation}&max_eur=0.02",
+            headers=buyer,
+        ).json()
+        tail = {
+            k: match[k] for k in ("node_id", "backup_id", "operation", "charge_acp")
+        }
+        assert {tail["node_id"], tail["backup_id"]} == set(nodes)
+        if physical:
+            tail["node_id"], tail["backup_id"] = nodes
+        body.update(
+            recipe_id=recipe,
+            confirmed_acp="29",
+            compute={**tail, "consent_public": True},
+        )
+        assert (
+            client.post(
+                path,
+                headers=buyer,
+                json={**body, "compute": {**tail, "consent_public": False}},
+            ).status_code
+            == 409
+        )
+        assert (
+            client.post(
+                path,
+                headers=buyer,
+                json={
+                    **body,
+                    "steps": [
+                        {**body["steps"][0], "instruction": "tampered"},
+                        body["steps"][1],
+                    ],
+                },
+            ).status_code
+            == 409
+        )
+    rejected = client.post(path, headers=buyer, json={**body, "confirmed_acp": "25"})
+    assert rejected.status_code == 409
+    repeated = quote([a, a])
+    denied = client.post(
+        f"{quotes}/{repeated}/workflow",
+        headers=buyer,
+        json={**body, "steps": [body["steps"][0]] * 2},
+    )
+    assert denied.status_code == 409 and not calls
+    if bundle == "subscription":
+        from app.db.models import WorkflowSubscription
+        from app.services import workflow_market
+
+        catalog_path = recipes + "/" + recipe
+        published = client.post(
+            catalog_path + "/publication",
+            headers=owners[0],
+            json={"public": True, "title": "Scheduled Compute"},
+        )
+        assert published.status_code == 200
+        subscription = {
+            "request_id": str(uuid4()),
+            "publication": published.json()["publication"],
+            "interval_hours": 1,
+            "runs": 1,
+            "per_run": "29",
+            "cap_acp": "29",
+            "confirm_external_review_48h": True,
+            "compute": body["compute"],
+        }
+
+        def subscribe(data):
+            return client.post(
+                catalog_path + "/subscriptions", headers=buyer, json=data
+            )
+
+        assert (
+            subscribe(
+                {
+                    **subscription,
+                    "compute": {**body["compute"], "consent_public": False},
+                }
+            ).status_code
+            == 409
+        )
+        assert subscribe({**subscription, "cap_acp": "28"}).status_code == 409
+        assert subscribe(subscription).status_code == 200
+        assert subscribe(subscription).status_code == 200
+
+        async def launch():
+            async with SessionLocal.begin() as s:
+                row = await s.get(WorkflowSubscription, subscription["request_id"])
+                row.next_at = providers.now()
+            await workflow_market.schedule_due(2)
+            async with SessionLocal.begin() as s:
+                row = await s.get(WorkflowSubscription, subscription["request_id"])
+                assert row.remaining == 0 and row.used_acp == Decimal(29)
+                return row.last_quote_id
+
+        key = asyncio.run(launch())
+        assert key
+        path = f"{quotes}/{key}/workflow"
+        asyncio.run(paid_workflows.run(key))
+    elif not fail_all:
+        original_claim = paid_workflows.claim
+
+        async def stop_after_checkpoint(key, index, oid, lease):
+            if index == 1:
+                raise RuntimeError("Simulated worker restart")
+            return await original_claim(key, index, oid, lease)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(paid_workflows, "claim", stop_after_checkpoint)
+            with pytest.raises(RuntimeError, match="Simulated worker restart"):
+                client.post(path, headers=buyer, json=body)
+
+        async def check_checkpoint():
+            from app.db.models import AIModelOrder
+
+            async with SessionLocal.begin() as s:
+                row = await s.get(AIModelOrder, key)
+                assert row.routing["executed"] == [b]
+                assert "intermediate" not in str(row.routing)
+                row.ready_at = providers.now() - timedelta(seconds=1)
+
+        asyncio.run(check_checkpoint())
+        asyncio.run(paid_workflows.drain())
+    else:
+        started = client.post(path, headers=buyer, json=body)
+        assert started.status_code == 202, started.text
+    replay = client.post(path, headers=buyer, json=body)
+    assert replay.status_code == 409
+    asyncio.run(paid_workflows.run(key))
+    order = client.get("/v1/ai-models/orders", headers=buyer).json()[0]
+    assert calls[:2] == [(SECRET + "0", "draft"), (SECRET + "1", "draft")]
+    for i, owner in enumerate(owners):
+        left = client.get(ROOT, headers=owner).json()[0]["calls_left"]
+        assert left == i + int(i == 2 and fail_all)
+    if bundle:
+        assert order["status"] == "reserved" and Decimal(order["charge_acp"]) == 29
+
+        async def resume():
+            from app.db.models import AIModelOrder
+
+            async with SessionLocal.begin() as s:
+                row = await s.get(AIModelOrder, key)
+                row.ready_at = providers.now() - timedelta(seconds=1)
+            await paid_workflows.run(key)
+
+        summary = "Summary"
+        for role in ("node_id", "backup_id"):
+            url, h, owner = nodes[tail[role]]
+            job = client.post(url + "/work", headers=h).json()
+            assert job["kind"] == operation and job["text"] == final_text
+            if role == "node_id" and not expire:
+                assert client.delete(url, headers=owner).status_code == 204
+                asyncio.run(resume())
+                continue
+            if live_coder:
+                from scripts.compute_agent import infer
+
+                monkeypatch.setenv("ANCAP_QWEN", "1")
+                summary = infer(job["text"], job["device"], job["kind"])
+                print("Local Coder result", job["device"], len(summary))
+            payload = (
+                {"counts": {}}
+                if role == "node_id" or expire
+                else {"answer": summary, "device": job["device"]}
+            )
+            if operation == "stats":
+                import json
+
+                from app.services.compute_catalog import evaluate
+
+                expected_stats = evaluate("stats", final_text)
+                counts = (
+                    compute_agent.isolated_count(job["text"], "stats", server=True)
+                    if physical
+                    else expected_stats
+                )
+                if physical:
+                    assert owner == owners[2] and counts == expected_stats
+                    print("Server CPU result", counts)
+                payload = {"counts": {"words": 0} if expire else counts}
+                summary = (
+                    final_text + "\n\n" + json.dumps(expected_stats, sort_keys=True)
+                )
+            result = client.post(
+                url + "/work/" + job["id"],
+                headers=h,
+                json={**payload, "lease_id": job["lease_id"]},
+            )
+            assert result.json()["status"] == ("failed" if expire else "submitted")
+            asyncio.run(resume())
+        order = client.get("/v1/ai-models/orders", headers=buyer).json()[0]
+        if expire:
+            assert order["status"] == "refunded" and asyncio.run(balances()) == before
+            return
+        assert order["status"] == "review" and order["answer"] == summary
+        for _ in range(2):
+            assert (
+                client.post(
+                    f"/v1/ai-models/orders/{key}/decision",
+                    headers=buyer,
+                    json={"action": "accept"},
+                ).json()["status"]
+                == "paid"
+            )
+        receipt = client.get("/v1/ai-models/orders", headers=buyer).json()[0]["bundle"]
+        assert receipt["attempts"] == 2
+        assert receipt["node_id"] == tail["backup_id"]
+        assert Decimal(receipt["fee_acp"]) == Decimal("2.85")
+        network = client.get("/v1/ai-models/network-income").json()
+        assert network["paid_orders"] >= 1
+        assert Decimal(network["turnover_acp"]) >= 2
+        assert Decimal(network["payout_acp"]) >= Decimal("1.90")
+        assert Decimal(network["fee_acp"]) >= Decimal("0.10")
+        expected = [-29, Decimal("0.85"), Decimal("11.70"), Decimal("11.70")]
+        expected[1 + owners.index(owner)] += Decimal("1.90")
+        assert [
+            x - y for x, y in zip(asyncio.run(balances()), before, strict=True)
+        ] == expected
+        return
+    if fail_all:
+        assert len(calls) == 2 and order["status"] == "refunded"
+        assert asyncio.run(balances()) == before
+    else:
+        assert calls[2:] == [(SECRET + "2", "edit\n\nintermediate")]
+        assert order["executed_offers"] == [b, c] and order["answer"] == "final"
+        for _ in range(2):
+            paid = client.post(
+                f"/v1/ai-models/orders/{key}/decision",
+                headers=buyer,
+                json={"action": "accept"},
+            )
+            assert paid.json()["status"] == "paid"
+        after = asyncio.run(balances())
+        assert [x - y for x, y in zip(after, before, strict=True)] == [
+            -26,
+            0,
+            Decimal("11.70"),
+            Decimal("11.70"),
+        ]
+        import os
+
+        from app.services.compute_pilot import word_counts
+        from scripts.compute_agent import infer
+
+        monkeypatch.setattr(get_settings(), "ff_compute_orders", True)
+        seller = owners[0]
+        base = "/v1/compute"
+        node = client.post(
+            base + "/nodes", headers=seller, json={"name": "Local"}
+        ).json()
+        h = {"Authorization": "", "X-Node-Token": node["token"]}
+        path = base + "/nodes/" + node["id"]
+        metrics = {
+            "cpu_percent": 10,
+            "cpu_count": 4,
+            "ram_total_mb": 8192,
+            "ram_used_mb": 1000,
+            "catalog_v2": True,
+            "qwen": True,
+            "gpu_count": 1,
+            "gpu_percent": 15,
+        }
+        if not expire and os.getenv("TEST_LOCAL_QWEN") == "1":
+            from scripts.compute_agent import metrics as sample
+
+            monkeypatch.setenv("ANCAP_ISOLATED", "1")
+            monkeypatch.setenv("ANCAP_QWEN", "1")
+            metrics = sample()
+        assert (
+            client.post(path + "/heartbeat", headers=h, json=metrics).status_code == 204
+        )
+        job = client.post(path + "/work", headers=h).json()
+        proof = client.post(
+            path + "/work/" + job["id"],
+            headers=h,
+            json={"lease_id": job["lease_id"], "counts": word_counts(job["text"])},
+        )
+        assert proof.json()["status"] == "verified"
+        assert (
+            client.post(
+                path + "/offer",
+                headers=seller,
+                json={"operation": "qwen", "price_eur": "0.02"},
+            ).status_code
+            == 204
+        )
+        body = {
+            "operation": "qwen",
+            "workflow_id": key,
+            "request_id": str(uuid4()),
+            "confirmed_acp": 2,
+            "consent_public": True,
+            "node_id": node["id"],
+            "public_text": "final",
+        }
+        orders = base + "/orders"
+        assert (
+            client.post(
+                orders, headers=buyer, json={**body, "public_text": "changed"}
+            ).status_code
+            == 409
+        )
+        order = client.post(orders, headers=buyer, json=body).json()
+        assert order["status"] == "queued"
+        job = client.post(path + "/work", headers=h).json()
+        assert job["text"] == "final"
+        if not expire and os.getenv("TEST_LOCAL_QWEN") == "1":
+            print("Local Qwen device", job["device"])
+        answer = (
+            infer(job["text"], job["device"])
+            if not expire and os.getenv("TEST_LOCAL_QWEN") == "1"
+            else "Local summary"
+        )
+        result = {
+            "lease_id": job["lease_id"],
+            "device": job["device"],
+            "answer": answer,
+        }
+        submit = path + "/work/" + order["id"]
+        assert (
+            client.post(
+                submit,
+                headers=h,
+                json={**result, "device": "cpu" if job["device"] == "gpu" else "gpu"},
+            ).status_code
+            == 409
+        )
+        assert client.post(submit, headers=h, json=result).json()["status"] == "review"
+        assert asyncio.run(balances())[1] == after[1]
+        accept = orders + "/" + order["id"] + "/accept"
+        assert client.post(accept, headers=seller).status_code == 409
+        if expire:
+            from app.services import compute_orders
+
+            future = compute_orders.now() + timedelta(hours=49)
+            monkeypatch.setattr(compute_orders, "now", lambda: future)
+
+            async def sweep():
+                async with SessionLocal.begin() as s:
+                    await compute_orders.sweep(s)
+
+            asyncio.run(sweep())
+            assert (
+                client.get(orders + "/" + order["id"], headers=buyer).json()["status"]
+                == "refunded"
+            )
+            assert asyncio.run(balances()) == after
+            return
+        for _ in range(2):
+            assert client.post(accept, headers=buyer).json()["status"] == "paid"
+        end = asyncio.run(balances())
+        assert end[0] == after[0] - 2 and end[1] == after[1] + Decimal("1.90")
 
 
 def test_listing_access(client, offer):
@@ -111,7 +1014,9 @@ def test_probe_publish_expiry_and_revoke(client, offer, monkeypatch):
     params["publish_on_success"] = True
     assert client.post(path, headers=owner, json=params).json()["status"] == "published"
     public = catalog(client)[key]
+    assert public["paid_available"] is False
     assert set(public) == {
+        "paid_available",
         "id",
         "model",
         "price_eur",
@@ -182,3 +1087,332 @@ def test_failed_recheck_hides_listing(client, offer, monkeypatch):
         res = client.post(path, headers=owner, json=params)
         assert res.json()["status"] == "failed"
         assert SECRET not in res.text and key not in catalog(client)
+
+
+def test_parallel_repeat_and_synthesis(client, offer, monkeypatch):
+    import asyncio
+    from decimal import Decimal
+    from uuid import UUID
+
+    from app.config import get_settings
+    from app.db.models import AIModelQuote, LedgerEventTypeEnum
+    from app.db.session import SessionLocal
+    from app.services import ai_execution, ledger
+
+    owner, _, listing = offer
+    buyer = register(client)
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+
+    async def passed(*args):
+        return True
+
+    monkeypatch.setattr(providers, "probe", passed)
+    assert (
+        client.post(
+            f"{ROOT}/{listing}/checks",
+            headers=owner,
+            json={"confirm_provider_call": True, "publish_on_success": True},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"{ROOT}/{listing}/budget", headers=owner, json={"calls": 10}
+        ).status_code
+        == 200
+    )
+
+    async def fund(key):
+        async with SessionLocal.begin() as s:
+            q = await s.get(AIModelQuote, key)
+            acc = await ledger.get_or_create_account(s, "user", UUID(str(q.buyer_id)))
+            await ledger.append_event(
+                s,
+                LedgerEventTypeEnum.deposit,
+                "ACP",
+                Decimal(130),
+                dst_account_id=acc.id,
+            )
+
+    def metrics(user):
+        r = client.get("/v1/compute/network", headers=user)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    for i, mode in enumerate(("parallel", "parallel", "synthesis", "parallel")):
+        gate = asyncio.Event()
+        calls = []
+
+        async def invoke(secret, model, prompt, gate=gate, calls=calls, i=i):
+            calls.append(prompt)
+            if prompt == "A":
+                await asyncio.wait_for(gate.wait(), 5)
+                return "first"
+            if prompt == "B":
+                gate.set()
+                return "second" if i != 3 else None
+            assert prompt == "merge\n\n[1] first\n\n[2] second"
+            return "combined"
+
+        monkeypatch.setattr(ai_execution, "invoke", invoke)
+        steps = [
+            {"offer_id": listing, "instruction": x}
+            for x in (["A", "B", "merge"] if mode == "synthesis" else ["A", "B"])
+        ]
+        url = "/v1/ai-models/quotes"
+        key = client.post(
+            url,
+            headers=buyer,
+            json={"request_id": str(uuid4()), "offer_ids": [listing] * len(steps)},
+        ).json()["id"]
+        if not i:
+            asyncio.run(fund(key))
+        body = {
+            "mode": mode,
+            "steps": steps,
+            "confirmed_acp": 13 * len(steps),
+            "confirm_external_review_48h": True,
+        }
+        if i == 1:
+            from app.db.models import AIModelOrder
+            from app.services import paid_workflows
+
+            original = paid_workflows.claim
+
+            async def interrupted(key, index, oid, lease, original=original):
+                if index == 1:
+                    raise RuntimeError("Interrupted branch")
+                return await original(key, index, oid, lease)
+
+            gate.set()
+            with monkeypatch.context() as patch:
+                patch.setattr(paid_workflows, "claim", interrupted)
+                with pytest.raises(RuntimeError, match="Interrupted branch"):
+                    client.post(f"{url}/{key}/workflow", headers=buyer, json=body)
+
+            async def recover(key):
+                async with SessionLocal.begin() as s:
+                    saved = await s.get(AIModelOrder, key)
+                    assert "0" in saved.routing["branches"] and "first" not in str(
+                        saved.routing["branches"]
+                    )
+                    saved.ready_at = providers.now() - timedelta(seconds=1)
+                await paid_workflows.run(key)
+
+            asyncio.run(recover(key))
+        else:
+            response = client.post(f"{url}/{key}/workflow", headers=buyer, json=body)
+            assert response.status_code == 202, response.text
+        row = next(
+            r
+            for r in client.get("/v1/ai-models/orders", headers=buyer).json()
+            if r["quote_id"] == key
+        )
+        assert row["mode"] == mode and len(calls) == len(steps)
+        if i == 3:
+            assert row["status"] == "refunded" and not row["answer"]
+            break
+        assert row["answer"] == ("combined" if i == 2 else "[1] first\n\n[2] second")
+        assert metrics(buyer)["my_paid"] == i
+        for _ in range(2):
+            assert (
+                client.post(
+                    f"/v1/ai-models/orders/{key}/decision",
+                    headers=buyer,
+                    json={"action": "accept"},
+                ).json()["status"]
+                == "paid"
+            )
+
+    async def buyer_id():
+        async with SessionLocal() as s:
+            return str((await s.get(AIModelQuote, key)).buyer_id)
+
+    endpoint = "/v1/compute/network/demand"
+    monkeypatch.setattr(get_settings(), "platform_admin_emails", "")
+    monkeypatch.setattr(get_settings(), "platform_admin_user_ids", "")
+    assert client.get(endpoint, headers=buyer).status_code == 503
+    monkeypatch.setattr(
+        get_settings(), "platform_admin_user_ids", asyncio.run(buyer_id())
+    )
+    assert client.get(endpoint, headers=owner).status_code == 403
+    response = client.get(endpoint, headers=buyer)
+    assert response.status_code == 200
+    overall = response.json()
+    assert overall["repeats"] >= 1 and overall["returning_buyers"] >= 1
+    report = metrics(buyer)
+    assert (
+        report["my_paid"] == 3
+        and report["my_repeats"] == report["my_repeat_workflows"] == 1
+    )
+    assert Decimal(report["my_repeat_acp"]) == 26 and metrics(owner)["my_paid"] == 0
+
+
+def test_public_workflow_subscription(client, offer, monkeypatch):
+    import asyncio
+    from decimal import Decimal
+    from uuid import UUID
+
+    from app.config import get_settings
+    from app.db.models import (
+        AIModelQuote,
+        AIProviderListing,
+        LedgerEventTypeEnum,
+        WorkflowSubscription,
+    )
+    from app.db.session import SessionLocal
+    from app.services import ai_execution, ledger, paid_workflows, workflow_market
+
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    owner, _, listing = offer
+    other, _, second = make_offer(client, SECRET + "2")
+    author = register(client)
+    buyer = register(client)
+
+    async def passed(*args):
+        return True
+
+    async def invoke(*args):
+        return "Delivered"
+
+    monkeypatch.setattr(providers, "probe", passed)
+    monkeypatch.setattr(ai_execution, "invoke", invoke)
+    for seller, oid in [(owner, listing), (other, second)]:
+        assert (
+            client.post(
+                f"{ROOT}/{oid}/checks",
+                headers=seller,
+                json={"confirm_provider_call": True, "publish_on_success": True},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                f"{ROOT}/{oid}/budget", headers=seller, json={"calls": 8}
+            ).status_code
+            == 200
+        )
+    base = "/v1/ai-models"
+    recipe = client.post(
+        base + "/recipes",
+        headers=author,
+        json={
+            "steps": [{"offer_id": listing, "instruction": "private instruction"}] * 2,
+            "price_eur": "0.01",
+        },
+    ).json()["id"]
+    path = base + "/recipes/" + recipe
+
+    def catalog_rows():
+        result = client.get(base + "/market", headers={"Authorization": ""})
+        assert "private instruction" not in result.text
+        return {r["id"]: r for r in result.json()}
+
+    assert recipe not in catalog_rows()
+    publication = {"public": True, "title": "Public workflow"}
+    assert (
+        client.post(path + "/publication", headers=buyer, json=publication).status_code
+        == 409
+    )
+    pub = client.post(path + "/publication", headers=author, json=publication).json()[
+        "publication"
+    ]
+    assert Decimal(catalog_rows()[recipe]["total_acp"]) == 27
+    quote = client.post(
+        base + "/quotes",
+        headers=buyer,
+        json={"request_id": str(uuid4()), "offer_ids": [listing]},
+    ).json()
+
+    async def setup():
+        async with SessionLocal.begin() as s:
+            q = await s.get(AIModelQuote, quote["id"])
+            acc = await ledger.get_or_create_account(s, "user", UUID(str(q.buyer_id)))
+            await ledger.append_event(
+                s,
+                LedgerEventTypeEnum.deposit,
+                "ACP",
+                Decimal(100),
+                dst_account_id=acc.id,
+            )
+            cheaper = await s.get(AIProviderListing, second)
+            cheaper.price_eur = Decimal("0.09")
+
+    asyncio.run(setup())
+    optimized = client.post(
+        base + "/optimize",
+        headers=buyer,
+        json={"offer_ids": [listing, listing], "priority": "price"},
+    ).json()
+    assert Decimal(optimized["saving_acp"]) >= 8
+    request = {
+        "request_id": str(uuid4()),
+        "publication": pub,
+        "interval_hours": 24,
+        "runs": 2,
+        "per_run": 27,
+        "cap_acp": 54,
+        "confirm_external_review_48h": True,
+    }
+
+    def subscribe(**changes):
+        return client.post(
+            path + "/subscriptions", headers=buyer, json={**request, **changes}
+        )
+
+    assert subscribe(cap_acp=53).status_code == 409
+    assert subscribe(confirm_external_review_48h=False).status_code == 409
+    for _ in range(2):
+        assert subscribe().json()["id"] == request["request_id"]
+    assert subscribe(request_id=str(uuid4())).status_code == 409
+
+    async def due(key, change=False):
+        async with SessionLocal.begin() as s:
+            row = await s.get(WorkflowSubscription, key)
+            row.next_at = providers.now() - timedelta(seconds=5)
+            if change:
+                provider = await s.get(AIProviderListing, listing)
+                provider.price_eur = Decimal("0.14")
+        await asyncio.gather(
+            workflow_market.schedule_due(2), workflow_market.schedule_due(2)
+        )
+
+    def status():
+        return client.get(base + "/subscriptions", headers=buyer).json()[0]
+
+    assert status()["last_quote_id"] is None
+    asyncio.run(due(request["request_id"]))
+    key = status()["last_quote_id"]
+    assert key and status()["remaining"] == 1 and Decimal(status()["used_acp"]) == 27
+    asyncio.run(paid_workflows.drain())
+    asyncio.run(due(request["request_id"]))
+    assert status()["last_quote_id"] == key
+    assert (
+        client.post(
+            base + "/orders/" + key + "/decision",
+            headers=buyer,
+            json={"action": "accept"},
+        ).json()["status"]
+        == "paid"
+    )
+    assert catalog_rows()[recipe]["author"]["paid"] == 1
+    assert catalog_rows()[recipe]["providers"][0]["paid"] >= 1
+    for who, amount in [(owner, "23.4"), (author, "0.85"), (buyer, "0")]:
+        assert Decimal(
+            client.get(base + "/earnings", headers=who).json()["total_acp"]
+        ) == Decimal(amount)
+    asyncio.run(due(request["request_id"], True))
+    assert status()["pause_reason"] == "price"
+    assert status()["status"] == "paused" and status()["remaining"] == 1
+    cancel = base + "/subscriptions/" + request["request_id"]
+    assert client.delete(cancel, headers=author).status_code == 409
+    assert client.delete(cancel, headers=buyer).json()["status"] == "cancelled"
+    asyncio.run(due(request["request_id"]))
+    assert status()["last_quote_id"] == key
+    assert (
+        client.post(
+            path + "/publication", headers=author, json={"public": False}
+        ).status_code
+        == 200
+    )
+    assert recipe not in catalog_rows()

@@ -15,6 +15,212 @@ const offer = {
   per_request: { charge_acp: "13.00", racp_equivalent: "130.00", fee_acp: "1.30", provider_acp: "11.70" },
 };
 
+for (const action of ["accept", "dispute"]) {
+  test("paid request and " + action, async ({ page }) => {
+    let status = "";
+    const order = () => ({ status, quote_id: "quote", charge_acp: "13.00", model: "test-model",
+      created_at: "2026-12-01T10:00:00Z", due_at: "2026-12-03T10:00:00Z", answer: "A private answer" });
+    await page.route("**/v1/**", route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const ok = (json: unknown) => route.fulfill({ json });
+      if (path.endsWith("/users/me")) return ok({ id: "buyer", email: "buyer@example.test", display_name: "Buyer" });
+      if (path.endsWith("/ai-models")) return ok([{ ...offer, paid_available: true }]);
+      if (path.endsWith("/workflow-ops")) return ok({ connections: [] });
+      if (path.endsWith("/ai-providers")) return ok([]);
+      if (path.endsWith("/compute/orders")) return ok({items:[{id:"compute-test",operation:"stats",status:"paid",counts:{words:7}}]});
+      if (path.endsWith("/orders")) return ok(status ? [order()] : []);
+      if (path.endsWith("/quotes")) return ok({ id: "quote", status: "current", estimate: offer.per_request });
+      if (path.endsWith("/quote/execute")) {
+        expect(request.postDataJSON()).toEqual({ offer_id: "listing", confirmed_acp: "13.00",
+          prompt: "My question", confirm_external_review_48h: true,compute_order_id:action==="accept"?"compute-test":undefined });
+        status = "review";
+        return ok(order());
+      }
+      if (path.endsWith("/quote/decision")) {
+        expect(request.postDataJSON().action).toBe(action);
+        status = action === "accept" ? "paid" : "disputed";
+        return ok(order());
+      }
+      return ok({ items: [] });
+    });
+    await page.goto("/ai/models");
+    await page.getByText("Ask this model", { exact: true }).click();
+    await page.getByLabel("Your question").fill("My question");
+    if(action==="accept"){
+      await page.locator("article").getByRole("button",{name:/Attach verified/}).click();
+      await page.locator("article").getByLabel("Attach verified Compute result").selectOption("compute-test");
+      await expect(page.locator("article")).toContainText('"words":7');
+    }
+    await page.locator("article").getByLabel(/Send this text/).check();
+    await page.getByRole("button", { name: /Reserve 13/ }).click();
+    await expect(page.getByText("A private answer")).toBeVisible();
+    if (action === "accept") {
+      await page.getByRole("button", { name: /Accept and pay/ }).click();
+      await expect(page.locator("#orders")).toContainText("· Paid");
+    } else {
+      await page.locator("#orders summary").click();
+      await page.getByLabel("Reason for dispute").fill("Incorrect answer");
+      await page.getByRole("button", { name: "Dispute", exact: true }).click();
+      await expect(page.locator("#orders")).toContainText("· In dispute");
+    }
+  });
+}
+
+for(const bundled of ["","coder","stats"]) test("workflow confirms the total and named fallback before submission "+bundled, async ({ page }) => {
+  let submitted = false;
+  await page.route("**/v1/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const ok = (json: unknown) => route.fulfill({ json });
+    if (path.endsWith("/users/me")) return ok({ id: "buyer", email: "buyer@example.test", display_name: "Buyer" });
+    if (path.endsWith("/workflow-ops")) return ok({ connections: [] });
+    if (path.endsWith("/ai-models")) return ok(["alpha","beta","gamma"].map(id => ({...offer,id,paid_available:true})));
+    if (path.endsWith("/quotes")) {
+      expect(request.postDataJSON().offer_ids).toEqual(["alpha","gamma"]);
+      return ok({ id:"quote",status:"current",estimate:{charge_acp:"26.00"} });
+    }
+    if(path.endsWith("/recipes/sample"))return ok({id:"sample",price_eur:"0.01",author_id:"author",steps:[{offer_id:"alpha",fallback_id:"beta",instruction:"Draft"},{offer_id:"gamma",fallback_id:null,instruction:"Edit"}]});
+    if(path.endsWith("/compute/match"))return ok({node_id:"first",backup_id:"second",charge_acp:"2.00"});
+    if (path.endsWith("/quote/workflow")) {
+      expect(request.postDataJSON()).toEqual({ confirmed_acp:bundled?"29":"26.00",confirm_external_review_48h:true,
+        ...(bundled?{recipe_id:"sample",compute:{operation:bundled,node_id:"first",backup_id:"second",charge_acp:"2.00",consent_public:true}}:{}),
+        steps:[{offer_id:"alpha",fallback_id:"beta",instruction:"Draft"},{offer_id:"gamma",fallback_id:null,instruction:"Edit"}] });
+      submitted=true;
+      return ok({});
+    }
+    if (path.endsWith("/orders") && submitted) return ok([{quote_id:"quote",model:"Workflow",status:"review",
+      executed_offers:["beta","gamma"],created_at:"2026-12-01T10:00:00Z",answer:"Final",charge_acp:"26.00"}]);
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("Workflow · 2–5").click();
+  await page.getByLabel("Step execution").selectOption("synthesis");
+  await expect(page.getByText(/Add a third step/)).toBeVisible();
+  await page.getByLabel("Step execution").selectOption("parallel");
+  await expect(page.getByText(/Send each provider/)).toBeVisible();
+  await page.getByLabel("Step execution").selectOption("sequential");
+  await page.getByLabel("Step 1").selectOption("alpha");
+  await page.getByLabel("Step 2").selectOption("gamma");
+  await page.getByLabel("Backup").first().selectOption("beta");
+  await page.getByLabel("Instruction 1").fill("Draft");
+  await page.getByLabel("Instruction 2").fill("Edit");
+  if(bundled){
+    await page.getByLabel("Recipe ID").fill("sample");
+    await page.getByText("Load by ID").click();
+    await expect(page.getByText(/Author · author/)).toBeVisible();
+    await expect(page.getByLabel("Instruction 1")).toBeDisabled();
+    await page.getByLabel("Final processing").selectOption(bundled);
+    await page.getByText("Find compute nodes").click();
+    await page.getByLabel(/Send the public AI answer/).check();
+  }
+  const submit=page.getByRole("button",{name:bundled?"Reserve €0.29 · 29 ACP":"Reserve €0.26 · 26 ACP"});
+  await expect(submit).toBeDisabled();
+  await page.getByLabel(/Forward the previous/).check();
+  await submit.click();
+  await expect(page.locator("#orders")).toContainText("beta → gamma");
+});
+
+test("compute seller grants one job and buyer confirms public input",async ({page})=>{
+  let price:string|null=null,paid=false;
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me"))return ok({id:"buyer",email:"node@example.test",display_name:"Node owner"});
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/compute/nodes"))return ok([{id:"mine",name:"Desktop",enabled:true,online:true,verified_jobs:0,estimated_acp:"0.00",trading_enabled:true,price_eur:price,latency_ms:450,valid_until:"2099-01-01T10:00:00Z"}]);
+    if(path.endsWith("/compute/network"))return ok({online:4,idle:2,cpu_threads:8,gpus:1,free_ram_mb:8192,queued:2,running:1,offers:{count:2},min_eur:{count:"0.02"},my_paid:5,my_repeats:3,my_repeat_acp:"78",my_repeat_workflows:1,my_unclassified:0});
+    if(path.endsWith("/mine/offer")){
+      if(req.postDataJSON().price_eur)expect(req.postDataJSON().floor_eur).toBe("0.02");
+      price=req.postDataJSON().price_eur;
+      return route.fulfill({status:204});
+    }
+    if(path.endsWith("/compute/trials"))return ok({id:"trial",status:"running"});
+    if(path.endsWith("/compute/trials/trial"))return ok({id:"trial",status:"verified",result:18});
+    if(path.endsWith("/compute/match")){
+      expect(new URL(req.url()).searchParams.get("policy")).toBe("reliability");
+      return ok({node_id:"other",price_eur:"0.02",charge_acp:"2.00",latency_ms:300,reliability:80,completed:6,refunded:1});
+    }
+    if(path.endsWith("/compute/orders")){
+      if(req.method()==="POST"){
+        expect(req.postDataJSON()).toMatchObject({node_id:"other",confirmed_acp:"2.00",public_text:"One one",consent_public:true});
+        paid=true;
+        return ok({});
+      }
+      return ok({enabled:true,items:paid?[{id:"receipt",status:"paid",counts:{one:2}}]:[]});
+    }
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("My compute nodes").click();
+  await expect(page.getByText("Repeat runs · 3 · 78 ACP")).toBeVisible();
+  await page.getByLabel(/Load-based floor/).fill("0.02");
+  await page.getByLabel("Price in EUR · fee 5%").fill("0.04");
+  page.once("dialog", dialog=>dialog.accept());
+  await page.getByRole("button",{name:"Offer one job"}).click();
+  await page.getByRole("button",{name:/Withdraw offer/}).click();
+  await expect(page.getByRole("button",{name:"Offer one job"})).toBeVisible();
+  await page.getByLabel("Priority").selectOption("reliability");
+  await page.getByRole("button",{name:"Find node"}).click();
+  await expect(page.getByText("Reliability · 80% · 6/7")).toBeVisible();
+  await page.getByLabel("Public word count").fill("One one");
+  await page.getByLabel(/I agree to send public text/).check();
+  await page.getByRole("button",{name:"Reserve 2.00 ACP"}).click();
+  await page.getByText("Paid · receipt").click();
+  await expect(page.getByText("one · 2")).toBeVisible();
+  await page.getByRole("button",{name:"Run two-node AI test"}).click();
+  await expect(page.getByText("Verified · ReLU · 18")).toBeVisible({timeout:15000});
+});
+
+test("node owner can register, review telemetry and revoke", async ({page})=>{
+  let registered=false, enabled=true;
+  await page.route("**/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me")) return ok({id:"buyer",email:"node@example.test",display_name:"Node owner"});
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/compute/nodes/node")){enabled=false;return route.fulfill({status:204});}
+    if(path.endsWith("/compute/jobs"))return ok({id:"sample-test",status:"queued",attempts:0});
+    if(path.endsWith("/compute/jobs/sample-test"))return ok({id:"sample-test",status:"verified",attempts:1});
+    if(path.endsWith("/compute/nodes")){
+      if(route.request().method()==="POST"){registered=true;return ok({id:"node",token:"one-time-secret"});}
+      return ok(registered?[{id:"node",name:"Desktop",enabled,online:true,verified_jobs:1,estimated_acp:"0.95",
+        metrics:{cpu_count:8,cpu_percent:12,gpu_percent:null,ram_total_mb:4096,ram_used_mb:512}}]:[]);
+    }
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("My compute nodes").click();
+  await page.getByLabel("Node name").fill("Desktop");
+  await page.getByRole("button",{name:"Register",exact:true}).click();
+  await expect(page.getByText(/ANCAP_NODE_TOKEN=one-time-secret/)).toBeVisible();
+  await page.getByRole("button",{name:"Hide",exact:true}).click();
+  await expect(page.getByText(/one-time-secret/)).toHaveCount(0);
+  await expect(page.getByText("GPU · No signal")).toBeVisible();
+  await expect(page.getByText(/Estimated reward · 0.95 ACP/)).toBeVisible();
+  await page.getByRole("button",{name:"Queue public sample"}).click();
+  await expect(page.getByText("Queued · sample-test · 0/3")).toBeVisible();
+  await expect(page.getByText("Verified · sample-test · 1/3")).toBeVisible({timeout:15000});
+  page.once("dialog", dialog=>dialog.accept());
+  await page.getByRole("button",{name:"Revoke access"}).click();
+  await expect(page.getByText("Desktop · Revoked")).toBeVisible();
+});
+
+test("private order notice links to acceptance", async ({ page }) => {
+  await page.route("**/v1/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/users/me")) return route.fulfill({ json: { id: "buyer", email: "buyer@example.test", display_name: "Buyer" } });
+    if (path.endsWith("/notifications")) return route.fulfill({ json: [{
+      id: "notice", type: "ai_order_review", payload: { quote_id: "quote" },
+      priority: "normal", is_read: false, created_at: "2026-12-01T10:00:00Z",
+    }] });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto("/notifications");
+  await expect(page.getByText("Awaiting review", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open orders · quote/ })).toHaveAttribute("href", "/ai/models#orders");
+});
+
 test("Russian catalog can recover from a temporary API failure", async ({page}) => {
   await page.route("**/v1/**", route => {
     const url = new URL(route.request().url());
@@ -52,6 +258,8 @@ test("guest sees estimates and can page through the mobile catalog", async ({ pa
 
 test("offers stay private until explicit publication and can be removed", async ({page}) => {
   let status = "";
+  let allowed = false;
+  let remaining = 0;
   const checks: unknown[] = [];
   await page.route("**/v1/**", route => {
     const request = route.request();
@@ -67,7 +275,17 @@ test("offers stay private until explicit publication and can be removed", async 
         expect(request.postDataJSON()).toEqual({ connection_id: "connection", price_eur: "0.13" });
         status = "pending";
       }
-      return ok(status ? [{...offer, connection_id:"connection", status}] : []);
+      return ok(status ? [{...offer, connection_id:"connection", status, paid_enabled:true,
+        calls_left:remaining, paid_consent_at: allowed ? "2026-12-01T10:00:00Z" : null }] : []);
+    }
+    if (path.endsWith("/listing/budget")) {
+      remaining = request.postDataJSON().calls;
+      allowed = remaining > 0;
+      return ok({});
+    }
+    if (path.endsWith("/listing/consent")) {
+      allowed = request.postDataJSON().allow_one_call;
+      return ok({});
     }
     if (path.endsWith("/listing/checks")) {
       checks.push(request.postDataJSON());
@@ -91,10 +309,111 @@ test("offers stay private until explicit publication and can be removed", async 
   await expect(page.locator("main article")).toHaveCount(1);
   expect(checks).toEqual([false,true].map(publish_on_success => ({confirm_provider_call:true,publish_on_success})));
   page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", {name:"Allow one paid call"}).click();
+  await page.getByRole("button", {name:"Revoke permission"}).click();
+  await expect(page.getByRole("button", {name:"Allow one paid call"})).toBeVisible();
+  expect(allowed).toBe(false);
+  await page.getByLabel("Call limit").fill("7");
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", {name:"Allow calls"}).click();
+  await expect(page.getByText("Remaining · 7")).toBeVisible();
+  await page.getByRole("button", {name:"Revoke permission"}).click();
+  page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", {name:"Remove offer"}).click();
   await expect(page.getByLabel("Studio connection")).toBeVisible();
   await expect(page.locator("main article")).toHaveCount(0);
   await page.getByRole("link", {name:/Connect my AI/}).click();
   await expect(page).toHaveURL(/studio\?connect=anthropic/);
   await expect(page.locator('select').filter({has:page.locator('option[value="anthropic"]')})).toHaveValue("anthropic");
+});
+
+test("buyer approves a local summary of a paid workflow",async ({page})=>{
+  let status="";
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me"))return ok({id:"buyer",email:"node@example.test",display_name:"Node owner"});
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/ai-models/orders"))return ok([{quote_id:"source",status:"paid",answer:"Public draft",model:"AI",executed_offers:["a","b"],created_at:"2026-01-01"}]);
+    if(path.endsWith("/compute/match"))return ok({node_id:"other",price_eur:"0.02",charge_acp:"2.00",latency_ms:300});
+    if(path.endsWith("/receipt/accept")){status="paid";return ok({});}
+    if(path.endsWith("/compute/orders")){
+      if(req.method()==="POST"){
+        expect(req.postDataJSON()).toMatchObject({operation:"qwen",workflow_id:"source",public_text:"Public draft",consent_public:true});
+        status="review";
+      }
+      return ok({enabled:true,items:status?[{id:"receipt",status,answer:"Short summary",operation:"qwen",charge_acp:"2.00",device:"gpu",deadline:"2099-01-01"}]:[]});
+    }
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("My compute nodes").click();
+  await page.locator('select[name=operation]').last().selectOption("qwen");
+  await page.getByRole("button",{name:"Find node"}).click();
+  await page.locator("select").filter({has:page.locator('option[value=source]')}).selectOption("source");
+  await expect(page.locator("textarea[name=text]")).toHaveValue("Public draft");
+  await page.getByLabel(/Send this public text/).check();
+  await page.getByRole("button",{name:"Reserve 2.00 ACP"}).click();
+  await page.locator("summary").filter({hasText:"receipt"}).click();
+  await expect(page.getByText("gpu · Short summary")).toBeVisible();
+  await page.getByRole("button",{name:/Accept.*2.00 ACP/}).click();
+  await expect(page.getByText("Paid · receipt")).toBeVisible();
+});
+
+test("market quotes a bounded subscription, shows earnings and cancels",async({page})=>{
+  let active=false;
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me"))return ok({id:"buyer",email:"sample@example.test"});
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/ai-models/market"))return ok([{id:"draft",publication:"pub",title:"Weekly notes",mode:"parallel",author:{paid:3,refunded:1,rating:75},author_eur:"0.01",providers:[],steps:2,available:true,total_acp:"27.00"}]);
+    if(path.endsWith("/recipes/draft"))return ok({steps:[{instruction:"First",offer_id:"a"},{instruction:"Second",offer_id:"b"}]});
+    if(path.endsWith("/earnings"))return ok({total_acp:"5.1",lines:[{role:"ai",acp:"5.1",payments:2}]});
+    if(path.endsWith("/recipes/draft/subscriptions")){
+      expect(req.postDataJSON()).toMatchObject({runs:2,interval_hours:168,cap_acp:"54.00",publication:"pub",confirm_external_review_48h:true});
+      active=true;return ok({});
+    }
+    if(path.endsWith("/subscriptions/s1")){expect(req.method()).toBe("DELETE");active=false;return ok({})}
+    if(path.endsWith("/subscriptions"))return ok(active?[{id:"s1",recipe_id:"draft",status:"active",remaining:2,used_acp:"0",cap_acp:"54",next_at:"2027-01-01"}]:[]);
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("Inspect steps").click();
+  await page.getByLabel("Interval").selectOption("168");
+  page.once("dialog",d=>d.accept());
+  await page.getByText("Subscribe, cap 54.00 ACP").click();
+  await page.getByText("My publications, subscriptions and earnings").click();
+  await expect(page.getByText("Received · 5.10 ACP")).toBeVisible();
+  await page.getByText("Cancel subscription").click();
+  await expect(page.getByText("Cancel subscription")).toHaveCount(0);
+  expect(active).toBe(false);
+});
+
+test("optimizer previews cheaper providers without executing calls",async({page})=>{
+  let spent=false;
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me"))return ok({id:"buyer",email:"sample@example.test"});
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/ai-models"))return ok([{...offer,id:"original",paid_available:true}]);
+    if(path.endsWith("/optimize")){
+      expect(req.postDataJSON()).toEqual({offer_ids:["original","original"],priority:"price"});
+      return ok({saving_acp:"8",offers:[1,2].map(()=>({id:"reduced",price_eur:"0.09",latency_ms:25,model:offer.model,rating:90}))});
+    }
+    if(req.method()==="POST")spent=true;
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("Workflow · 2–5").click();
+  for(const n of [1,2])await page.getByLabel("Step "+n).selectOption("original");
+  await page.getByLabel("Selection priority").selectOption("price");
+  await page.getByText("Compare same-model offers").click();
+  await expect(page.getByText("Savings · 8 ACP")).toBeVisible();
+  await expect(page.getByLabel("Step 1")).toHaveValue("original");
+  await page.getByText("Apply and clear backups").click();
+  await expect(page.getByLabel("Step 1")).toHaveValue("reduced");
+  await expect(page.getByText("Reserve €0.18 · 18 ACP")).toBeDisabled();
+  expect(spent).toBe(false);
 });

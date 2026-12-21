@@ -3675,8 +3675,142 @@ class WorkflowConnection(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
 
 
+class ComputeNode(Base):
+    __tablename__ = "compute_nodes"
+    benchmark = Column(JSONB)
+    price_eur = Column(Numeric(8, 2))
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    owner_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False, index=True)
+    name = Column(String(64), nullable=False)
+    token_digest = Column(String(64), nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    seen_at = Column(DateTime(timezone=True))
+    metrics = Column(JSONB)
+
+
+class ComputeTrial(Base):
+    __tablename__ = "compute_trials"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    requester_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    first_id = Column(UUID(as_uuid=False), ForeignKey("compute_nodes.id"), nullable=False)
+    second_id = Column(UUID(as_uuid=False), ForeignKey("compute_nodes.id"), nullable=False)
+    deadline = Column(DateTime(timezone=True), nullable=False, index=True)
+    status = Column(String(16), nullable=False)
+    parts = Column(JSONB, nullable=False)
+    result = Column(Integer)
+
+
+class WorkflowSubscription(Base):
+    compute = Column(JSONB)
+    pause_reason = Column(String(24))
+    requested_runs = Column(Integer,nullable=False)
+    __tablename__ = "workflow_subscriptions"
+    id = Column(UUID(as_uuid=False), primary_key=True)
+    buyer_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    recipe_id = Column(UUID(as_uuid=False), ForeignKey("workflow_recipes.id"), nullable=False)
+    publication = Column(UUID(as_uuid=False), nullable=False)
+    interval_hours = Column(Integer, nullable=False)
+    remaining = Column(Integer, nullable=False)
+    cap_acp = Column(Numeric(24, 2), nullable=False)
+    used_acp = Column(Numeric(24, 2), nullable=False)
+    per_run = Column(Numeric(24, 2), nullable=False)
+    next_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    status = Column(String(16), nullable=False)
+    last_quote_id = Column(UUID(as_uuid=False), ForeignKey("ai_model_quotes.id"))
+    __table_args__ = (Index("ix_subscription_owner_recipe", "buyer_id", "recipe_id"),)
+
+
+class WorkflowRecipe(Base):
+    title = Column(String(100))
+    publication = Column(UUID(as_uuid=False))
+    __tablename__ = "workflow_recipes"
+    id = Column(UUID(as_uuid=False), primary_key=True)
+    author_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    steps = Column(JSONB, nullable=False)
+    price_eur = Column(Numeric(8, 2), nullable=False)
+
+
+class ComputeOrder(Base):
+    __tablename__ = "compute_orders"
+    id = Column(UUID(as_uuid=False), primary_key=True)
+    buyer_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False, index=True)
+    node_id = Column(UUID(as_uuid=False), ForeignKey("compute_nodes.id"), nullable=False, index=True)
+    owner_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    status = Column(String(16), nullable=False)
+    deadline = Column(DateTime(timezone=True), nullable=False, index=True)
+    lease_id = Column(UUID(as_uuid=False))
+    payload = Column(Text)
+    terms = Column(JSONB, nullable=False)
+    counts = Column(JSONB)
+
+    @property
+    def operation(self):
+        return self.terms.get("operation", "count")
+
+    @property
+    def answer(self):
+        return self.terms.get("answer")
+
+    @property
+    def device(self):
+        return self.terms.get("device")
+
+    @property
+    def workflow_id(self):
+        return self.terms.get("workflow_id")
+
+    @property
+    def charge_acp(self):
+        return Decimal(self.terms["gross"]).scaleb(-2)
+
+
+class ComputeJob(Base):
+    __tablename__ = "compute_jobs"
+    id = Column(UUID(as_uuid=False), primary_key=True)
+    requester_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    status = Column(String(16), nullable=False)
+    node_id = Column(UUID(as_uuid=False), ForeignKey("compute_nodes.id"), index=True)
+    lease_id = Column(UUID(as_uuid=False))
+    lease_until = Column(DateTime(timezone=True), index=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    reward = Column(JSONB)
+
+
+class AIModelOrder(Base):
+    __tablename__ = "ai_model_orders"
+    ready_at = Column(DateTime(timezone=True), index=True)
+    routing = Column(JSONB)
+    result_box = Column(Text)
+    quote_id = Column(UUID(as_uuid=False), ForeignKey("ai_model_quotes.id", ondelete="RESTRICT"), primary_key=True)
+    status = Column(String(16), nullable=False)
+    manual = Column(Boolean, nullable=False)
+    criteria = Column(String(500), nullable=False)
+    charge_acp = Column(Numeric(24, 2), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    due_at = Column(DateTime(timezone=True), index=True)
+    history = Column(JSONB, nullable=False)
+    __table_args__ = (
+        CheckConstraint("status IN ('reserved','review','disputed','paid','refunded')", name="ck_ai_order_status"),
+        CheckConstraint("charge_acp > 0", name="ck_ai_order_charge"),
+    )
+
+
+class AIModelQuote(Base):
+    __tablename__ = "ai_model_quotes"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    buyer_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    request_id = Column(UUID(as_uuid=False), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    terms = Column(JSONB, nullable=False)
+    __table_args__ = (UniqueConstraint("buyer_id", "request_id", name="uq_ai_quote_request"),)
+
+
 class AIProviderListing(Base):
     __tablename__ = "ai_provider_listings"
+    calls_left = Column(Integer, nullable=False, default=0, server_default="0")
+    paid_consent_at = Column(DateTime(timezone=True))
     id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
     connection_id = Column(UUID(as_uuid=False), ForeignKey("workflow_connections.id", ondelete="CASCADE"), nullable=False, unique=True)
     price_eur = Column(Numeric(12, 2), nullable=False)

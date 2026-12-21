@@ -33,5 +33,5 @@ async def list_my_notifications(
 
 @router.post("/{id}/read", status_code=204)
 async def mark_read(id: UUID, session: DbSession, user_id: str = Depends(require_auth)):
-    await mark_notification_read(session, notification_id=id)
+    await mark_notification_read(session, notification_id=id, recipient_user_id=UUID(user_id))
 

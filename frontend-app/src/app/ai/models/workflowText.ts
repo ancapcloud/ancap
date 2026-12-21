@@ -1,0 +1,72 @@
+export const workflowText = {
+  "en": {
+    "limit": "Call limit",
+    "grant": "Allow calls",
+    "left": "Remaining",
+    "warning": "Each attempt uses your Anthropic key at your expense, even on failure. Up to 2,000 input characters and 512 output tokens per call. The limit expires on recheck or expiry.",
+    "step": "Step",
+    "backup": "Backup",
+    "none": "No backup",
+    "instruction": "Instruction",
+    "add": "Add step",
+    "remove": "Remove step",
+    "share": "Forward the previous answer to the next seller. Use only selected backups at the same price and model. Keep each instruction plus previous answer within 2,000 characters or the order is refunded.",
+    "used": "Offers used"
+  },
+  "ru": {
+    "limit": "Лимит вызовов",
+    "grant": "Разрешить вызовы",
+    "left": "Осталось",
+    "warning": "Каждая попытка использует ваш ключ Anthropic за ваш счёт, даже при сбое. До 2 000 символов на входе и 512 токенов на выходе. Лимит действует до повторной проверки или истечения публикации.",
+    "step": "Шаг",
+    "backup": "Резервный исполнитель",
+    "none": "Без замены",
+    "instruction": "Инструкция",
+    "add": "Добавить шаг",
+    "remove": "Убрать шаг",
+    "share": "Передать ответ предыдущего шага следующему поставщику. Разрешить только выбранные замены с той же моделью и ценой. Если инструкция вместе с предыдущим ответом превышает 2 000 символов, заказ отменяется с возвратом.",
+    "used": "Использованные предложения"
+  },
+  "uk": {
+    "limit": "Ліміт викликів",
+    "grant": "Дозволити виклики",
+    "left": "Залишилось",
+    "warning": "Кожна спроба використовує ваш ключ Anthropic вашим коштом навіть у разі помилки. До 2 000 символів і 512 токенів відповіді. Ліміт діє до перевірки або завершення публікації.",
+    "step": "Крок",
+    "backup": "Резервний виконавець",
+    "none": "Без заміни",
+    "instruction": "Інструкція",
+    "add": "Додати крок",
+    "remove": "Прибрати крок",
+    "share": "Передати попередню відповідь наступному постачальнику. Лише вибрані заміни за тією ж ціною і моделлю. Якщо інструкція з попередньою відповіддю перевищує 2 000 символів, кошти повертаються.",
+    "used": "Використані пропозиції"
+  },
+  "de": {
+    "limit": "Aufruflimit",
+    "grant": "Aufrufe erlauben",
+    "left": "Verbleibend",
+    "warning": "Jeder Versuch nutzt Ihren Anthropic-Schlüssel auf Ihre Kosten, auch bei Fehlern. Bis 2.000 Zeichen und 512 Ausgabetoken. Gültig bis zur nächsten Prüfung oder zum Ablauf.",
+    "step": "Schritt",
+    "backup": "Ersatzanbieter",
+    "none": "Kein Ersatz",
+    "instruction": "Anweisung",
+    "add": "Schritt hinzufügen",
+    "remove": "Schritt entfernen",
+    "share": "Vorherige Antwort an nächsten Anbieter senden. Nur gewählte Alternativen mit gleichem Preis und Modell. Bei über 2.000 Zeichen inklusive vorheriger Antwort erfolgt eine Erstattung.",
+    "used": "Verwendete Angebote"
+  },
+  "zh-Hant": {
+    "limit": "呼叫上限",
+    "grant": "允許呼叫",
+    "left": "剩餘",
+    "warning": "每次嘗試均使用您的 Anthropic 金鑰，失敗仍可能計費。輸入上限 2,000 字元，輸出上限 512 個詞元。重新驗證或到期後失效。",
+    "step": "步驟",
+    "backup": "備用供應商",
+    "none": "不替換",
+    "instruction": "指令",
+    "add": "新增步驟",
+    "remove": "移除步驟",
+    "share": "將上一步的結果傳送給下一個供應商。僅使用所選同價格同模型的備援。含上一步答案超過 2,000 字元將退款。",
+    "used": "使用的方案"
+  }
+} as const;

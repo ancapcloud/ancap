@@ -41,7 +41,125 @@ class DraftEstimate(ModelEstimate):
     price_eur: Decimal
 
 
+class QuoteRequest(DraftEstimateRequest):
+    request_id: UUID
+
+
+class SavedQuote(QuoteRequest):
+    id: UUID
+    created_at: datetime
+    expires_at: datetime
+    status: Literal["current", "expired", "unavailable", "changed"]
+    estimate: DraftEstimate
+
+
+class OrderView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    quote_id: UUID
+    status: Literal["reserved", "review", "disputed", "paid", "refunded"]
+    manual: bool
+    criteria: str
+    charge_acp: Decimal
+    created_at: datetime
+    due_at: datetime | None
+
+
+class OpenDispute(OrderView):
+    reason: str
+    opened_at: datetime
+    receipt: UUID
+
+
+class OrderDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    action: Literal["accept", "dispute"]
+    reason: str | None = Field(default=None, min_length=1, max_length=500)
+
+
+class DisputeResolution(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    action: Literal["pay", "refund"]
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class PaidConsent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    allow_one_call: bool = Field(strict=True)
+
+
+class CallBudget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    calls: int = Field(strict=True, ge=0, le=100)
+
+
+class PaidStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    offer_id: UUID
+    fallback_id: UUID | None = None
+    instruction: str = Field(min_length=1, max_length=500)
+
+
+Mode = Literal["sequential", "parallel", "synthesis"]
+
+
+class Recipe(BaseModel):
+    mode: Mode = "sequential"
+    model_config = ConfigDict(extra="forbid")
+    steps: list[PaidStep] = Field(min_length=2, max_length=5)
+    price_eur: Decimal = Field(gt=0, le=10, decimal_places=2)
+
+
+class ComputeTail(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["qwen", "coder", "stats"]
+    node_id: UUID
+    backup_id: UUID | None = None
+    charge_acp: Decimal = Field(gt=0, decimal_places=2)
+    consent_public: bool = Field(strict=True)
+
+
+class PaidWorkflow(BaseModel):
+    mode: Mode = "sequential"
+    recipe_id: UUID | None = None
+    compute: ComputeTail | None = None
+    compute_order_id: UUID | None = None
+    model_config = ConfigDict(extra="forbid")
+    steps: list[PaidStep] = Field(min_length=2, max_length=5)
+    confirmed_acp: Decimal = Field(gt=0, decimal_places=2)
+    confirm_external_review_48h: bool = Field(strict=True)
+
+
+class PaidRequest(BaseModel):
+    compute_order_id: UUID | None = None
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    offer_id: UUID
+    confirmed_acp: Decimal = Field(gt=0, decimal_places=2)
+    prompt: str = Field(min_length=1, max_length=2000)
+    confirm_external_review_48h: bool = Field(strict=True)
+
+
+class BundleReceipt(BaseModel):
+    recipe_id: UUID | None
+    operation: Literal["qwen", "coder", "stats"] | None
+    node_id: UUID | None
+    attempts: int
+    ai_acp: Decimal
+    author_acp: Decimal
+    compute_acp: Decimal
+    fee_acp: Decimal | None
+
+
+class BuyerOrder(OrderView):
+    mode: Mode = "sequential"
+    bundle: BundleReceipt | None = None
+    executed_offers: list[UUID] = Field(default_factory=list)
+    answer: str | None
+    model: str
+    receipt: UUID | None
+
+
 class ModelOffer(BaseModel):
+    paid_available: bool = False
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     model: str
@@ -52,6 +170,9 @@ class ModelOffer(BaseModel):
 
 
 class ProviderView(BaseModel):
+    calls_left: int = 0
+    paid_consent_at: datetime | None = None
+    paid_enabled: bool = False
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     connection_id: UUID
@@ -60,3 +181,43 @@ class ProviderView(BaseModel):
     status: Literal["pending", "failed", "verified", "published", "expired"]
     checked_at: datetime | None
     latency_ms: int | None
+
+
+class Publication(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str | None = Field(default=None, min_length=3, max_length=100)
+    public: bool = Field(strict=True)
+
+
+class SubscriptionRequest(BaseModel):
+    compute: ComputeTail | None = None
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    publication: UUID
+    interval_hours: Literal[1, 24, 168]
+    runs: int = Field(ge=1, le=30, strict=True)
+    per_run: Decimal = Field(gt=0, decimal_places=2, max_digits=14)
+    cap_acp: Decimal = Field(gt=0, decimal_places=2, max_digits=14)
+    confirm_external_review_48h: bool = Field(strict=True)
+
+
+class SubscriptionView(BaseModel):
+    compute: ComputeTail | None = None
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    recipe_id: UUID
+    interval_hours: int
+    remaining: int
+    per_run: Decimal
+    cap_acp: Decimal
+    used_acp: Decimal
+    status: str
+    next_at: datetime
+    last_quote_id: UUID | None
+    pause_reason: str | None
+
+
+class OptimizeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    offer_ids: list[UUID] = Field(min_length=1, max_length=5)
+    priority: Literal["price", "reliability", "latency", "balanced"] = "balanced"

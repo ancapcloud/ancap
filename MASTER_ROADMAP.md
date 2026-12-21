@@ -1,5 +1,29 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] P1 Compute subscriptions with explicit public consent, fixed budget, approved primary and backup, and settlement aggregate. Live owner registration, offer renewal and production transaction remain open.
+
+[~] P1 opt-in public recipes, same-model price and performance comparison, outcome ratings, capped recurring orders and role-based income. Windows two-host pilot active with a local public-text queue. Production marketplace rollout and live seller validation remain open.
+
+[~] P1 concurrent text branches with ordered results or final synthesis, encrypted recovery, bounded Compute prices, capacity filters and paid-repeat analytics. Windows startup profiles are opt-in. Production registration and reboot validation remain open.
+
+[~] P1 bundled checkout. Immutable recipe IDs, author and provider shares, two approved Compute candidates, Qwen 2.5 3B and Coder 7B, one escrow and buyer receipt. Two-host ReLU and 29 ACP test settlement verified with local GPU output and ANCAP CPU failover. Live external-provider checkout remains open.
+
+[~] P1 paid workflow handoff to local Qwen 2.5 3B with explicit public consent, CPU/GPU selection and buyer-approved Compute payout. One physical host tested. Second LLM-capable host and live external workflow pending.
+
+[x] P1 Compute catalog, outcome-based ranking, buyer-authorized AI and Studio attachments and two-node fixed ReLU trial (migration 114). Physical multi-GPU inference remains unverified.
+
+[x] P1 Compute public word counts (migration 113). Randomized challenge, isolated Docker runner, live price matching, one-job authorization, ACP escrow, verified payouts and refunds behind FF_COMPUTE_ORDERS. Physical hardware attestation remains open.
+
+[x] P1 PostgreSQL workflow checkpoints and compute job leases (migration 112). Studio can launch paid text steps after explicit confirmation. Owner-scoped compute nodes, live resource snapshots, revocation and estimated rewards are available in the public-sample pilot.
+
+[x] P1 sequential paid text workflows in AI Marketplace (migration 111). Provider budgets, explicit same-price/model backups and actual seller payouts. Local two-process compute failover tested on a fixed public sample. See [pilot runbook](docs/COMPUTE_PILOT_RU.md).
+
+[x] P1 buyer-only AI quote snapshots and revalidation (migration 108).
+
+[x] P1 internal AI escrow, acceptance, dispute queue, refunds and settlement (migration 109).
+
+[x] P1 opt-in single-call Anthropic pilot (migration 110). Seller consent, response validation, encrypted delivery, buyer notifications and acceptance UI. Live verification pending.
+
 [x] [Marketplace roadmap](docs/MARKETPLACE_ROADMAP_RU.md) and server-side draft estimates for external step costs across batch rows.
 
 [x] Studio versions support per-step owned AI offers. Third-party listings can be compared in drafts only.

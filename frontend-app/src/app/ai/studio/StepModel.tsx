@@ -3,7 +3,7 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
 import { aiMarket } from "@/locales/aiMarket";
 
-type Offer = { id: string; model: string; price_eur: string; status?: string; connection_id?: string };
+type Offer = { id: string; model: string; price_eur: string; status?: string; connection_id?: string; paid_available?: boolean };
 type Choices = { own: Offer[]; external: Offer[]; failed: boolean };
 
 type Estimate = {
@@ -121,16 +121,24 @@ export function StepModel({ choices, connections, index, value, disabled, update
             {item.model} · {connections.find(conn => conn.id === item.connection_id)?.name}
           </option>)}
         </optgroup>}
-        {!!choices?.external.length && <optgroup label={draft}>
+        {!!choices?.external.length && <optgroup label={choices.external.some(o => o.paid_available) ? c.public : draft}>
           {choices.external.map(item => <option key={item.id} value={item.id}>
-            {item.model} · €{item.price_eur} · {item.id.slice(0,8)}
+            {item.model} · €{item.price_eur} · {item.id.slice(0,8)} · {item.paid_available ? "Workflow" : draft}
           </option>)}
         </optgroup>}
       </select>
     </label>
     {choices?.failed && <p className="mt-2 text-sm">{c.error}</p>}
     {value && choices && <p role="status" className="mt-2 text-sm leading-6">
-      {own ? ownHint : external ? externalHint : missing}
+      {own ? ownHint : external?.paid_available ? studioHint[lang] : external ? externalHint : missing}
     </p>}
   </div>;
 }
+
+const studioHint = {
+  en: "Choose paid models for 2–5 steps. Review the text before sending. Only the displayed instructions and previous answer are sent. No CSV, connectors or schedule. Max 500 characters per instruction.",
+  ru: "Выберите платные модели для 2–5 шагов. Перед отправкой проверьте текст. Передаются только показанные инструкции и предыдущий ответ. Без CSV, подключений и расписания. До 500 символов на инструкцию.",
+  uk: "Виберіть платні моделі для 2–5 кроків. Перевірте текст. Надсилаються лише показані інструкції та попередня відповідь. Без CSV, підключень і розкладу. До 500 символів.",
+  de: "Für 2–5 Schritte bezahlte Modelle wählen. Nur angezeigte Anweisungen und vorige Antwort werden gesendet. Ohne CSV, Verbindungen und Zeitplan. Höchstens 500 Zeichen je Anweisung.",
+  "zh-Hant": "請為 2–5 個步驟選擇付費模型。僅傳送顯示的指令和前一步的回答。不含 CSV、連線或排程。每條指令最多 500 字元。",
+};

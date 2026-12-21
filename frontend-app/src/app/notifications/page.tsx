@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { Navigation } from "@/components/Navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { growthNotifications } from "@/lib/api";
+import Link from "next/link";
+import { useLanguage } from "@/components/LanguageProvider";
+import { paid } from "../ai/models/paid";
 
 type Notification = {
   id: string;
@@ -17,6 +20,14 @@ type Notification = {
 };
 
 export default function NotificationsPage() {
+  const { lang } = useLanguage();
+  const t = paid[lang];
+  const orderLabels: Record<string, string> = {
+    ai_order_review: t.review,
+    ai_order_paid: t.paid,
+    ai_order_disputed: t.disputed,
+    ai_order_refunded: t.refunded,
+  };
   const { isAuthenticated, isLoading } = useAuth();
   const router = useRouter();
   const [items, setItems] = useState<Notification[]>([]);
@@ -65,14 +76,16 @@ export default function NotificationsPage() {
             {items.map((n) => (
               <div key={n.id} className="card" style={{ padding: 12, opacity: n.is_read ? 0.7 : 1 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-                  <div style={{ fontWeight: 700 }}>{n.type}</div>
+                  <div style={{ fontWeight: 700 }}>{Object.hasOwn(orderLabels, n.type) ? orderLabels[n.type] : n.type}</div>
                   <div style={{ color: "var(--text-muted)", fontSize: 12 }}>
                     {new Date(n.created_at).toLocaleString()} · {n.priority}
                   </div>
                 </div>
-                <pre style={{ marginTop: 8, fontSize: 12, overflowX: "auto" }}>
+                {Object.hasOwn(orderLabels, n.type) ? <div className="my-2 break-all">
+                  <Link className="underline" href="/ai/models#orders">{t.open} · {String(n.payload?.quote_id ?? "")}</Link>
+                </div> : <pre style={{ marginTop: 8, fontSize: 12, overflowX: "auto" }}>
                   {JSON.stringify(n.payload || {}, null, 2)}
-                </pre>
+                </pre>}
                 {!n.is_read && (
                   <button className="btn btn-primary" onClick={() => markRead(n.id)} style={{ marginTop: 8 }}>
                     Mark read

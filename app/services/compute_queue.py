@@ -1,0 +1,241 @@
+"""Public benchmark queue. Rewards are estimates, never ledger credits."""
+
+import hashlib
+import secrets
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from uuid import uuid4
+
+from fastapi import HTTPException
+from sqlalchemy import Integer, cast, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+
+from app.config import get_settings
+from app.db.models import ComputeJob as Job
+from app.db.models import ComputeNode as Node
+from app.db.models import ComputeOrder
+from app.services.compute_pilot import SAMPLE, word_counts
+from app.services.marketplace_quote import QuoteLine, allocate
+
+
+def now():
+    return datetime.now(UTC)
+
+
+def digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+async def register(s, user, name):
+    token = secrets.token_urlsafe(32)
+    row = Node(owner_id=str(user), name=name, token_digest=digest(token))
+    s.add(row)
+    await s.flush()
+    return {"id": row.id, "token": token}
+
+
+async def nodes(s, user):
+    from app.services import compute_catalog
+    from app.services.compute_orders import price_for
+
+    earnings = dict(
+        (
+            await s.execute(
+                select(
+                    ComputeOrder.node_id,
+                    func.sum(cast(ComputeOrder.terms["net"].astext, Integer)),
+                )
+                .where(
+                    ComputeOrder.owner_id == str(user), ComputeOrder.status == "paid"
+                )
+                .group_by(ComputeOrder.node_id)
+            )
+        ).all()
+    )
+    rows = await s.execute(
+        select(
+            Node,
+            func.count(Job.id),
+            func.sum(cast(Job.reward["net_units"].astext, Integer)),
+        )
+        .outerjoin(Job, (Job.node_id == Node.id) & (Job.status == "verified"))
+        .where(Node.owner_id == str(user))
+        .group_by(Node.id)
+        .order_by(Node.name, Node.id)
+    )
+    rows = rows.all()
+    scores = await compute_catalog.ratings(s, [n.id for n, _, _ in rows])
+    return [
+        {
+            **compute_catalog.summary(scores, n),
+            "id": n.id,
+            "name": n.name,
+            "enabled": n.enabled,
+            "latency_ms": (n.benchmark or {}).get("latency_ms"),
+            "valid_until": (n.benchmark or {}).get("until")
+            if (n.benchmark or {}).get("latency_ms")
+            else None,
+            "earned_acp": Decimal(earnings.get(n.id, 0)).scaleb(-2),
+            "price_eur": n.price_eur,
+            "current_eur": price_for(n),
+            "floor_eur": (n.benchmark or {}).get("floor") if n.price_eur else None,
+            "trading_enabled": get_settings().ff_compute_orders,
+            "metrics": n.metrics,
+            "seen_at": n.seen_at,
+            "online": bool(
+                n.enabled and n.seen_at and n.seen_at > now() - timedelta(seconds=90)
+            ),
+            "verified_jobs": count,
+            "estimated_acp": Decimal(total or 0).scaleb(-2),
+        }
+        for n, count, total in rows
+    ]
+
+
+async def revoke(s, user, key):
+    row = await s.scalar(
+        select(Node)
+        .where(Node.id == str(key), Node.owner_id == str(user))
+        .with_for_update()
+    )
+    if not row:
+        raise HTTPException(404, "Node not found")
+    row.enabled = False
+    row.price_eur = None
+    await s.execute(
+        update(ComputeOrder)
+        .where(
+            ComputeOrder.node_id == str(key),
+            ComputeOrder.status.in_(("queued", "running")),
+        )
+        .values(deadline=now())
+    )
+    await s.execute(
+        update(Job)
+        .where(Job.node_id == str(key), Job.status == "running")
+        .values(lease_until=now())
+    )
+
+
+async def authenticate(s, key, token):
+    node = await s.scalar(select(Node).where(Node.id == str(key)).with_for_update())
+    if (
+        not node
+        or not node.enabled
+        or not secrets.compare_digest(node.token_digest, digest(token))
+    ):
+        raise HTTPException(403, "Invalid node credential")
+    return node
+
+
+async def enqueue(s, user, key):
+    await s.execute(
+        insert(Job)
+        .values(
+            id=str(key),
+            requester_id=str(user),
+            created_at=now(),
+            status="queued",
+            attempts=0,
+        )
+        .on_conflict_do_nothing(index_elements=[Job.id])
+    )
+    return await read(s, user, key)
+
+
+async def read(s, user, key):
+    job = await s.scalar(
+        select(Job).where(Job.id == str(key), Job.requester_id == str(user))
+    )
+    if not job:
+        raise HTTPException(404, "Job not found")
+    return job
+
+
+async def expire(s):
+    await s.execute(
+        update(Job)
+        .where(Job.status == "running", Job.lease_until <= now(), Job.attempts >= 3)
+        .values(status="failed")
+    )
+
+
+async def claim(s, node):
+    from app.services.compute_trials import active
+
+    if await s.scalar(select(active(node.id))):
+        return None
+    if await s.scalar(
+        select(ComputeOrder.id).where(
+            ComputeOrder.node_id == node.id,
+            ComputeOrder.status.in_(("queued", "running")),
+        )
+    ):
+        return None
+    stamp = now()
+    if not node.seen_at or node.seen_at <= stamp - timedelta(seconds=90):
+        raise HTTPException(409, "Send a fresh heartbeat")
+    expired = (Job.status == "running") & (Job.lease_until <= stamp)
+    await expire(s)
+    active = await s.scalar(
+        select(Job.id).where(
+            Job.node_id == node.id, Job.status == "running", Job.lease_until > stamp
+        )
+    )
+    if active:
+        return None
+    job = await s.scalar(
+        select(Job)
+        .where(or_(Job.status == "queued", expired), Job.attempts < 3)
+        .order_by(Job.created_at, Job.id)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+    if not job:
+        return None
+    job.node_id = node.id
+    job.lease_id = str(uuid4())
+    job.lease_until = stamp + timedelta(seconds=60)
+    job.status = "running"
+    job.attempts += 1
+    await s.flush()
+    return {
+        "id": job.id,
+        "lease_id": job.lease_id,
+        "lease_until": job.lease_until,
+        "text": SAMPLE,
+    }
+
+
+async def complete(s, node, key, result):
+    job = await s.scalar(
+        select(Job)
+        .where(
+            Job.id == str(key),
+            Job.node_id == node.id,
+            Job.lease_id == str(result.lease_id),
+        )
+        .with_for_update()
+    )
+    if (
+        not job
+        or job.status not in ("running", "verified")
+        or (job.status == "running" and job.lease_until <= now())
+    ):
+        raise HTTPException(409, "Lease lost")
+    if job.status == "verified":
+        return job
+    if result.counts != word_counts(SAMPLE):
+        job.status = "queued" if job.attempts < 3 else "failed"
+    else:
+        job.status = "verified"
+        # Pilot reference rate: 1 ACP per verified sample, in hundredths.
+        (share,) = allocate([QuoteLine(str(node.owner_id), "compute", 100)])
+        job.reward = {
+            "estimate_only": True,
+            "gross_units": share.charge,
+            "fee_units": share.platform_fee,
+            "net_units": share.payout,
+        }
+    await s.flush()
+    return job

@@ -1,0 +1,191 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Operation = Literal["count", "stats", "lengths", "qwen", "coder"]
+
+
+class Registration(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=64)
+
+
+class Metrics(BaseModel):
+    catalog_v2: bool = False
+    coder: bool = False
+    qwen: bool = False
+    ai_trial: bool = False
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    cpu_percent: float = Field(ge=0, le=100)
+    cpu_count: int = Field(ge=1, le=65536)
+    ram_total_mb: int = Field(gt=0, le=10**10)
+    ram_used_mb: int = Field(ge=0)
+    gpu_percent: float | None = Field(default=None, ge=0, le=100)
+    gpu_count: int | None = Field(default=None, ge=0, le=1024)
+
+    @model_validator(mode="after")
+    def valid(self):
+        if self.ram_used_mb > self.ram_total_mb or (
+            self.gpu_percent is not None and not self.gpu_count
+        ):
+            raise ValueError("Invalid resource usage")
+        return self
+
+
+class NodeView(BaseModel):
+    floor_eur: Decimal | None = None
+    current_eur: Decimal | None = None
+    reliability: float | None = None
+    completed: int = 0
+    refunded: int = 0
+    operation: Operation = "count"
+    latency_ms: int | None = None
+    valid_until: datetime | None = None
+    price_eur: Decimal | None = None
+    earned_acp: Decimal = Decimal(0)
+    trading_enabled: bool = False
+    id: UUID
+    name: str
+    enabled: bool
+    online: bool
+    seen_at: datetime | None
+    metrics: Metrics | None
+    verified_jobs: int
+    estimated_acp: Decimal
+
+
+class Registered(BaseModel):
+    id: UUID
+    token: str
+
+
+class Enqueue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+
+
+class Result(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    lease_id: UUID
+    counts: dict[str, int] = Field(max_length=32)
+
+
+class JobView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    status: str
+    attempts: int
+    reward: dict | None
+
+
+class Assignment(BaseModel):
+    id: UUID
+    lease_id: UUID
+    lease_until: datetime
+    text: str
+
+
+class DemandView(BaseModel):
+    paid: int
+    repeats: int
+    repeat_acp: Decimal
+    buyers: int
+    returning_buyers: int
+    unclassified: int
+
+
+class NetworkView(BaseModel):
+    online: int
+    idle: int
+    cpu_threads: int
+    gpus: int
+    free_ram_mb: int
+    queued: int
+    running: int
+    offers: dict[str, int]
+    min_eur: dict[str, Decimal]
+    my_paid: int
+    my_repeats: int
+    my_repeat_acp: Decimal
+    my_repeat_workflows: int
+    my_unclassified: int
+
+
+class Price(BaseModel):
+    floor_eur: Decimal | None = Field(default=None, gt=0, le=10, decimal_places=2)
+    allow_bundle: bool = Field(default=False, strict=True)
+    operation: Operation = "count"
+    model_config = ConfigDict(extra="forbid")
+    price_eur: Decimal | None = Field(gt=0, le=10, decimal_places=2)
+
+
+class Match(BaseModel):
+    device: Literal["cpu", "gpu"]
+    free_ram_mb: int
+    cpu_threads: int
+    backup_id: UUID | None = None
+    reliability: float | None
+    completed: int
+    refunded: int
+    operation: Operation
+    node_id: UUID
+    price_eur: Decimal
+    charge_acp: Decimal
+    latency_ms: int
+
+
+class Purchase(BaseModel):
+    workflow_id: UUID | None = None
+    operation: Operation = "count"
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_id: UUID
+    node_id: UUID
+    confirmed_acp: Decimal = Field(gt=0, decimal_places=2)
+    public_text: str = Field(min_length=1, max_length=2000)
+    consent_public: bool = Field(strict=True)
+
+
+class OrderView(BaseModel):
+    charge_acp: Decimal
+    answer: str | None = None
+    device: Literal["cpu", "gpu"] | None = None
+    workflow_id: UUID | None = None
+    operation: Operation
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    status: str
+    deadline: datetime
+    counts: dict[str, int] | None
+
+
+class History(BaseModel):
+    enabled: bool
+    items: list[OrderView]
+
+
+class Work(Assignment):
+    device: Literal["cpu", "gpu"] | None = None
+    kind: str
+
+
+class Inference(Result):
+    counts: None = None
+    answer: str = Field(min_length=1, max_length=2000)
+    device: Literal["cpu", "gpu"]
+
+
+class Proof(Result):
+    counts: dict[str, Annotated[int, Field(strict=True, ge=0, le=20000)]] = Field(
+        max_length=32
+    )
+
+
+class TrialView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    deadline: datetime
+    status: str
+    result: int | None

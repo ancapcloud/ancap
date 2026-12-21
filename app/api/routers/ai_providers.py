@@ -1,20 +1,287 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 
-from app.api.deps import DbSession, require_auth
+from app.api.deps import (
+    CommittedDbSession,
+    DbSession,
+    require_auth,
+    require_platform_admin,
+)
 from app.schemas.ai_providers import (
+    BuyerOrder,
+    CallBudget,
+    DisputeResolution,
     DraftEstimate,
     DraftEstimateRequest,
     ModelOffer,
+    OpenDispute,
+    OptimizeRequest,
+    OrderDecision,
+    OrderView,
+    PaidConsent,
+    PaidRequest,
+    PaidWorkflow,
     ProviderCheck,
     ProviderCreate,
     ProviderView,
+    Publication,
+    QuoteRequest,
+    Recipe,
+    SavedQuote,
+    SubscriptionRequest,
+    SubscriptionView,
 )
+from app.services import ai_execution, ai_orders, ai_quotes, paid_workflows
 from app.services import ai_providers as providers
+from app.services import workflow_market as market
 from app.services.rate_limit import enforce_rate_limit
 
 router = APIRouter(tags=["AI Marketplace"])
+
+
+@router.get("/ai-models/market")
+async def recipe_catalog(
+    session: DbSession,
+    response: Response,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(24, ge=1, le=50),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return await market.catalog(session, offset, limit)
+
+
+@router.get("/ai-models/my-recipes")
+async def own_recipes(
+    session: DbSession, response: Response, user_id: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await market.owned(session, user_id)
+
+
+@router.post("/ai-models/recipes/{key}/publication")
+async def publish(
+    key: UUID,
+    body: Publication,
+    session: CommittedDbSession,
+    user_id: str = Depends(require_auth),
+):
+    return await market.publish(session, user_id, key, body)
+
+
+@router.post("/ai-models/optimize")
+async def optimize(
+    body: OptimizeRequest, session: DbSession, user_id: str = Depends(require_auth)
+):
+    await enforce_rate_limit(key=f"optimize:{user_id}", limit=20, window_seconds=60)
+    return await market.optimize(session, user_id, body)
+
+
+@router.get("/ai-models/network-income")
+async def network_income(session: DbSession, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return await market.network_income(session)
+
+
+@router.get("/ai-models/earnings")
+async def earnings(
+    session: DbSession, response: Response, user_id: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await market.earnings(session, user_id)
+
+
+@router.post("/ai-models/recipes/{key}/subscriptions", response_model=SubscriptionView)
+async def subscribe(
+    key: UUID,
+    body: SubscriptionRequest,
+    session: CommittedDbSession,
+    user_id: str = Depends(require_auth),
+):
+    return await market.subscribe(session, user_id, key, body)
+
+
+@router.get("/ai-models/subscriptions", response_model=list[SubscriptionView])
+async def schedules(
+    session: DbSession, response: Response, user_id: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await market.subscriptions(session, user_id)
+
+
+@router.delete("/ai-models/subscriptions/{key}", response_model=SubscriptionView)
+async def cancel(
+    key: UUID, session: CommittedDbSession, user_id: str = Depends(require_auth)
+):
+    return await market.cancel(session, user_id, key)
+
+
+@router.post("/ai-models/recipes", status_code=201)
+async def publish_recipe(
+    body: Recipe, session: CommittedDbSession, user_id: str = Depends(require_auth)
+):
+    from uuid import uuid4
+
+    from app.db.models import WorkflowRecipe
+
+    await enforce_rate_limit(key=f"recipe:{user_id}", limit=10, window_seconds=60)
+    ai_orders.require(
+        body.mode != "synthesis" or len(body.steps) >= 3,
+        "Synthesis needs two inputs and one final step",
+    )
+    key = str(uuid4())
+    session.add(
+        WorkflowRecipe(
+            id=key,
+            author_id=str(user_id),
+            steps={"mode": body.mode, "steps": body.model_dump(mode="json")["steps"]},
+            price_eur=body.price_eur,
+        )
+    )
+    return {"id": key}
+
+
+@router.get("/ai-models/recipes/{key}")
+async def load_recipe(
+    key: UUID, session: DbSession, user_id: str = Depends(require_auth)
+):
+    from app.db.models import WorkflowRecipe
+
+    row = await session.get(WorkflowRecipe, str(key))
+    ai_orders.require(row, "Recipe unavailable")
+    return {
+        "id": row.id,
+        "steps": row.steps if isinstance(row.steps, list) else row.steps["steps"],
+        "mode": "sequential" if isinstance(row.steps, list) else row.steps["mode"],
+        "author_id": row.author_id,
+        "price_eur": str(row.price_eur),
+    }
+
+
+@router.post("/ai-providers/{listing_id}/budget", response_model=ProviderView)
+async def call_budget(
+    listing_id: UUID,
+    body: CallBudget,
+    session: CommittedDbSession,
+    user_id: str = Depends(require_auth),
+):
+    return await ai_execution.consent(session, user_id, listing_id, body.calls)
+
+
+@router.post(
+    "/ai-models/quotes/{quote_id}/workflow", response_model=BuyerOrder, status_code=202
+)
+async def start_workflow(
+    quote_id: UUID,
+    body: PaidWorkflow,
+    tasks: BackgroundTasks,
+    user_id: str = Depends(require_auth),
+):
+    await enforce_rate_limit(key=f"paid-model:{user_id}", limit=10, window_seconds=60)
+    order = await paid_workflows.start(user_id, quote_id, body)
+    tasks.add_task(paid_workflows.run, quote_id)
+    return order
+
+
+@router.post("/ai-providers/{listing_id}/consent", response_model=ProviderView)
+async def paid_consent(
+    listing_id: UUID,
+    body: PaidConsent,
+    session: CommittedDbSession,
+    user_id: str = Depends(require_auth),
+):
+    return await ai_execution.consent(session, user_id, listing_id, body.allow_one_call)
+
+
+@router.post("/ai-models/quotes/{quote_id}/execute", response_model=BuyerOrder)
+async def execute_quote(
+    quote_id: UUID,
+    body: PaidRequest,
+    response: Response,
+    user_id: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    await enforce_rate_limit(key=f"paid-model:{user_id}", limit=10, window_seconds=60)
+    return await ai_execution.execute(user_id, quote_id, body)
+
+
+@router.get("/ai-models/orders", response_model=list[BuyerOrder])
+async def buyer_orders(
+    session: DbSession,
+    response: Response,
+    user_id: str = Depends(require_auth),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(25, ge=1, le=100),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await ai_execution.inbox(session, user_id, offset, limit)
+
+
+@router.get("/ai-models/disputes", response_model=list[OpenDispute])
+async def disputes(
+    session: DbSession,
+    response: Response,
+    operator: str = Depends(require_platform_admin),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(25, ge=1, le=100),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await ai_orders.disputes(session, operator, offset, limit)
+
+
+@router.get("/ai-models/orders/{quote_id}", response_model=OrderView)
+async def read_order(
+    quote_id: UUID,
+    session: DbSession,
+    response: Response,
+    user_id: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    _, order = await ai_orders.existing(session, quote_id, user_id)
+    return order
+
+
+@router.post("/ai-models/orders/{quote_id}/decision", response_model=OrderView)
+async def decide_order(
+    quote_id: UUID,
+    body: OrderDecision,
+    session: CommittedDbSession,
+    user_id: str = Depends(require_auth),
+):
+    return await ai_orders.decide(session, quote_id, user_id, body)
+
+
+@router.post("/ai-models/orders/{quote_id}/resolution", response_model=OrderView)
+async def resolve_order(
+    quote_id: UUID,
+    body: DisputeResolution,
+    session: CommittedDbSession,
+    operator: str = Depends(require_platform_admin),
+):
+    return await ai_orders.resolve(session, quote_id, operator, body)
+
+
+@router.post("/ai-models/quotes", response_model=SavedQuote)
+async def save_quote(
+    body: QuoteRequest,
+    session: CommittedDbSession,
+    response: Response,
+    user_id: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    await enforce_rate_limit(key=f"model-quote:{user_id}", limit=30, window_seconds=60)
+    return await ai_quotes.save(session, user_id, body)
+
+
+@router.get("/ai-models/quotes/{quote_id}", response_model=SavedQuote)
+async def read_quote(
+    quote_id: UUID,
+    session: DbSession,
+    response: Response,
+    user_id: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await ai_quotes.read(session, user_id, quote_id)
 
 
 @router.post("/ai-models/estimate", response_model=DraftEstimate)

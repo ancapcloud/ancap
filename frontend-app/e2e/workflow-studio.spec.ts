@@ -11,6 +11,46 @@ test.beforeEach(async ({ page, context }) => {
   });
 });
 
+test("Studio queues only confirmed text instructions and displays the buyer result", async ({page})=>{
+  let submitted=false;
+  await page.route("**/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me")) return ok({id:owner,email:"ui@example.test",display_name:"Owner"});
+    if(path.endsWith("/workflow-ops/capabilities")) return ok({workflow_slugs:["token-listing-pack"]});
+    if(path.endsWith("/workflow-store/templates")) return ok({items:[{slug:"token-listing-pack",title:"Listing pack",price:{amount:"10",currency:"ACP"}}]});
+    if(path.endsWith("/workflow-ops")) return ok({user_id:owner,projects:[project],connections:[],automations:[],runs:[]});
+    if(path.endsWith("/ai-models")) return ok(["alpha","beta"].map(id=>({id,model:"text",paid_available:true,price_eur:"0.15"})));
+    if(path.endsWith("/ai-models/quotes")) return ok({id:"order",status:"current",estimate:{charge_acp:"30.00"}});
+    if(path.endsWith("/compute/orders")) return ok({items:[{id:"result-id",status:"paid",operation:"lengths",counts:{4:3}}]});
+    if(path.endsWith("/order/workflow")){
+      const body=route.request().postDataJSON();
+      expect(body.compute_order_id).toBe("result-id");
+      expect(body.steps).toEqual([{offer_id:"alpha",instruction:"Draft",fallback_id:null},{offer_id:"beta",instruction:"Verify",fallback_id:null}]);
+      expect(JSON.stringify(body)).not.toContain("Brand evidence");
+      submitted=true;
+      return ok({});
+    }
+    if(path.endsWith("/orders") && submitted) return ok([{quote_id:"order",status:"review",answer:"Verified report",model:"text",charge_acp:"30.00",created_at:"2026-12-01T10:00:00Z"}]);
+    return ok([]);
+  });
+  await page.goto("/ai/studio");
+  await page.getByRole("button",{name:"Builder",exact:true}).click();
+  await page.getByRole("button",{name:"Add step",exact:true}).click();
+  await page.getByLabel("Step model 1").selectOption("alpha");
+  await page.getByLabel("Step model 2").selectOption("beta");
+  await page.getByText("Workflow · 2 · 30 ACP").click();
+  await page.getByLabel("Instruction 1").fill("Draft");
+  await page.getByLabel("Instruction 2").fill("Verify");
+  await page.getByRole("button",{name:/Attach verified/}).click();
+  await page.getByLabel("Attach verified Compute result").selectOption("result-id");
+  const reserve=page.getByRole("button",{name:/Reserve €0.30/});
+  await expect(reserve).toBeDisabled();
+  await page.getByLabel(/Forward the previous/).check();
+  await reserve.click();
+  await expect(page.locator("#orders")).toContainText("Verified report");
+});
+
 test("Studio explains authentication and mobile has no horizontal overflow", async ({ page }) => {
   await page.route("**/v1/users/me", route => route.fulfill({ status: 401, json: { detail: "Sign in" } }));
   await page.route("**/v1/workflow-ops/capabilities", route => route.fulfill({ json: { workflow_slugs: ["token-listing-pack"] } }));

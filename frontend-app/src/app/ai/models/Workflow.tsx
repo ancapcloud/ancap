@@ -1,0 +1,196 @@
+"use client";
+
+import { useState } from "react";
+import { useLanguage } from "@/components/LanguageProvider";
+import { apiFetch } from "@/lib/api";
+import { aiMarket } from "@/locales/aiMarket";
+import { paid } from "./paid";
+import { workflowText } from "./workflowText";
+import { Attachment, models } from "./ComputeTools";
+
+type Offer = { id: string; model: string; price_eur: string };
+const field = "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2";
+const blank = { offer_id: "", fallback_id: "", instruction: "" };
+
+export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; done: () => void; preset?: (typeof blank)[] }) {
+  const { lang } = useLanguage();
+  const t = workflowText[lang];
+  const c = paid[lang];
+  const [steps, setSteps] = useState(preset ?? [blank, blank]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [compute,attach]=useState("");
+  const ru=lang==="ru";
+  const [extra,setExtra]=useState<Offer[]>([]);
+  const offers=[...initial,...extra.filter(x=>!initial.some(v=>v.id===x.id))];
+  type Plan={offers:(Offer&{rating:number|null;latency_ms:number})[];saving_acp:string};
+  const [plan,setPlan]=useState<Plan|null>(null);
+  const [priority,setPriority]=useState("balanced");
+  async function optimize(){
+    setBusy(true);setError(false);setPlan(null);
+    try{
+      const data=await apiFetch("/ai-models/optimize",{method:"POST",body:JSON.stringify({offer_ids:steps.map(s=>s.offer_id),priority})});
+      if(!Array.isArray(data?.offers)||data.offers.length!==steps.length)throw Error();
+      setPlan(data);
+    }catch{setError(true)}finally{setBusy(false)}
+  }
+  const [mode,setMode]=useState("sequential");
+  const invalidMerge=mode==="synthesis"&&steps.length<3;
+  const [recipe,setRecipe]=useState<{id:string;price_eur:string;author_id:string}|null>(null);
+  const [recipeId,setRecipeId]=useState("");
+  const [price,setPrice]=useState("0.01");
+  const [model,setModel]=useState("");
+  const [tail,setTail]=useState<{node_id:string;backup_id?:string;charge_acp:string}|null>(null);
+  const [consent,setConsent]=useState(false);
+  const normalized=steps.map(s=>({...s,fallback_id:s.fallback_id||null,instruction:s.instruction.trim()}));
+  const complete=steps.every(s=>s.instruction.trim() && s.offer_id);
+  async function recipeAction(create:boolean){
+    if(create&&!window.confirm(ru?"Все инструкции станут доступны по ID. Не публикуйте секреты.":"Anyone with the ID can read all instructions. Do not publish secrets."))return;
+    setBusy(true);setError(false);setConfirmed(false);
+    try{
+      if(create){
+        const result=await apiFetch("/ai-models/recipes",{method:"POST",body:JSON.stringify({steps:normalized,price_eur:price,mode})});
+        setRecipeId(result.id);done();
+      }else{
+        const result=await apiFetch("/ai-models/recipes/"+encodeURIComponent(recipeId.trim()),{cache:"no-store"});
+        change(result.steps.map((s:typeof blank)=>({...s,fallback_id:s.fallback_id||""})));
+        setRecipe(result);setMode(result.mode||"sequential");
+      }
+    }catch{setError(true)}finally{setBusy(false)}
+  }
+  if (!offers.length) return null;
+  const selected = steps.map(s => offers.find(o => o.id === s.offer_id));
+  const amount = selected.reduce((sum,o) => sum + Math.round(Number(o?.price_eur || 0) * 100), 0);
+  const author=Math.round(Number(recipe?.price_eur||0)*100);
+  const total=amount+author+Number(tail?.charge_acp||0);
+  function change(next: typeof steps) {
+    setSteps(next);setPlan(null);setRecipe(null);setConsent(false);
+    setConfirmed(false);
+    setError(false);
+  }
+  function option(o: Offer) {
+    return <option key={o.id} value={o.id}>{o.model} · €{o.price_eur} · {o.id.slice(0,8)}</option>;
+  }
+  return <details className="my-5 rounded-2xl border border-[var(--border)] p-4">
+    <summary className="cursor-pointer text-lg font-semibold">{preset ? "Workflow · " + preset.length + " · " + amount + " ACP" : "Workflow · 2–5"}</summary>
+    <form className="mt-4 grid gap-4 text-sm" onSubmit={async event => {
+      event.preventDefault();
+      if (busy || invalidMerge || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
+      setBusy(true);
+      try {
+        const quote = await apiFetch("/ai-models/quotes", { method:"POST", body:JSON.stringify({
+          request_id:crypto.randomUUID(), offer_ids:steps.map(s => s.offer_id),
+        }) });
+        if (quote.status !== "current" || Number(quote.estimate.charge_acp) !== amount) throw Error();
+        await apiFetch("/ai-models/quotes/" + quote.id + "/workflow", {method:"POST",body:JSON.stringify({
+          steps:normalized,...(mode==="sequential"?{}:{mode}),
+          recipe_id:recipe?.id,
+          compute:tail?{operation:model,node_id:tail.node_id,backup_id:tail.backup_id,charge_acp:tail.charge_acp,consent_public:consent}:undefined,
+          confirmed_acp:recipe||tail?String(total):quote.estimate.charge_acp, confirm_external_review_48h:true,
+          compute_order_id:compute || undefined,
+        })});
+        change(preset ?? [blank, blank]);
+        attach("");setMode("sequential");setTail(null);setModel("");setRecipeId("");
+        document.getElementById("orders")?.scrollIntoView();
+      } catch {
+        setError(true);
+        setConfirmed(false);
+      } finally {
+        setBusy(false);
+        done();
+      }
+    }}>
+      <label>{ru?"Выполнение шагов":"Step execution"}
+        <select className={field} disabled={busy||!!recipe} value={mode} onChange={e=>{setMode(e.target.value);setConfirmed(false);setConsent(false)}}>
+          <option value="sequential">{ru?"Последовательно":"Sequential"}</option>
+          <option value="parallel">{ru?"Параллельно, показать все ответы":"Parallel, show all answers"}</option>
+          <option value="synthesis">{ru?"Параллельно, последний шаг объединяет ответы":"Parallel, last step combines answers"}</option>
+        </select>
+      </label>
+      {invalidMerge&&<p role="status">{ru?"Добавьте третий шаг для объединения ответов.":"Add a third step to combine answers."}</p>}
+      {steps.map((s,i) => {
+        const patch = (update: Partial<typeof blank>) => change(steps.map((item,k) => i === k ? {...item,...update} : item));
+        const primary = selected[i];
+        return <fieldset key={i} disabled={busy||!!recipe} className="grid min-w-0 gap-3 rounded-xl bg-[var(--bg)] p-3 sm:grid-cols-2">
+          <label>{t.step} {i+1}
+            <select className={field} disabled={!!preset} required value={s.offer_id} onChange={e => patch({offer_id:e.target.value,fallback_id:""})}>
+              <option value="">{aiMarket[lang].choose}</option>
+              {offers.map(option)}
+            </select>
+          </label>
+          <label>{t.backup}
+            <select className={field} value={s.fallback_id} onChange={e => patch({fallback_id:e.target.value})}>
+              <option value="">{t.none}</option>
+              {offers.filter(o => o.id !== s.offer_id && o.model === primary?.model && o.price_eur === primary.price_eur).map(option)}
+            </select>
+          </label>
+          <label className="sm:col-span-2">{t.instruction} {i+1}
+            <textarea required maxLength={500} className={field} value={s.instruction} onChange={e => patch({instruction:e.target.value})}/>
+          </label>
+        </fieldset>;
+      })}
+      {!preset && !recipe && <div className="flex flex-wrap gap-4">
+        {steps.length < 5 && <button type="button" disabled={busy} onClick={() => change([...steps,blank])}>+ {t.add}</button>}
+        {steps.length > 2 && <button type="button" disabled={busy} onClick={() => change(steps.slice(0,-1))}>− {t.remove}</button>}
+      </div>}
+      {!preset&&!recipe&&<fieldset disabled={busy} className="grid gap-3 rounded-xl border p-3">
+        <legend>{ru?"Подбор поставщиков ИИ":"AI provider selection"}</legend>
+        <select className={field} aria-label={ru?"Критерий подбора":"Selection priority"} value={priority} onChange={e=>{setPriority(e.target.value);setPlan(null)}}>
+          <option value="balanced">{ru?"Баланс":"Balanced"}</option>
+          <option value="price">{ru?"Минимальная стоимость":"Lowest cost"}</option>
+          <option value="latency">{ru?"Время проверки":"Probe latency"}</option>
+          <option value="reliability">{ru?"Доля успешных заказов":"Paid order rate"}</option>
+        </select>
+        <button type="button" disabled={!selected.every(Boolean)} onClick={optimize}>{ru?"Сравнить цены той же модели":"Compare same-model offers"}</button>
+        {plan&&<>
+          {plan.offers.map((o,i)=><p key={i} className="break-all">{i+1}. {o.model} · {o.id} · €{o.price_eur} · {o.latency_ms} ms · {o.rating==null?"—":o.rating+"%"}</p>)}
+          <p>{ru?"Экономия":"Savings"} · {plan.saving_acp} ACP</p>
+          <button type="button" onClick={()=>{
+            setExtra(Array.from(new Map([...extra,...plan.offers].map(o=>[o.id,o])).values()));
+            change(steps.map((s,i)=>({...s,offer_id:plan.offers[i].id,fallback_id:""})));
+          }}>{ru?"Применить и сбросить резервных поставщиков":"Apply and clear backups"}</button>
+        </>}
+      </fieldset>}
+      {!preset&&<fieldset disabled={busy} className="grid gap-2 rounded-xl border p-3">
+        <legend>{ru?"Шаблон Workflow":"Workflow recipe"}</legend>
+        <div className="flex flex-wrap gap-2">
+          <input className={field} readOnly={!!recipe} aria-label="Recipe ID" placeholder="Recipe ID" value={recipeId} onChange={e=>{setRecipeId(e.target.value);setRecipe(null);setConfirmed(false)}}/>
+          {recipe?<button type="button" onClick={()=>{change([blank,blank]);setRecipeId("");}}>{ru?"Закрыть шаблон":"Close recipe"}</button>:<button type="button" disabled={!recipeId} onClick={()=>void recipeAction(false)}>{ru?"Загрузить по ID":"Load by ID"}</button>}
+        </div>
+        {recipe?<p className="break-all">{ru?"Автор":"Author"} · {recipe.author_id} · €{recipe.price_eur}</p>:<>
+          <label>{ru?"Цена автора, EUR":"Author price, EUR"}<input type="number" step="0.01" min="0.01" max="10" value={price} onChange={e=>setPrice(e.target.value)}/></label>
+          <button type="button" disabled={!complete||invalidMerge} onClick={()=>void recipeAction(true)}>{ru?"Опубликовать по ID":"Publish by ID"}</button>
+        </>}
+      </fieldset>}
+      <fieldset disabled={busy} className="grid gap-2 rounded-xl border p-3">
+        <label>{ru?"Итоговая обработка":"Final processing"}
+          <select className={field} value={model} onChange={e=>{setModel(e.target.value);setTail(null);setConfirmed(false);setConsent(false)}}>
+            <option value="">{t.none}</option>
+            <option value="stats">{ru?"Ответ ИИ и статистика текста на CPU":"AI answer and CPU text statistics"}</option>
+            {Object.entries(models).map(([id,name])=><option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
+        {model&&<button type="button" onClick={async()=>{
+          setBusy(true);setTail(null);setConsent(false);setConfirmed(false);setError(false);
+          try{
+            const next=await apiFetch("/compute/match?bundle=true&max_eur=10&operation="+model,{cache:"no-store"});
+            if(!next)throw Error();
+            setTail(next);
+          }catch{setError(true)}finally{setBusy(false)}
+        }}>{ru?"Подобрать узлы":"Find compute nodes"}</button>}
+        {tail&&<>
+          <p className="break-all">{tail.node_id} · {ru?"Резерв":"Backup"} · {tail.backup_id||t.none}</p>
+          <label><input type="checkbox" required checked={consent} onChange={e=>{setConsent(e.target.checked);setConfirmed(false)}}/> {ru?"Разрешаю передачу публичного ответа ИИ указанным узлам, включая повтор при сбое.":"Send the public AI answer to these nodes, including retry on failure."}</label>
+        </>}
+        {(recipe||tail)&&<p>AI {amount} + {ru?"Автор":"Author"} {author} + Compute {tail?.charge_acp||0} = {total} ACP</p>}
+      </fieldset>
+      <Attachment id={compute} change={id=>{attach(id);setConfirmed(false);}} disabled={busy}/>
+      <label><input disabled={busy} required type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/> {mode==="sequential"?t.share:mode==="parallel"?(ru?"Отправить каждому исполнителю только его инструкцию.":"Send each provider only its own instruction."):(ru?"Передать все ответы исполнителю последнего шага. Общий запрос до 2 000 символов.":"Forward all answers to the final provider. Combined prompt limit 2,000 characters.")} {c.confirm}</label>
+      <button disabled={busy || invalidMerge || !!(model&&(!tail||!consent)) || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
+        {busy ? aiMarket[lang].loading : c.reserve + " €" + (total/100).toFixed(2) + " · " + total + " ACP"}
+      </button>
+      {error && <a role="alert" href="#orders">{aiMarket[lang].error} {c.retry}</a>}
+    </form>
+  </details>;
+}

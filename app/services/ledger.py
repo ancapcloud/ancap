@@ -15,6 +15,8 @@ OWNER_TYPE_TO_KIND = {
     "stake_escrow": "escrow",
     "contract_escrow": "escrow",
     "workflow_run": "escrow",
+    "ai_order": "escrow",
+    "compute_order": "escrow",
     "pool_treasury": "treasury",
 }
 

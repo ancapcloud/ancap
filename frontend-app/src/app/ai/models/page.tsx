@@ -7,8 +7,15 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { Navigation } from "@/components/Navigation";
 import { apiFetch } from "@/lib/api";
 import { aiMarket } from "@/locales/aiMarket";
+import { Ask, PaidOrders } from "./PaidOrders";
+import { paid } from "./paid";
+import { WorkflowMarket } from "./WorkflowMarket";
+import { Workflow } from "./Workflow";
+import { ComputeNodes } from "./ComputeNodes";
+import { workflowText } from "./workflowText";
 
 type Offer = {
+  paid_available?: boolean;
   id: string;
   model: string;
   price_eur: string;
@@ -17,6 +24,9 @@ type Offer = {
   per_request: { charge_acp: string; racp_equivalent: string; fee_acp: string; provider_acp: string };
 };
 type Listing = Pick<Offer, "id" | "model" | "price_eur"> & {
+  paid_enabled?: boolean;
+  calls_left?: number;
+  paid_consent_at?: string | null;
   connection_id: string;
   status: "pending" | "published" | "verified" | "failed" | "expired";
 };
@@ -28,8 +38,9 @@ const muted = "text-sm leading-6 text-[var(--text-muted)]";
 const field = "mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3";
 const size = 12;
 
-function Seller({ refreshCatalog }: { refreshCatalog: () => void }) {
+function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwned: (ids: string[]) => void }) {
   const { lang } = useLanguage();
+  const w = workflowText[lang];
   const c = aiMarket[lang];
   const [connections, setConnections] = useState<Connection[]>([]);
   const [offers, setOffers] = useState<Listing[]>([]);
@@ -47,13 +58,14 @@ function Seller({ refreshCatalog }: { refreshCatalog: () => void }) {
       .then(([list, workspace]) => {
         if (controller.signal.aborted) return;
         setOffers(list);
+        onOwned(list.map((item: Listing) => item.id));
         setConnections(workspace.connections.filter((item: Connection) =>
           item.kind === "anthropic" && item.credential_stored));
       })
       .catch(() => { if (!controller.signal.aborted) setError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [revision]);
+  }, [revision, onOwned]);
 
   async function mutate(path: string, body?: object) {
     if (busy || loading) return;
@@ -108,6 +120,22 @@ function Seller({ refreshCatalog }: { refreshCatalog: () => void }) {
           <div className={muted}>{connections.find(x => x.id === row.connection_id)?.name} · {c[row.status]}</div>
           {row.status !== "published" && <button className={button} onClick={() => check(false)}>{c.privateCheck}</button>}
           <button className={primary} onClick={() => check(true)}>{c.publish}</button>
+          {row.status === "published" && (row.paid_enabled || row.paid_consent_at) && <>
+            <p className={muted}>{w.warning}</p>
+            {row.paid_consent_at ? <strong>{w.left} · {row.calls_left}</strong> :
+              <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+                event.preventDefault();
+                const calls = Number(new FormData(event.currentTarget).get("calls"));
+                if (window.confirm(w.warning + " " + w.limit + " · " + calls)) void mutate(path + "/budget", { calls });
+              }}>
+                <label>{w.limit}<input className={field} type="number" min="2" max="100" required name="calls" defaultValue="5"/></label>
+                <button className={button}>{w.grant}</button>
+              </form>}
+            <button className={button} onClick={() => {
+              if (row.paid_consent_at || window.confirm(paid[lang].warning))
+                void mutate(path + "/consent", { allow_one_call: !row.paid_consent_at });
+            }}>{row.paid_consent_at ? paid[lang].revoke : paid[lang].allow}</button>
+          </>}
           <button className={button} onClick={() => { if (window.confirm(c.confirm)) void mutate(path); }}>{c.remove}</button>
         </fieldset>;
       })}
@@ -119,6 +147,8 @@ export default function AIModels() {
   const { lang } = useLanguage();
   const c = aiMarket[lang];
   const { user, isLoading } = useAuth();
+  const [updates, updateOrders] = useState(0);
+  const [owned, setOwned] = useState<string[]>([]);
   const [offset, setOffset] = useState(0);
   const [revision, refresh] = useState(0);
   const [rows, setRows] = useState<Offer[] | null>(null);
@@ -140,12 +170,15 @@ export default function AIModels() {
       <Link href="/ai/workflows" className={muted}>← {c.workflows}</Link>
       <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-5xl">{c.title}</h1>
       <p className={muted + " mt-4 max-w-2xl"}>{c.intro}</p>
+      {user && <a className="mt-4 inline-block underline" href="#orders">{paid[lang].orders} ↓</a>}
+      <WorkflowMarket key={user?.id||"guest"} signed={!!user} revision={updates} changed={()=>updateOrders(n=>n+1)}/>
       <div className="mt-9 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <section className="min-w-0">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-xl font-semibold">{c.public}</h2>
             <button className={button} onClick={() => refresh(n => n + 1)}>{c.refresh}</button>
           </div>
+          {user && rows && <Workflow key={user.id} offers={rows.slice(0,size).filter(row => row.paid_available && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
           {error ? <p role="alert">{c.error}</p> : !rows ? <p role="status">{c.loading}</p> :
             !rows.length ? <p className={card}>{c.empty}</p> :
             <div className="grid gap-4 sm:grid-cols-2">
@@ -161,6 +194,7 @@ export default function AIModels() {
                     <div className="flex flex-wrap justify-between gap-1"><dt>{c.share}</dt><dd>{cost.provider_acp} ACP</dd></div>
                   </dl>
                   <p className={muted}>{c.checked} · {row.latency_ms} {c.ms}<br />{new Date(row.checked_at).toLocaleString(lang)}</p>
+                  {user && row.paid_available && !owned.includes(row.id) && <Ask key={user.id} id={row.id} amount={cost.charge_acp} done={() => updateOrders(n => n + 1)} />}
                 </article>;
               })}
             </div>}
@@ -169,9 +203,11 @@ export default function AIModels() {
             {rows && rows.length > size && <button className={button} onClick={() => setOffset(offset + size)}>{c.next}</button>}
           </div>
         </section>
-        {user ? <Seller key={user.id} refreshCatalog={() => { setOffset(0); refresh(n => n + 1); }} /> :
+        {user ? <Seller key={user.id} onOwned={setOwned} refreshCatalog={() => { setOffset(0); refresh(n => n + 1); }} /> :
           !isLoading && <Link className={primary} href="/login?next=%2Fai%2Fmodels">{c.login}</Link>}
       </div>
+      {user && <PaidOrders key={user.id} revision={updates} />}
+      {user && <ComputeNodes key={user.id} />}
     </main>
   </div>;
 }
