@@ -1,5 +1,6 @@
 "use client";
 
+import { MarketBanner, SellerGuide } from "./MarketGuide";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
@@ -168,12 +169,11 @@ export default function AIModels() {
     <Navigation />
     <main className="mx-auto max-w-6xl px-4 py-10 sm:py-14">
       <Link href="/ai/workflows" className={muted}>← {c.workflows}</Link>
-      <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-5xl">{c.title}</h1>
-      <p className={muted + " mt-4 max-w-2xl"}>{c.intro}</p>
+      <MarketBanner />
       {user && <a className="mt-4 inline-block underline" href="#orders">{paid[lang].orders} ↓</a>}
-      <WorkflowMarket key={user?.id||"guest"} signed={!!user} revision={updates} changed={()=>updateOrders(n=>n+1)}/>
+
       <div className="mt-9 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <section className="min-w-0">
+        <section id="catalog" className="min-w-0 scroll-mt-24">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-xl font-semibold">{c.public}</h2>
             <button className={button} onClick={() => refresh(n => n + 1)}>{c.refresh}</button>
@@ -186,6 +186,9 @@ export default function AIModels() {
                 const cost = row.per_request;
                 return <article className={card} key={row.id}>
                   <h3 className="break-all text-lg font-semibold">{row.model}</h3>
+                  <span className={row.paid_available ? "text-sm text-teal-500" : muted}>
+                    {row.paid_available ? (lang==="ru"?"Доступна для заказа":"Available to order") : (lang==="ru"?"Только оценка цены":"Estimate only")}
+                  </span>
                   <p className="mt-4 text-3xl font-semibold tabular-nums">€{row.price_eur}</p>
                   <p className={muted}>{c.price} · {cost.charge_acp} ACP</p>
                   <p className={muted}>{c.equiv} · {cost.racp_equivalent} rACP</p>
@@ -205,6 +208,10 @@ export default function AIModels() {
         </section>
         {user ? <Seller key={user.id} onOwned={setOwned} refreshCatalog={() => { setOffset(0); refresh(n => n + 1); }} /> :
           !isLoading && <Link className={primary} href="/login?next=%2Fai%2Fmodels">{c.login}</Link>}
+      </div>
+      <SellerGuide signed={!!user} />
+      <div id="recipes" className="scroll-mt-24">
+        <WorkflowMarket key={user?.id||"guest"} signed={!!user} revision={updates} changed={()=>updateOrders(n=>n+1)}/>
       </div>
       {user && <PaidOrders key={user.id} revision={updates} />}
       {user && <ComputeNodes key={user.id} />}

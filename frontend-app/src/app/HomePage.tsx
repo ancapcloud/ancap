@@ -1,5 +1,6 @@
 "use client";
 
+import { MarketBanner } from "./ai/models/MarketGuide";
 import Link from "next/link";
 import { CardInfoSection } from "@/components/CardInfoSection";
 import { CreatorAiConnect } from "@/components/CreatorAiConnect";
@@ -35,6 +36,7 @@ export function HomePage() {
 
       <main className={`${s.main} ${h.homeMain}`}>
         <HomeFirstRun afterHero={<>
+          <MarketBanner compact />
           <CreatorAiConnect key={lang} />
           <HomeChatDialog />
         </>} />
