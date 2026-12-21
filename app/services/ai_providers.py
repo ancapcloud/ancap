@@ -113,7 +113,9 @@ async def probe(connection, model):
     if isinstance(key, pc_provider.Worker):
         return (
             await pc_provider.generate(
-                key, model, f"Reply with only this exact code: {challenge}"
+                key,
+                model,
+                f"Copy this string exactly. Output only the string, no punctuation or explanation: {challenge}",
             )
             == challenge
         )

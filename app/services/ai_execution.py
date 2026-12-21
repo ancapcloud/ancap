@@ -46,7 +46,7 @@ async def consent(session, owner, key, allow, renew_daily=False):
     if renew_daily:
         ai_orders.require(
             conn.kind == "pc_qwen"
-            and row.model == pc_provider.MODEL
+            and row.model in pc_provider.MODELS
             and type(allow) is int
             and 1 <= allow <= 100,
             "Daily renewal requires a local Qwen listing",
@@ -99,7 +99,12 @@ def buyer_view(order, quote):
         mode=route.get("mode", "sequential"),
         **OrderView.model_validate(order).model_dump(),
         answer=answer,
-        model=" → ".join(s["model"] for s in order.routing["steps"])
+        model=" → ".join(
+            route["offers"][route["executed"][i]]["model"]
+            if i < len(route.get("executed", []))
+            else step["model"]
+            for i, step in enumerate(route["steps"])
+        )
         if order.routing
         else quote.terms["offers"][0]["model"],
         executed_offers=(order.routing or {}).get("executed", []),

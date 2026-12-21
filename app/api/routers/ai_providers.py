@@ -32,7 +32,7 @@ from app.schemas.ai_providers import (
     SubscriptionRequest,
     SubscriptionView,
 )
-from app.services import ai_execution, ai_orders, ai_quotes, paid_workflows
+from app.services import ai_execution, ai_orders, ai_quotes, paid_workflows, pc_provider
 from app.services import ai_providers as providers
 from app.services import workflow_market as market
 from app.services.rate_limit import enforce_rate_limit
@@ -149,9 +149,24 @@ async def load_recipe(
 
     row = await session.get(WorkflowRecipe, str(key))
     ai_orders.require(row, "Recipe unavailable")
+    data = market.spec(row)
+    if market.policy(row):
+        data = market.resolve(row, await market.inventory(session), str(user_id))
+        ai_orders.require(data, "Offer unavailable")
     return {
         "id": row.id,
-        "steps": row.steps if isinstance(row.steps, list) else row.steps["steps"],
+        "steps": data["steps"],
+        "automatic_pair": bool(market.policy(row)),
+        "route_models": (
+            [
+                pc_provider.CPU_MODEL
+                if data["steps"][0]["offer_id"] == market.policy(row)["reserve"]
+                else pc_provider.MODEL
+            ]
+            + ([pc_provider.CPU_MODEL] if data["steps"][0].get("fallback_id") else [])
+        )
+        if market.policy(row)
+        else [],
         "mode": "sequential" if isinstance(row.steps, list) else row.steps["mode"],
         "author_id": row.author_id,
         "price_eur": str(row.price_eur),

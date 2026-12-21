@@ -12,22 +12,27 @@ from app.config import get_settings
 from app.services.workflow_ops_support import seal, unseal
 
 MODEL = "qwen2.5:3b"
+CPU_MODEL = "qwen2.5:1.5b"
+MODELS = {MODEL: "qwen", CPU_MODEL: "qwen_cpu"}
 
 
 @dataclass(frozen=True)
 class Worker:
     node: UUID
     owner: UUID
+    model: str = MODEL
 
     @property
     def key(self):
-        return f"ancap:qwen:{self.owner}:{self.node}"
+        return f"ancap:{MODELS[self.model]}:{self.owner}:{self.node}"
 
 
 def credential(conn):
     value = unseal(conn.secret_box, conn.owner_user_id)
     if conn.kind == "pc_qwen":
-        return Worker(UUID(value), UUID(str(conn.owner_user_id)))
+        return Worker(
+            UUID(value), UUID(str(conn.owner_user_id)), conn.config_json["model"]
+        )
     return value
 
 
@@ -41,7 +46,7 @@ def broker():
 
 
 async def generate(worker, model, prompt):
-    if model != MODEL or not 0 < len(prompt) <= 2000:
+    if model not in MODELS or worker.model != model or not 0 < len(prompt) <= 2000:
         return None
     key = worker.key
     job = str(uuid4())
@@ -52,8 +57,14 @@ async def generate(worker, model, prompt):
                 return None
             try:
                 await r.set(context, seal(prompt, context), ex=45)
+                polls = 0
                 while True:
                     await asyncio.sleep(0.4)
+                    polls += 1
+                    # Atomically withdraw only a job nobody has claimed. A slow
+                    # active model still has the full response window.
+                    if polls == 40 and await r.getdel(context):
+                        return None
                     answer = await r.getdel(context + ":answer")
                     if answer:
                         text = unseal(answer, context + ":answer").strip()
@@ -74,8 +85,13 @@ async def generate(worker, model, prompt):
         return None
 
 
+def agent_key(node):
+    cpu = (getattr(node, "metrics", None) or {}).get("qwen_cpu")
+    return Worker(node.id, node.owner_id, CPU_MODEL if cpu else MODEL).key
+
+
 async def take(node):
-    key = Worker(node.id, node.owner_id).key
+    key = agent_key(node)
     async with broker() as r:
         job = await r.get(key)
         if job:
@@ -86,7 +102,7 @@ async def take(node):
 
 
 async def reply(node, job, text):
-    key = Worker(node.id, node.owner_id).key
+    key = agent_key(node)
     async with broker() as r:
         if await r.get(key) != str(job):
             return False
@@ -94,7 +110,7 @@ async def reply(node, job, text):
         return await r.set(context, seal(text, context), nx=True, ex=60)
 
 
-async def connect(session, owner, node_id):
+async def connect(session, owner, node_id, model=MODEL):
     """Provision only for a verified node belonging to this seller."""
     from sqlalchemy import select
 
@@ -108,7 +124,7 @@ async def connect(session, owner, node_id):
         .with_for_update()
     )
     require(
-        node and current(node) and node.metrics.get("qwen"),
+        node and current(node) and model in MODELS and node.metrics.get(MODELS[model]),
         "Verified Qwen node required",
     )
     conn = await session.scalar(
@@ -122,8 +138,8 @@ async def connect(session, owner, node_id):
         conn = WorkflowConnection(
             owner_user_id=str(owner),
             kind="pc_qwen",
-            name="Local Qwen 2.5 3B",
-            config_json={"model": MODEL, "node": str(node.id)},
+            name="Local Qwen 2.5 3B" if model == MODEL else "Home Qwen 2.5 1.5B",
+            config_json={"model": model, "node": str(node.id)},
             secret_box=seal(str(node.id), owner),
         )
         session.add(conn)
