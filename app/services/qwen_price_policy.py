@@ -21,7 +21,7 @@ def partner_id(policy, own):
         if str(UUID(other)) == other and other != own:
             return other
     except (ValueError, TypeError, AttributeError):
-        pass
+        return None
     return None
 
 
