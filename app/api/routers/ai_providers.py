@@ -165,7 +165,9 @@ async def call_budget(
     session: CommittedDbSession,
     user_id: str = Depends(require_auth),
 ):
-    return await ai_execution.consent(session, user_id, listing_id, body.calls)
+    return await ai_execution.consent(
+        session, user_id, listing_id, body.calls, body.renew_daily
+    )
 
 
 @router.post(

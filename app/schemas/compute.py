@@ -36,6 +36,8 @@ class Metrics(BaseModel):
 
 
 class NodeView(BaseModel):
+    daily_limit: int | None = None
+    remaining_today: int | None = None
     floor_eur: Decimal | None = None
     current_eur: Decimal | None = None
     reliability: float | None = None
@@ -115,6 +117,7 @@ class NetworkView(BaseModel):
 
 
 class Price(BaseModel):
+    daily_limit: int | None = Field(default=None, ge=1, le=50, strict=True)
     floor_eur: Decimal | None = Field(default=None, gt=0, le=10, decimal_places=2)
     allow_bundle: bool = Field(default=False, strict=True)
     operation: Operation = "count"

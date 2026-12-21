@@ -224,9 +224,15 @@ async def lifespan(app: FastAPI):
         logger.info("Packet templates initialized: %s inserted", count)
     except Exception:
         logger.exception("Failed to initialize packet templates")
+    from app.services.offer_renewal import worker as renewal_worker
+    renewal_task = asyncio.create_task(renewal_worker()) if get_settings().ff_ai_paid_calls else None
     try:
         yield {}
     finally:
+        if renewal_task:
+            renewal_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await renewal_task
         if workflow_task:
             workflow_task.cancel()
             with suppress(asyncio.CancelledError):

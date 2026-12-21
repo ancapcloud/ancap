@@ -88,6 +88,7 @@ class PaidConsent(BaseModel):
 
 
 class CallBudget(BaseModel):
+    renew_daily: bool = Field(default=False, strict=True)
     model_config = ConfigDict(extra="forbid")
     calls: int = Field(strict=True, ge=0, le=100)
 
@@ -170,6 +171,7 @@ class ModelOffer(BaseModel):
 
 
 class ProviderView(BaseModel):
+    daily_limit: int | None = None
     calls_left: int = 0
     paid_consent_at: datetime | None = None
     paid_enabled: bool = False

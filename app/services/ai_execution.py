@@ -23,24 +23,48 @@ from app.services.llm import _call_teneta_claude, workflow_provider_credentials
 from app.services.workflow_ops_support import seal, unseal
 
 
-async def consent(session, owner, key, allow):
-    row = await session.scalar(
-        ai_providers.owned(owner)
-        .where(AIProviderListing.id == str(key))
-        .with_for_update()
-    )
-    if not row:
+async def consent(session, owner, key, allow, renew_daily=False):
+    pair = (
+        await session.execute(
+            ai_providers.owned(owner)
+            .where(AIProviderListing.id == str(key))
+            .with_for_update()
+        )
+    ).one_or_none()
+    if not pair:
         raise HTTPException(404, "Offer not found")
+    row, conn = pair
     if allow:
         ai_orders.require(
             get_settings().ff_ai_paid_calls
             and ai_providers.view(row).status == "published",
             "Paid calls unavailable",
         )
-    row.paid_consent_at = ai_providers.now() if allow else None
+    stamp = ai_providers.now()
+    if conn.kind == "pc_qwen":
+        conn.config_json = {k: v for k, v in conn.config_json.items() if k != "renewal"}
+    if renew_daily:
+        ai_orders.require(
+            conn.kind == "pc_qwen"
+            and row.model == pc_provider.MODEL
+            and type(allow) is int
+            and 1 <= allow <= 100,
+            "Daily renewal requires a local Qwen listing",
+        )
+        conn.config_json = {
+            **conn.config_json,
+            "renewal": {
+                "listing": str(row.id),
+                "limit": allow,
+                "day": stamp.date().isoformat(),
+                "at": stamp.isoformat(),
+                "price": str(row.price_eur),
+            },
+        }
+    row.paid_consent_at = stamp if allow else None
     row.calls_left = int(allow)
     await session.flush()
-    return ai_providers.view(row)
+    return ai_providers.view(row, conn)
 
 
 def buyer_view(order, quote):
@@ -186,6 +210,9 @@ async def execute(buyer, key, body):
             subjective=True,
             authorized_offers={body.offer_id},
         )
+        from app.services.offer_renewal import reset_day
+
+        reset_day(listing, connection, ai_providers.now())
         listing.calls_left -= 1
         if not listing.calls_left:
             listing.paid_consent_at = None

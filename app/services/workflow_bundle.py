@@ -155,7 +155,7 @@ async def advance(s, order, bundle, text):
                 },
             )
         )
-        node.price_eur = None
+        compute.consume(node)
         return True, None
     return False, None
 
