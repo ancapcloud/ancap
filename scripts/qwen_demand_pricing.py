@@ -1,0 +1,188 @@
+"""Guarded pilot pricing for an explicitly selected pair of local Qwen offers.
+
+Run as an operator with --primary and --reserve listing UUIDs. Default is
+read-only: --apply authorizes one adjustment for both selected sellers.
+This is demand-linked pricing, not a bidding queue. No orders are created.
+A scheduler must only use --apply with both sellers' explicit opt-in.
+"""
+
+import argparse
+import asyncio
+import json
+from datetime import timedelta
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy import or_, select, text
+
+from app.db.models import (
+    AIModelOrder,
+    AIModelQuote,
+    AIProviderListing,
+    WorkflowConnection,
+    WorkflowRecipe,
+    WorkflowSubscription,
+)
+from app.db.session import SessionLocal
+from app.services import ai_providers, pc_provider, workflow_market
+
+FLOOR = 1
+CAP = 3
+WINDOW_HOURS = 24
+
+
+def next_price(current_cents: int, distinct_buyers: int) -> int:
+    """Move by at most one cent, toward the tier for current demand."""
+    if not FLOOR <= current_cents <= CAP or distinct_buyers < 0:
+        raise ValueError("Current price or demand is outside the pilot")
+    target = 3 if distinct_buyers >= 15 else 2 if distinct_buyers >= 5 else 1
+    return current_cents + (target > current_cents) - (target < current_cents)
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+async def evaluate(primary: UUID, reserve: UUID, apply: bool):
+    p, r = str(primary), str(reserve)
+    pair = {"primary": p, "reserve": r}
+    ids = sorted(pair.values())
+    require(p != r, "The offers must be distinct")
+    now = ai_providers.now()
+    hour = now.replace(minute=0, second=0, microsecond=0).isoformat()
+    async with SessionLocal.begin() as s:
+        if not apply:
+            await s.execute(text("SET TRANSACTION READ ONLY"))
+        await s.execute(text("SET LOCAL lock_timeout = '4s'"))
+        await s.execute(text("SET LOCAL statement_timeout = '15s'"))
+        pair_q = select(WorkflowRecipe).where(
+            or_(
+                WorkflowRecipe.steps["qwen_pair"]["primary"].astext.in_(ids),
+                WorkflowRecipe.steps["qwen_pair"]["reserve"].astext.in_(ids),
+            )
+        ).order_by(WorkflowRecipe.id)
+        recipes = list(await s.scalars(pair_q.with_for_update() if apply else pair_q))
+        require(recipes, "No paired workflows")
+        for recipe in recipes:
+            policy = workflow_market.policy(recipe)
+            require(all(policy.get(k) == v for k, v in pair.items()), "An offer is shared with another pair")
+        offer_q = select(AIProviderListing, WorkflowConnection).join(WorkflowConnection).where(
+            AIProviderListing.id.in_(ids)
+        ).order_by(AIProviderListing.id)
+        rows = {str(o.id): (o, c) for o, c in await s.execute(
+            offer_q.with_for_update() if apply else offer_q
+        )}
+        require(len(rows) == 2, "Both offers must exist")
+        price = rows[p][0].price_eur
+        owners = {str(conn.owner_user_id) for _, conn in rows.values()}
+        require(len(owners) == 2, "Pair must have distinct provider identities")
+        for key, model in ((p, pc_provider.MODEL), (r, pc_provider.CPU_MODEL)):
+            offer, conn = rows[key]
+            cfg = conn.config_json or {}
+            renewal = cfg.get("renewal") or {}
+            require(
+                conn.kind == "pc_qwen" and offer.model == model
+                and offer.status == "published" and offer.price_eur == price
+                and renewal.get("listing") == key and renewal.get("price") == str(price),
+                "Offer or renewal is not an eligible paired Qwen listing",
+            )
+        require(all(workflow_market.policy(x).get("price") == str(price) for x in recipes),
+                "Workflow terms disagree with offer price")
+        recipe_ids = [str(x.id) for x in recipes]
+        internal_order_ids = [
+            str(operator)
+            for x in recipes
+            if (operator := workflow_market.policy(x).get("operator_order"))
+        ]
+        buyer_q = (
+            select(AIModelQuote.buyer_id)
+            .join(AIModelOrder, AIModelOrder.quote_id == AIModelQuote.id)
+            .where(
+                AIModelOrder.status == "paid",
+                AIModelOrder.created_at >= now - timedelta(hours=WINDOW_HOURS),
+                AIModelOrder.routing["bundle"]["recipe"].astext.in_(recipe_ids),
+                AIModelQuote.buyer_id.not_in(owners),
+            )
+            .distinct()
+            .limit(15)
+        )
+        if internal_order_ids:
+            buyer_q = buyer_q.where(AIModelOrder.quote_id.not_in(internal_order_ids))
+        buyers = len(list(await s.scalars(buyer_q)))
+        current_cents = int(price * 100)
+        proposed_cents = next_price(current_cents, buyers)
+        proposed = Decimal(proposed_cents).scaleb(-2)
+        result = {
+            "current_eur": str(price),
+            "proposed_eur": str(proposed),
+            "distinct_paid_buyers_24h_capped_at_15": buyers,
+            "applied": False,
+        }
+        if not apply or proposed == price:
+            return result
+        if any((c.config_json or {}).get("demand_pricing_last_hour") == hour for _, c in rows.values()):
+            return {**result, "blocked": "already changed this UTC hour"}
+        subscribed = await s.scalar(select(WorkflowSubscription.id).where(
+            WorkflowSubscription.recipe_id.in_(recipe_ids),
+            WorkflowSubscription.status.in_(("active", "paused")),
+        ).limit(1))
+        if subscribed:
+            return {**result, "blocked": "workflow has an active or paused subscription"}
+        reserved = await s.scalar(select(AIModelOrder.quote_id).join(
+            AIModelQuote, AIModelQuote.id == AIModelOrder.quote_id
+        ).where(
+            AIModelOrder.status == "reserved",
+            or_(
+                *(AIModelOrder.routing["offers"].has_key(k) for k in ids),
+                *(AIModelQuote.terms["request"]["offer_ids"].contains([k]) for k in ids),
+            ),
+        ).limit(1))
+        if reserved:
+            return {**result, "blocked": "matching order still executing"}
+        current = await workflow_market.inventory(s)
+        require(all(k in current for k in ids), "Both providers must be available")
+        expected = {}
+        for recipe in recipes:
+            value = workflow_market.cost(recipe, current)
+            require(value is not None, "Current workflow is unavailable")
+            data = workflow_market.resolve(recipe, current)
+            require(all(step["offer_id"] == p and step["fallback_id"] == r for step in data["steps"]),
+                    "Primary and reserve must be selected for each step")
+            expected[str(recipe.id)] = workflow_market.eur_to_acp(
+                recipe.price_eur + proposed * len(data["steps"])
+            )
+        for offer, conn in rows.values():
+            cfg = conn.config_json
+            offer.price_eur = proposed
+            conn.config_json = {
+                **cfg, "renewal": {**cfg["renewal"], "price": str(proposed)},
+                "demand_pricing_last_hour": hour,
+            }
+        for recipe in recipes:
+            recipe.steps = {
+                **recipe.steps, "qwen_pair": {**workflow_market.policy(recipe), "price": str(proposed)}
+            }
+        await s.flush()
+        live = await workflow_market.inventory(s)
+        for recipe in recipes:
+            data = workflow_market.resolve(recipe, live)
+            require(
+                data and workflow_market.cost(recipe, live) == expected[str(recipe.id)]
+                and all(step["offer_id"] == p and step["fallback_id"] == r for step in data["steps"]),
+                "Price or fallback verification failed; no changes committed",
+            )
+        return {**result, "applied": True}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--primary", required=True, type=UUID)
+    parser.add_argument("--reserve", required=True, type=UUID)
+    parser.add_argument("--apply", action="store_true", help="Apply one step instead of previewing")
+    args = parser.parse_args()
+    print(json.dumps(asyncio.run(evaluate(args.primary, args.reserve, args.apply))))
+
+
+if __name__ == "__main__":
+    main()
