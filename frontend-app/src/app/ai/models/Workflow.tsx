@@ -37,6 +37,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
   }
   const [mode,setMode]=useState("sequential");
   const [teamMode,setTeamMode]=useState<"parallel"|"synthesis"|null>(null);
+  const [appliedTeamTask,setAppliedTeamTask]=useState("");
   const [sharedTask,setSharedTask]=useState("");
   const task=sharedTask.trim();
   const taskReady=task.length>0&&task.length<=500&&!task.includes("\0");
@@ -47,7 +48,13 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
   const [model,setModel]=useState("");
   const [tail,setTail]=useState<{node_id:string;backup_id?:string;charge_acp:string}|null>(null);
   const [consent,setConsent]=useState(false);
-  const normalized=steps.map(s=>({...s,fallback_id:s.fallback_id||null,instruction:s.instruction.trim()}));
+  const taskContext = teamMode === "synthesis" ? (ru ? "Исходная задача: " : "Original task: ") + appliedTeamTask + "\n\n" : "";
+  const normalized=steps.map((s,i)=>({
+    ...s,
+    fallback_id:s.fallback_id||null,
+    instruction:(i === steps.length-1 ? taskContext : "") + s.instruction.trim(),
+  }));
+  const overlongTeam=!!taskContext && normalized[normalized.length-1].instruction.length>500;
   const complete=steps.every(s=>s.instruction.trim() && s.offer_id);
   async function recipeAction(create:boolean){
     if(create&&!window.confirm(ru?"Все инструкции станут доступны по ID. Не публикуйте секреты.":"Anyone with the ID can read all instructions. Do not publish secrets."))return;
@@ -96,7 +103,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
     if(steps.some((step,i)=>step.instruction.trim()&&step.instruction.trim()!==nextSteps[i].instruction.trim())
       &&!window.confirm(ru?"Заменить существующие инструкции новой общей задачей?":"Replace existing instructions with the new shared task?"))return;
     change(nextSteps);
-    setMode(next);setTeamMode(next);
+    setMode(next);setTeamMode(next);setAppliedTeamTask(task);
   }
   function addStep(){
     const next={...blank,instruction:teamMode?steps[0].instruction:""};
@@ -109,7 +116,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
     <summary className="cursor-pointer text-lg font-semibold">{preset ? "Workflow · " + preset.length + " · " + amount + " ACP" : "Workflow · 2–5"}</summary>
     <form className="mt-4 grid gap-4 text-sm" onSubmit={async event => {
       event.preventDefault();
-      if (busy || invalidMerge || invalidTeam || !complete || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
+      if (busy || invalidMerge || invalidTeam || overlongTeam || !complete || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
       setBusy(true);
       try {
         const quote = await apiFetch("/ai-models/quotes", { method:"POST", body:JSON.stringify({
@@ -147,7 +154,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
             {ru?"Объединить ответы":"Combine answers"}
           </button>
         </div>
-        <p>{ru?"Выбери разные модели для первых ответов. В режиме объединения последний, отдельно оплачиваемый шаг получает их ответы и делает вывод. Это несколько моделей в одной задаче, не объединение GPU.":"Select different models for the initial answers. In combine mode, the separately priced final step receives their answers and synthesizes them. This is a multi-model workflow, not GPU pooling."}</p>
+        <p>{ru?"Выбери разные модели для первых ответов. В режиме объединения последний, отдельно оплачиваемый шаг получает исходную задачу и ответы и делает вывод. Это несколько моделей в одной задаче, не объединение GPU.":"Select different models for the initial answers. In combine mode, the separately priced final step receives the original task and their answers. This is a multi-model workflow, not GPU pooling."}</p>
       </fieldset>}
       <label>{ru?"Выполнение шагов":"Step execution"}
         <select className={field} disabled={busy||!!recipe} value={mode} onChange={e=>{setMode(e.target.value);setTeamMode(null);setConfirmed(false);setConsent(false)}}>
@@ -157,6 +164,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
         </select>
       </label>
       {invalidMerge&&<p role="status">{ru?"Добавьте третий шаг для объединения ответов.":"Add a third step to combine answers."}</p>}
+      {overlongTeam&&<p role="status">{ru?"Сократите исходную задачу или итоговую инструкцию: вместе они должны уложиться в 500 символов.":"Shorten the original task or synthesis instruction: together they must fit within 500 characters."}</p>}
       {invalidTeam&&<p role="status">{ru?"Для первых ответов нужны разные выбранные модели.":"Select different models for the initial answers."}</p>}
       {steps.map((s,i) => {
         const patch = (update: Partial<typeof blank>) => change(steps.map((item,k) => i === k ? {...item,...update} : item));
@@ -209,7 +217,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
         </div>
         {recipe?<p className="break-all">{ru?"Автор":"Author"} · {recipe.author_id} · €{recipe.price_eur}</p>:<>
           <label>{ru?"Цена автора, EUR":"Author price, EUR"}<input type="number" step="0.01" min="0.01" max="10" value={price} onChange={e=>setPrice(e.target.value)}/></label>
-          <button type="button" disabled={!complete||invalidMerge||invalidTeam} onClick={()=>void recipeAction(true)}>{ru?"Опубликовать по ID":"Publish by ID"}</button>
+          <button type="button" disabled={!complete||invalidMerge||invalidTeam||overlongTeam} onClick={()=>void recipeAction(true)}>{ru?"Опубликовать по ID":"Publish by ID"}</button>
         </>}
       </fieldset>}
       <fieldset disabled={busy} className="grid gap-2 rounded-xl border p-3">
@@ -236,7 +244,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
       </fieldset>
       <Attachment id={compute} change={id=>{attach(id);setConfirmed(false);}} disabled={busy}/>
       <label><input disabled={busy} required type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/> {mode==="sequential"?t.share:mode==="parallel"?(ru?"Отправить каждому исполнителю только его инструкцию.":"Send each provider only its own instruction."):(ru?"Передать все ответы исполнителю последнего шага. Общий запрос до 2 000 символов.":"Forward all answers to the final provider. Combined prompt limit 2,000 characters.")} {c.confirm}</label>
-      <button disabled={busy || invalidMerge || invalidTeam || !!(model&&(!tail||!consent)) || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
+      <button disabled={busy || invalidMerge || invalidTeam || overlongTeam || !!(model&&(!tail||!consent)) || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
         {busy ? aiMarket[lang].loading : c.reserve + " €" + (total/100).toFixed(2) + " · " + total + " ACP"}
       </button>
       {error && <a role="alert" href="#orders">{aiMarket[lang].error} {c.retry}</a>}
