@@ -42,101 +42,106 @@ async def start(buyer, key, body):
     if not get_settings().ff_ai_paid_calls or not body.confirm_external_review_48h:
         raise HTTPException(403, "External workflow disabled or unconfirmed")
     async with SessionLocal.begin() as s:
-        quote, previous = await ai_orders.locked(s, key, buyer)
-        require(previous is None, "Already submitted")
+        return await enqueue(s, buyer, key, body)
+
+
+async def enqueue(s, buyer, key, body, subscription=None):
+    require(
+        get_settings().ff_ai_paid_calls and body.confirm_external_review_48h,
+        "Paid execution disabled",
+    )
+    quote, previous = await ai_orders.locked(s, key, buyer)
+    require(previous is None, "Already submitted")
+    require(
+        body.mode != "synthesis" or len(body.steps) >= 3,
+        "Synthesis needs two inputs and one final step",
+    )
+    ids = [str(step.offer_id) for step in body.steps]
+    request = quote.terms["request"]
+    require(
+        ids == request["offer_ids"] and request["rows"] == 1,
+        "Steps differ from quote",
+    )
+    allowed = set(ids) | {str(x.fallback_id) for x in body.steps if x.fallback_id}
+    rows = await s.execute(
+        select(Listing, Connection)
+        .join(Connection)
+        .where(Listing.id.in_(allowed))
+        .order_by(Listing.id)
+        .with_for_update()
+    )
+    offers = {}
+    for listing, conn in rows:
         require(
-            body.mode != "synthesis" or len(body.steps) >= 3,
-            "Synthesis needs two inputs and one final step",
+            eligible(listing, conn) and str(conn.owner_user_id) != str(buyer),
+            "Offer unavailable",
         )
-        ids = [str(step.offer_id) for step in body.steps]
-        request = quote.terms["request"]
-        require(
-            ids == request["offer_ids"] and request["rows"] == 1,
-            "Steps differ from quote",
-        )
-        allowed = set(ids) | {str(x.fallback_id) for x in body.steps if x.fallback_id}
-        rows = await s.execute(
-            select(Listing, Connection)
-            .join(Connection)
-            .where(Listing.id.in_(allowed))
-            .order_by(Listing.id)
-            .with_for_update()
-        )
-        offers = {}
-        for listing, conn in rows:
-            require(
-                eligible(listing, conn) and str(conn.owner_user_id) != str(buyer),
-                "Offer unavailable",
-            )
-            offers[str(listing.id)] = {
-                "seller": str(conn.owner_user_id),
-                "model": listing.model,
-                "price": str(listing.price_eur),
-                "units": int(ai_providers.eur_to_acp(listing.price_eur) * 100),
-                "grant": listing.paid_consent_at.isoformat(),
-                "limit": listing.calls_left,
-            }
-        require(set(offers) == allowed, "Unknown offer")
-        for oid, n in Counter(ids).items():
-            require(offers[oid]["limit"] >= n, "Insufficient primary call limit")
-        steps = []
-        for step in body.steps:
-            oid = str(step.offer_id)
-            choices = [oid]
-            if step.fallback_id:
-                alt = str(step.fallback_id)
-                require(
-                    offers[oid]["seller"] != offers[alt]["seller"]
-                    and all(
-                        offers[alt][k] == offers[oid][k] for k in ("price", "model")
-                    ),
-                    "Backup must match model and price with a different seller",
-                )
-                choices.append(alt)
-            steps.append({"choices": choices, "model": offers[oid]["model"]})
-        instructions = [step.instruction for step in body.steps]
-        instructions[0] = await attach(s, buyer, body.compute_order_id, instructions[0])
-        bundle, parties = await workflow_bundle.prepare(s, buyer, body)
-        order = await ai_orders.reserve(
-            s,
-            key,
-            buyer,
-            confirmed_acp=body.confirmed_acp,
-            extra_units=bundle["units"] + bundle["author_units"],
-            criteria="Complete text at each step. Final answer subject to 48-hour buyer review.",
-            subjective=True,
-            authorized_offers={step.offer_id for step in body.steps},
-        )
-        identity = [
-            str(buyer),
-            body.mode,
-            [step.model_dump(mode="json") for step in body.steps],
-            body.compute.operation if body.compute else None,
-        ]
-        order.routing = {
-            "mode": body.mode,
-            "workflow_key": str(body.recipe_id)
-            if body.recipe_id
-            else hashlib.sha256(
-                json.dumps(identity, sort_keys=True).encode()
-            ).hexdigest(),
-            "compute_order_id": str(body.compute_order_id)
-            if body.compute_order_id
-            else None,
-            "steps": steps,
-            "offers": offers,
-            "bundle": bundle,
-            "buyer": str(buyer),
-            "sellers": sorted(parties | {v["seller"] for v in offers.values()}),
-            "attempts": [],
-            "executed": [],
-            "payload": seal(
-                json.dumps([instructions, None]),
-                f"queue:{order.quote_id}",
-            ),
+        offers[str(listing.id)] = {
+            "seller": str(conn.owner_user_id),
+            "model": listing.model,
+            "price": str(listing.price_eur),
+            "units": int(ai_providers.eur_to_acp(listing.price_eur) * 100),
+            "grant": listing.paid_consent_at.isoformat(),
+            "limit": listing.calls_left,
         }
-        order.ready_at = ai_providers.now()
-        return ai_execution.buyer_view(order, quote)
+    require(set(offers) == allowed, "Unknown offer")
+    for oid, n in Counter(ids).items():
+        require(offers[oid]["limit"] >= n, "Insufficient primary call limit")
+    steps = []
+    for step in body.steps:
+        oid = str(step.offer_id)
+        choices = [oid]
+        if step.fallback_id:
+            alt = str(step.fallback_id)
+            require(
+                offers[oid]["seller"] != offers[alt]["seller"]
+                and all(offers[alt][k] == offers[oid][k] for k in ("price", "model")),
+                "Backup must match model and price with a different seller",
+            )
+            choices.append(alt)
+        steps.append({"choices": choices, "model": offers[oid]["model"]})
+    instructions = [step.instruction for step in body.steps]
+    instructions[0] = await attach(s, buyer, body.compute_order_id, instructions[0])
+    bundle, parties = await workflow_bundle.prepare(s, buyer, body)
+    order = await ai_orders.reserve(
+        s,
+        key,
+        buyer,
+        confirmed_acp=body.confirmed_acp,
+        extra_units=bundle["units"] + bundle["author_units"],
+        criteria="Complete text at each step. Final answer subject to 48-hour buyer review.",
+        subjective=True,
+        authorized_offers={step.offer_id for step in body.steps},
+    )
+    identity = [
+        str(buyer),
+        body.mode,
+        [step.model_dump(mode="json") for step in body.steps],
+        body.compute.operation if body.compute else None,
+    ]
+    order.routing = {
+        "mode": body.mode,
+        "workflow_key": str(body.recipe_id)
+        if body.recipe_id
+        else hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest(),
+        "compute_order_id": str(body.compute_order_id)
+        if body.compute_order_id
+        else None,
+        "steps": steps,
+        "offers": offers,
+        "bundle": bundle,
+        "buyer": str(buyer),
+        "subscription": str(subscription) if subscription else None,
+        "sellers": sorted(parties | {v["seller"] for v in offers.values()}),
+        "attempts": [],
+        "executed": [],
+        "payload": seal(
+            json.dumps([instructions, None]),
+            f"queue:{order.quote_id}",
+        ),
+    }
+    order.ready_at = ai_providers.now()
+    return ai_execution.buyer_view(order, quote)
 
 
 async def claim(key, index, oid, lease):
@@ -191,6 +196,9 @@ async def claim(key, index, oid, lease):
 
 
 async def drain(limit=5):
+    from app.services.workflow_market import schedule_due
+
+    await schedule_due(limit)
     async with SessionLocal() as s:
         keys = list(
             await s.scalars(
@@ -335,12 +343,12 @@ async def run(key):
             for oid in executed:
                 offer = route["offers"][oid]
                 amounts[offer["seller"]] += offer["units"]
+            lines = [
+                QuoteLine(uid, "ai", amount) for uid, amount in amounts.items()
+            ] + workflow_bundle.extra_lines(bundle)
             allocations = [
-                asdict(a)
-                for a in allocate(
-                    [QuoteLine(uid, "ai", amount) for uid, amount in amounts.items()]
-                    + workflow_bundle.extra_lines(bundle)
-                )
+                {**asdict(a), "service": line.service}
+                for a, line in zip(allocate(lines), lines, strict=True)
             ]
             require(
                 sum(a["charge"] for a in allocations) == order.charge_acp * 100,

@@ -3700,7 +3700,28 @@ class ComputeTrial(Base):
     result = Column(Integer)
 
 
+class WorkflowSubscription(Base):
+    pause_reason = Column(String(24))
+    requested_runs = Column(Integer,nullable=False)
+    __tablename__ = "workflow_subscriptions"
+    id = Column(UUID(as_uuid=False), primary_key=True)
+    buyer_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    recipe_id = Column(UUID(as_uuid=False), ForeignKey("workflow_recipes.id"), nullable=False)
+    publication = Column(UUID(as_uuid=False), nullable=False)
+    interval_hours = Column(Integer, nullable=False)
+    remaining = Column(Integer, nullable=False)
+    cap_acp = Column(Numeric(24, 2), nullable=False)
+    used_acp = Column(Numeric(24, 2), nullable=False)
+    per_run = Column(Numeric(24, 2), nullable=False)
+    next_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    status = Column(String(16), nullable=False)
+    last_quote_id = Column(UUID(as_uuid=False), ForeignKey("ai_model_quotes.id"))
+    __table_args__ = (Index("ix_subscription_owner_recipe", "buyer_id", "recipe_id"),)
+
+
 class WorkflowRecipe(Base):
+    title = Column(String(100))
+    publication = Column(UUID(as_uuid=False))
     __tablename__ = "workflow_recipes"
     id = Column(UUID(as_uuid=False), primary_key=True)
     author_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)

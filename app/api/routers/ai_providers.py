@@ -16,6 +16,7 @@ from app.schemas.ai_providers import (
     DraftEstimateRequest,
     ModelOffer,
     OpenDispute,
+    OptimizeRequest,
     OrderDecision,
     OrderView,
     PaidConsent,
@@ -24,15 +25,89 @@ from app.schemas.ai_providers import (
     ProviderCheck,
     ProviderCreate,
     ProviderView,
+    Publication,
     QuoteRequest,
     Recipe,
     SavedQuote,
+    SubscriptionRequest,
+    SubscriptionView,
 )
 from app.services import ai_execution, ai_orders, ai_quotes, paid_workflows
 from app.services import ai_providers as providers
+from app.services import workflow_market as market
 from app.services.rate_limit import enforce_rate_limit
 
 router = APIRouter(tags=["AI Marketplace"])
+
+
+@router.get("/ai-models/market")
+async def recipe_catalog(
+    session: DbSession,
+    response: Response,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(24, ge=1, le=50),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return await market.catalog(session, offset, limit)
+
+
+@router.get("/ai-models/my-recipes")
+async def own_recipes(
+    session: DbSession, response: Response, user_id: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await market.owned(session, user_id)
+
+
+@router.post("/ai-models/recipes/{key}/publication")
+async def publish(
+    key: UUID,
+    body: Publication,
+    session: CommittedDbSession,
+    user_id: str = Depends(require_auth),
+):
+    return await market.publish(session, user_id, key, body)
+
+
+@router.post("/ai-models/optimize")
+async def optimize(
+    body: OptimizeRequest, session: DbSession, user_id: str = Depends(require_auth)
+):
+    await enforce_rate_limit(key=f"optimize:{user_id}", limit=20, window_seconds=60)
+    return await market.optimize(session, user_id, body)
+
+
+@router.get("/ai-models/earnings")
+async def earnings(
+    session: DbSession, response: Response, user_id: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await market.earnings(session, user_id)
+
+
+@router.post("/ai-models/recipes/{key}/subscriptions", response_model=SubscriptionView)
+async def subscribe(
+    key: UUID,
+    body: SubscriptionRequest,
+    session: CommittedDbSession,
+    user_id: str = Depends(require_auth),
+):
+    return await market.subscribe(session, user_id, key, body)
+
+
+@router.get("/ai-models/subscriptions", response_model=list[SubscriptionView])
+async def schedules(
+    session: DbSession, response: Response, user_id: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await market.subscriptions(session, user_id)
+
+
+@router.delete("/ai-models/subscriptions/{key}", response_model=SubscriptionView)
+async def cancel(
+    key: UUID, session: CommittedDbSession, user_id: str = Depends(require_auth)
+):
+    return await market.cancel(session, user_id, key)
 
 
 @router.post("/ai-models/recipes", status_code=201)

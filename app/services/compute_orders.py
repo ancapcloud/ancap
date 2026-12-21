@@ -238,7 +238,11 @@ async def transfer(s, order, source, kind, owner, units, stage, event=Event.tran
         Decimal(units).scaleb(-2),
         src_account_id=source.id,
         dst_account_id=target.id,
-        metadata={"compute_order_id": str(order.id), "stage": stage},
+        metadata={
+            "compute_order_id": str(order.id),
+            "stage": stage,
+            "service": "compute",
+        },
     )
 
 

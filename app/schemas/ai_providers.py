@@ -181,3 +181,41 @@ class ProviderView(BaseModel):
     status: Literal["pending", "failed", "verified", "published", "expired"]
     checked_at: datetime | None
     latency_ms: int | None
+
+
+class Publication(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str | None = Field(default=None, min_length=3, max_length=100)
+    public: bool = Field(strict=True)
+
+
+class SubscriptionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID
+    publication: UUID
+    interval_hours: Literal[1, 24, 168]
+    runs: int = Field(ge=1, le=30, strict=True)
+    per_run: Decimal = Field(gt=0, decimal_places=2, max_digits=14)
+    cap_acp: Decimal = Field(gt=0, decimal_places=2, max_digits=14)
+    confirm_external_review_48h: bool = Field(strict=True)
+
+
+class SubscriptionView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    recipe_id: UUID
+    interval_hours: int
+    remaining: int
+    per_run: Decimal
+    cap_acp: Decimal
+    used_acp: Decimal
+    status: str
+    next_at: datetime
+    last_quote_id: UUID | None
+    pause_reason: str | None
+
+
+class OptimizeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    offer_ids: list[UUID] = Field(min_length=1, max_length=5)
+    priority: Literal["price", "reliability", "latency", "balanced"] = "balanced"

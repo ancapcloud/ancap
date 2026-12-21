@@ -1186,3 +1186,173 @@ def test_parallel_repeat_and_synthesis(client, offer, monkeypatch):
         and report["my_repeats"] == report["my_repeat_workflows"] == 1
     )
     assert Decimal(report["my_repeat_acp"]) == 26 and metrics(owner)["my_paid"] == 0
+
+
+def test_public_workflow_subscription(client, offer, monkeypatch):
+    import asyncio
+    from decimal import Decimal
+    from uuid import UUID
+
+    from app.config import get_settings
+    from app.db.models import (
+        AIModelQuote,
+        AIProviderListing,
+        LedgerEventTypeEnum,
+        WorkflowSubscription,
+    )
+    from app.db.session import SessionLocal
+    from app.services import ai_execution, ledger, paid_workflows, workflow_market
+
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    owner, _, listing = offer
+    other, _, second = make_offer(client, SECRET + "2")
+    author = register(client)
+    buyer = register(client)
+
+    async def passed(*args):
+        return True
+
+    async def invoke(*args):
+        return "Delivered"
+
+    monkeypatch.setattr(providers, "probe", passed)
+    monkeypatch.setattr(ai_execution, "invoke", invoke)
+    for seller, oid in [(owner, listing), (other, second)]:
+        assert (
+            client.post(
+                f"{ROOT}/{oid}/checks",
+                headers=seller,
+                json={"confirm_provider_call": True, "publish_on_success": True},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                f"{ROOT}/{oid}/budget", headers=seller, json={"calls": 8}
+            ).status_code
+            == 200
+        )
+    base = "/v1/ai-models"
+    recipe = client.post(
+        base + "/recipes",
+        headers=author,
+        json={
+            "steps": [{"offer_id": listing, "instruction": "private instruction"}] * 2,
+            "price_eur": "0.01",
+        },
+    ).json()["id"]
+    path = base + "/recipes/" + recipe
+
+    def catalog_rows():
+        result = client.get(base + "/market", headers={"Authorization": ""})
+        assert "private instruction" not in result.text
+        return {r["id"]: r for r in result.json()}
+
+    assert recipe not in catalog_rows()
+    publication = {"public": True, "title": "Public workflow"}
+    assert (
+        client.post(path + "/publication", headers=buyer, json=publication).status_code
+        == 409
+    )
+    pub = client.post(path + "/publication", headers=author, json=publication).json()[
+        "publication"
+    ]
+    assert Decimal(catalog_rows()[recipe]["total_acp"]) == 27
+    quote = client.post(
+        base + "/quotes",
+        headers=buyer,
+        json={"request_id": str(uuid4()), "offer_ids": [listing]},
+    ).json()
+
+    async def setup():
+        async with SessionLocal.begin() as s:
+            q = await s.get(AIModelQuote, quote["id"])
+            acc = await ledger.get_or_create_account(s, "user", UUID(str(q.buyer_id)))
+            await ledger.append_event(
+                s,
+                LedgerEventTypeEnum.deposit,
+                "ACP",
+                Decimal(100),
+                dst_account_id=acc.id,
+            )
+            cheaper = await s.get(AIProviderListing, second)
+            cheaper.price_eur = Decimal("0.09")
+
+    asyncio.run(setup())
+    optimized = client.post(
+        base + "/optimize",
+        headers=buyer,
+        json={"offer_ids": [listing, listing], "priority": "price"},
+    ).json()
+    assert Decimal(optimized["saving_acp"]) >= 8
+    request = {
+        "request_id": str(uuid4()),
+        "publication": pub,
+        "interval_hours": 24,
+        "runs": 2,
+        "per_run": 27,
+        "cap_acp": 54,
+        "confirm_external_review_48h": True,
+    }
+
+    def subscribe(**changes):
+        return client.post(
+            path + "/subscriptions", headers=buyer, json={**request, **changes}
+        )
+
+    assert subscribe(cap_acp=53).status_code == 409
+    assert subscribe(confirm_external_review_48h=False).status_code == 409
+    for _ in range(2):
+        assert subscribe().json()["id"] == request["request_id"]
+    assert subscribe(request_id=str(uuid4())).status_code == 409
+
+    async def due(key, change=False):
+        async with SessionLocal.begin() as s:
+            row = await s.get(WorkflowSubscription, key)
+            row.next_at = providers.now() - timedelta(seconds=5)
+            if change:
+                provider = await s.get(AIProviderListing, listing)
+                provider.price_eur = Decimal("0.14")
+        await asyncio.gather(
+            workflow_market.schedule_due(2), workflow_market.schedule_due(2)
+        )
+
+    def status():
+        return client.get(base + "/subscriptions", headers=buyer).json()[0]
+
+    assert status()["last_quote_id"] is None
+    asyncio.run(due(request["request_id"]))
+    key = status()["last_quote_id"]
+    assert key and status()["remaining"] == 1 and Decimal(status()["used_acp"]) == 27
+    asyncio.run(paid_workflows.drain())
+    asyncio.run(due(request["request_id"]))
+    assert status()["last_quote_id"] == key
+    assert (
+        client.post(
+            base + "/orders/" + key + "/decision",
+            headers=buyer,
+            json={"action": "accept"},
+        ).json()["status"]
+        == "paid"
+    )
+    assert catalog_rows()[recipe]["author"]["paid"] == 1
+    assert catalog_rows()[recipe]["providers"][0]["paid"] >= 1
+    for who, amount in [(owner, "23.4"), (author, "0.85"), (buyer, "0")]:
+        assert Decimal(
+            client.get(base + "/earnings", headers=who).json()["total_acp"]
+        ) == Decimal(amount)
+    asyncio.run(due(request["request_id"], True))
+    assert status()["pause_reason"] == "price"
+    assert status()["status"] == "paused" and status()["remaining"] == 1
+    cancel = base + "/subscriptions/" + request["request_id"]
+    assert client.delete(cancel, headers=author).status_code == 409
+    assert client.delete(cancel, headers=buyer).json()["status"] == "cancelled"
+    asyncio.run(due(request["request_id"]))
+    assert status()["last_quote_id"] == key
+    assert (
+        client.post(
+            path + "/publication", headers=author, json={"public": False}
+        ).status_code
+        == 200
+    )
+    assert recipe not in catalog_rows()

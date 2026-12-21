@@ -66,7 +66,7 @@ async def spendable(session, kind, owner):
     return account, balance.get("ACP", Decimal(0))
 
 
-async def move(session, order, source, kind, owner, amount, event, stage):
+async def move(session, order, source, kind, owner, amount, event, stage, service=None):
     target = await ledger.get_or_create_account(session, kind, UUID(str(owner)))
     entry = await ledger.append_event(
         session,
@@ -75,7 +75,11 @@ async def move(session, order, source, kind, owner, amount, event, stage):
         amount,
         src_account_id=source.id,
         dst_account_id=target.id,
-        metadata={"ai_order_id": str(order.quote_id), "stage": stage},
+        metadata={
+            "ai_order_id": str(order.quote_id),
+            "stage": stage,
+            **({"service": service} if service else {}),
+        },
     )
     return str(entry.id)
 
@@ -218,6 +222,7 @@ async def _finish(session, quote, order, pay, action, actor, **details):
                     Decimal(share["payout"]).scaleb(-2),
                     Event.transfer,
                     "payout",
+                    service=share.get("service", "legacy" if order.routing else "ai"),
                 )
             )
         if fee:
