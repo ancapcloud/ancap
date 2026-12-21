@@ -41,7 +41,7 @@ from app.services.rate_limit import enforce_rate_limit
 router = APIRouter(prefix="/compute", tags=["Compute pilot"])
 
 
-async def agent(
+async def require_compute_node_auth(
     node_id: UUID,
     session: CommittedDbSession,
     x_node_token: str = Header(min_length=30, max_length=128),
@@ -191,7 +191,8 @@ async def read_order(
 
 @router.post("/nodes/{node_id}/work", response_model=Work | None)
 async def work(
-    session: CommittedDbSession, node: Annotated[ComputeNode, Depends(agent)]
+    session: CommittedDbSession,
+    node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
     return await orders.work(session, node)
 
@@ -201,20 +202,23 @@ async def prove(
     key: UUID,
     body: Proof | Inference,
     session: CommittedDbSession,
-    node: Annotated[ComputeNode, Depends(agent)],
+    node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
     return await orders.prove(session, node, key, body)
 
 
 @router.post("/nodes/{node_id}/heartbeat", status_code=204)
-async def heartbeat(body: Metrics, node: Annotated[ComputeNode, Depends(agent)]):
+async def heartbeat(
+    body: Metrics, node: Annotated[ComputeNode, Depends(require_compute_node_auth)]
+):
     node.seen_at = queue.now()
     node.metrics = body.model_dump()
 
 
 @router.post("/nodes/{node_id}/claim", response_model=Assignment | None)
 async def claim(
-    session: CommittedDbSession, node: Annotated[ComputeNode, Depends(agent)]
+    session: CommittedDbSession,
+    node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
     return await queue.claim(session, node)
 
@@ -224,7 +228,7 @@ async def result(
     job_id: UUID,
     body: Result,
     session: CommittedDbSession,
-    node: Annotated[ComputeNode, Depends(agent)],
+    node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
     return await queue.complete(session, node, job_id, body)
 
