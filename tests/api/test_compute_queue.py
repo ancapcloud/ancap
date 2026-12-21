@@ -150,3 +150,50 @@ def test_agent_tick(client):
         and row["metrics"]["cpu_count"] > 0
         and row["estimated_acp"] == "0.95"
     )
+
+
+def test_agent_reconnect(monkeypatch):
+    import httpx
+
+    from scripts import compute_agent
+
+    sleeps = []
+    events = iter([503, 503, 200, 503, 403])
+
+    def probe(client):
+        code = next(events)
+        httpx.Response(
+            code, request=httpx.Request("POST", "https://example.test/heartbeat")
+        ).raise_for_status()
+
+    monkeypatch.setattr(compute_agent, "tick", probe)
+    monkeypatch.setattr(compute_agent.time, "sleep", sleeps.append)
+    compute_agent.serve(None)
+    assert sleeps == [2, 4, 20, 2]
+
+
+def test_result_retry_keeps_lease(monkeypatch):
+    from uuid import uuid4
+
+    import httpx
+
+    from scripts import compute_agent
+
+    sends = []
+
+    def handler(request):
+        sends.append((request.url, request.content))
+        if len(sends) == 1:
+            raise httpx.ReadTimeout("Lost confirmation")
+        return httpx.Response(503 if len(sends) == 2 else 200)
+
+    monkeypatch.setattr(compute_agent.time, "sleep", lambda delay: None)
+    with httpx.Client(
+        base_url="https://example.test/", transport=httpx.MockTransport(handler)
+    ) as client:
+        compute_agent.submit_result(
+            client,
+            {"id": str(uuid4()), "lease_id": str(uuid4())},
+            {"answer": "test", "device": "cpu"},
+        )
+    assert len(sends) == 3 and len(set(sends)) == 1

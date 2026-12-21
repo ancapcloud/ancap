@@ -175,6 +175,22 @@ def isolated_count(text, kind="count", *, server=False):
     return json.loads(output.stdout)
 
 
+def submit_result(client, work, result):
+    path = "work/" + str(UUID(work["id"]))
+    payload = {"lease_id": work["lease_id"], **result}
+    for attempt in range(3):
+        try:
+            client.post(path, json=payload).raise_for_status()
+            return
+        except httpx.HTTPStatusError as exc:
+            if attempt == 2 or exc.response.status_code < 500:
+                raise
+        except httpx.RequestError:
+            if attempt == 2:
+                raise
+        time.sleep(2**attempt)
+
+
 def tick(client):
     client.post("heartbeat", json=metrics()).raise_for_status()
     if os.environ.get("ANCAP_ISOLATED") == "1":
@@ -195,10 +211,7 @@ def tick(client):
                         server=os.getenv("ANCAP_SERVER_CPU") == "1",
                     )
                 }
-            client.post(
-                "work/" + str(UUID(work["id"])),
-                json={"lease_id": work["lease_id"], **result},
-            ).raise_for_status()
+            submit_result(client, work, result)
             return
     job = client.post("claim").raise_for_status().json()
     if job is not None:
@@ -213,6 +226,50 @@ def tick(client):
                 else word_counts(job["text"]),
             },
         ).raise_for_status()
+
+
+def serve(client):
+    from concurrent.futures import ThreadPoolExecutor, wait
+
+    delay = 2
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        while True:
+            try:
+                job = pool.submit(tick, client)
+                while not wait([job], timeout=30).done:
+                    try:
+                        client.post("heartbeat", json=metrics()).raise_for_status()
+                    except httpx.HTTPStatusError as exc:
+                        if exc.response.status_code in (401, 403):
+                            return
+                    except (
+                        httpx.RequestError,
+                        OSError,
+                        ValueError,
+                        KeyError,
+                        subprocess.SubprocessError,
+                    ):
+                        pass
+                job.result()
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in (401, 403):
+                    print("Node credential rejected")
+                    return
+                print("Compute API status", exc.response.status_code)
+            except (
+                httpx.RequestError,
+                OSError,
+                ValueError,
+                KeyError,
+                subprocess.SubprocessError,
+            ):
+                print("Node temporarily unavailable. No host fallback.")
+            else:
+                delay = 2
+                time.sleep(20)
+                continue
+            time.sleep(delay)
+            delay = min(60, delay * 2)
 
 
 def main():
@@ -233,22 +290,11 @@ def main():
     node = UUID(os.environ["ANCAP_NODE_ID"])
     with httpx.Client(
         base_url=f"{url}/v1/compute/nodes/{node}/",
-        headers={"X-Node-Token": os.environ["ANCAP_NODE_TOKEN"]},
+        headers={"X-Node-Token": os.environ.pop("ANCAP_NODE_TOKEN")},
         trust_env=False,
         timeout=10,
     ) as client:
-        while True:
-            try:
-                tick(client)
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code in (401, 403):
-                    raise SystemExit("Node credential rejected") from None
-                print("Compute API status", exc.response.status_code)
-            except httpx.RequestError:
-                print("Compute API unavailable")
-            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-                print("Isolated worker unavailable. No host fallback.")
-            time.sleep(20)
+        serve(client)
 
 
 if __name__ == "__main__":
