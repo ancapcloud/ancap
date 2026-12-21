@@ -54,6 +54,7 @@ $env:ANCAP_NODE_TOKEN = [System.Net.NetworkCredential]::new("",(ConvertTo-Secure
 $env:ANCAP_ISOLATED = "1"
 $env:ANCAP_SERVER_CPU = [string][int]($Profile -eq "Server")
 $env:ANCAP_QWEN = [string][int]($Profile -eq "Local" -and $cfg.qwen)
+$env:ANCAP_PC_PROVIDER = [string][int]($Profile -eq "Local" -and $cfg.provider -eq $true)
 $env:ANCAP_AI_TRIAL = [string][int]$cfg.trial
 Set-Location -LiteralPath $root
 & $python -m scripts.compute_agent

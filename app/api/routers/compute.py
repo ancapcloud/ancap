@@ -26,6 +26,7 @@ from app.schemas.compute import (
     OrderView,
     Price,
     Proof,
+    ProviderAnswer,
     Purchase,
     Registered,
     Registration,
@@ -244,3 +245,25 @@ async def enqueue(
 @router.get("/jobs/{job_id}", response_model=JobView)
 async def status(job_id: UUID, session: DbSession, user: str = Depends(require_auth)):
     return await queue.read(session, user, job_id)
+
+
+@router.post("/nodes/{node_id}/provider/claim")
+async def provider_claim(
+    node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
+):
+    from app.services import pc_provider
+
+    if (node.metrics or {}).get("qwen"):
+        return await pc_provider.take(node)
+    return None
+
+
+@router.post("/nodes/{node_id}/provider/{job_id}")
+async def provider_reply(
+    job_id: UUID,
+    body: ProviderAnswer,
+    node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
+):
+    from app.services import pc_provider
+
+    return {"accepted": bool(await pc_provider.reply(node, job_id, body.text))}

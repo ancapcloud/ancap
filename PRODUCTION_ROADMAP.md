@@ -1,3 +1,7 @@
+## Marketplace P1 - 2026-12-21
+
+[~] Owner-bound local Qwen 2.5 3B provider via outbound Compute agent and encrypted Redis jobs. Both physical nodes passed production benchmarks. Operator pairing is required. First funded, non-recurring Workflow settlement remains open.
+
 ## Marketplace P0 and P1 - 2026-12-19
 
 [~] P1 migration 117_subscription_compute adds optional Compute terms to schedules. Before rollback cancel active Compute schedules and drain orders. Activate commercial flags only with verified owner registrations and funded buyer consent.

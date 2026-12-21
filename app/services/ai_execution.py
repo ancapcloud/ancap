@@ -17,7 +17,7 @@ from app.db.models import (
 )
 from app.db.session import SessionLocal
 from app.schemas.ai_providers import BuyerOrder, OrderView
-from app.services import ai_orders, ai_providers
+from app.services import ai_orders, ai_providers, pc_provider
 from app.services.compute_catalog import attach
 from app.services.llm import _call_teneta_claude, workflow_provider_credentials
 from app.services.workflow_ops_support import seal, unseal
@@ -98,6 +98,8 @@ async def inbox(session, buyer, offset, limit):
 
 
 async def invoke(secret, model, prompt):
+    if isinstance(secret, pc_provider.Worker):
+        return await pc_provider.generate(secret, model, prompt)
     token = workflow_provider_credentials.set(
         {"api_key": secret, "model": model, "max_tokens": 512}
     )
@@ -170,8 +172,11 @@ async def execute(buyer, key, body):
             == listing.model,
             "Consent required",
         )
-        secret = unseal(connection.secret_box, connection.owner_user_id)
-        ai_orders.require(secret.strip(), "Credential unavailable")
+        secret = pc_provider.credential(connection)
+        ai_orders.require(
+            (isinstance(secret, pc_provider.Worker) or secret.strip()),
+            "Credential unavailable",
+        )
         order = await ai_orders.reserve(
             session,
             key,
