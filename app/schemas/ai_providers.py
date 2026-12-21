@@ -162,6 +162,7 @@ class BuyerOrder(OrderView):
 
 class ModelOffer(BaseModel):
     paid_available: bool = False
+    demand_price_cap_acp: int | None = None
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     model: str

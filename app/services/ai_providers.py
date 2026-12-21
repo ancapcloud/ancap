@@ -26,6 +26,7 @@ from app.services import pc_provider
 from app.services.eur_pricing import eur_to_acp
 from app.services.llm import _call_teneta_claude, workflow_provider_credentials
 from app.services.marketplace_quote import QuoteLine, allocate
+from app.services.qwen_price_policy import CAP, partner_id, reciprocal_opt_in
 from app.services.racp_decimal import RACP_PER_ACP
 
 TTL = timedelta(hours=24)
@@ -288,21 +289,43 @@ async def draft_terms(session, owner, body):
 
 
 async def catalog(session, offset, limit):
-    rows = await session.scalars(
-        select(Listing)
+    rows = (await session.execute(
+        select(Listing, Connection)
+        .join(Connection)
         .where(Listing.status == "published", Listing.checked_at > now() - TTL)
         .order_by(Listing.price_eur, Listing.id)
         .offset(offset)
         .limit(limit)
-    )
-    return [public_offer(row) for row in rows]
+    )).all()
+    opted = {
+        str(offer.id): (conn.config_json or {}).get("qwen_demand_pricing")
+        for offer, conn in rows if conn.kind == "pc_qwen"
+    }
+    partners = {key: partner_id(policy, key) for key, policy in opted.items()}
+    active_partners = {value for value in partners.values() if value is not None}
+    matched = {}
+    if active_partners and get_settings().ff_ai_paid_calls and eur_to_acp(Decimal("0.03")) == CAP:
+        candidates = await session.execute(
+            select(Listing.id, Connection.config_json)
+            .join(Connection)
+            .where(Listing.id.in_(active_partners), Listing.status == "published",
+                   Connection.kind == "pc_qwen")
+        )
+        matched = {str(key): (cfg or {}).get("qwen_demand_pricing") for key, cfg in candidates}
+    return [
+        public_offer(row, demand_price_cap_acp=CAP if reciprocal_opt_in(
+            opted.get(str(row.id)), matched.get(partners.get(str(row.id))), str(row.id)
+        ) else None)
+        for row, _ in rows
+    ]
 
 
-def public_offer(row):
+def public_offer(row, *, demand_price_cap_acp=None):
     """Estimate a standalone request in hundredths of ACP, with no tier discount."""
     charge = eur_to_acp(row.price_eur)
     (line,) = allocate([QuoteLine(str(row.id), "ai", int(charge * 100))])
     return ModelOffer(
+        demand_price_cap_acp=demand_price_cap_acp,
         paid_available=get_settings().ff_ai_paid_calls
         and row.calls_left > 0
         and row.paid_consent_at is not None,

@@ -351,6 +351,26 @@ async def subscribe(s, user, key, body):
         ),
         "Schedule already active",
     )
+    # Match the repricer's recipe-then-listing lock order. Price reads for ordinary
+    # recipes and explicit failovers must occur after acquiring these locks too.
+    pair = policy(recipe)
+    offer_ids = (
+        {pair["primary"], pair["reserve"]}
+        if pair
+        else {
+            step[field]
+            for step in spec(recipe)["steps"]
+            for field in ("offer_id", "fallback_id")
+            if step.get(field)
+        }
+    )
+    if offer_ids:
+        await s.execute(
+            select(Listing.id)
+            .where(Listing.id.in_(offer_ids))
+            .order_by(Listing.id)
+            .with_for_update(of=Listing)
+        )
     offers = await inventory(s)
     base = cost(recipe, offers, str(user))
     require(base is not None, "Offer unavailable")

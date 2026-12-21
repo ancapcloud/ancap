@@ -125,6 +125,9 @@ async def tick():
 
 
 async def worker():
+    from scripts.qwen_demand_pricing import tick_opted_in
+
+    next_price_tick = 0.0
     while True:
         await asyncio.sleep(30)
         try:
@@ -132,3 +135,9 @@ async def worker():
                 await tick()
         except (SQLAlchemyError, RuntimeError, OSError) as exc:
             log.warning("Offer renewal unavailable (%s)", type(exc).__name__)
+        if get_settings().ff_ai_paid_calls and monotonic() >= next_price_tick:
+            next_price_tick = monotonic() + 1800
+            try:
+                await tick_opted_in()
+            except (SQLAlchemyError, RuntimeError, OSError) as exc:
+                log.warning("Qwen demand pricing unavailable (%s)", type(exc).__name__)

@@ -17,6 +17,7 @@ import { workflowText } from "./workflowText";
 
 type Offer = {
   paid_available?: boolean;
+  demand_price_cap_acp?: number | null;
   id: string;
   model: string;
   price_eur: string;
@@ -199,6 +200,9 @@ export default function AIModels() {
                   </span>
                   <p className="mt-4 text-3xl font-semibold tabular-nums">€{row.price_eur}</p>
                   <p className={muted}>{c.price} · {cost.charge_acp} ACP</p>
+                  {row.demand_price_cap_acp != null && <p className={muted}>{lang === "ru"
+                    ? `Цена по спросу · до ${row.demand_price_cap_acp} ACP за запрос. Проверьте цену перед заказом.`
+                    : `Demand pricing · up to ${row.demand_price_cap_acp} ACP per request. Check the price before ordering.`}</p>}
                   <p className={muted}>{c.equiv} · {cost.racp_equivalent} rACP</p>
                   <dl className="my-4 space-y-2 border-y border-[var(--border)] py-4 text-sm">
                     <div className="flex flex-wrap justify-between gap-1"><dt>{c.fee}</dt><dd>{cost.fee_acp} ACP</dd></div>

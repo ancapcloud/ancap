@@ -342,7 +342,7 @@ async def remove(
     return Response(status_code=204)
 
 
-@router.get("/ai-models", response_model=list[ModelOffer])
+@router.get("/ai-models", response_model=list[ModelOffer], response_model_exclude_none=True)
 async def catalog(
     session: DbSession,
     response: Response,

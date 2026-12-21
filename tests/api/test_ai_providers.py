@@ -1440,16 +1440,19 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
 
     from app.config import get_settings
     from app.db.models import (
+        AIModelOrder,
         AIModelQuote,
         AIProviderListing,
         LedgerEventTypeEnum,
         WorkflowConnection,
         WorkflowRecipe,
+        WorkflowSubscription,
     )
     from app.db.session import SessionLocal
     from app.services import ledger
     from app.services import pc_provider as pc
     from app.services.workflow_ops_support import seal
+    from scripts.qwen_demand_pricing import count_recent_buyers, has_live_subscription
 
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
     base = "/v1/ai-models"
@@ -1465,12 +1468,20 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
                 conn = await s.get(WorkflowConnection, row.connection_id)
                 node = str(uuid4())
                 conn.kind = "pc_qwen"
-                conn.config_json = {"model": model, "node": node}
+                conn.config_json = {
+                    "model": model, "node": node,
+                    "qwen_demand_pricing": {
+                        "primary": a, "reserve": b,
+                        "role": "primary" if oid == a else "reserve",
+                        "cap_acp": 3,
+                    },
+                }
                 conn.secret_box = seal(node, conn.owner_user_id)
                 row.model = model
                 row.status = "published"
                 row.checked_at = row.paid_consent_at = providers.now()
                 row.calls_left = 10
+                row.latency_ms = 1
             s.add(
                 WorkflowRecipe(
                     id=rid,
@@ -1514,6 +1525,9 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
         return "test input from CPU"
 
     asyncio.run(configure())
+    public_offers = catalog(client)
+    assert public_offers[a]["demand_price_cap_acp"] == 3
+    assert public_offers[b]["demand_price_cap_acp"] == 3
     monkeypatch.setattr(pc, "generate", respond)
     for i in range(2):
         if i:
@@ -1531,6 +1545,7 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
             },
         ).json()["id"]
         if not i:
+            first_qid = qid
             asyncio.run(fund(qid))
         result = client.post(
             f"{base}/quotes/{qid}/workflow",
@@ -1563,3 +1578,32 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
             and sales["repeat"] == 1
             and Decimal(sales["earned"]) == Decimal(earned)
         )
+
+    async def verify_demand_and_subscription():
+        async with SessionLocal.begin() as s:
+            order = await s.get(AIModelOrder, qid)
+            order.created_at = providers.now() - timedelta(hours=49)
+            quote = await s.get(AIModelQuote, qid)
+            original = await s.get(WorkflowRecipe, rid)
+            regular = WorkflowRecipe(
+                id=str(uuid4()), author_id=original.author_id, title="Ordinary fallback",
+                publication=str(uuid4()), price_eur=original.price_eur,
+                steps={"mode": "sequential", "steps": [
+                    {"offer_id": str(uuid4()), "fallback_id": b, "instruction": "Test"}
+                ]},
+            )
+            await s.flush()
+            assert await count_recent_buyers(s, providers.now(), [rid], [], [first_qid]) == 1
+            assert not await has_live_subscription(s, [a, b], [rid])
+            s.add(regular)
+            await s.flush()
+            s.add(WorkflowSubscription(
+                id=str(uuid4()), buyer_id=quote.buyer_id, recipe_id=regular.id,
+                publication=regular.publication, interval_hours=24, remaining=1,
+                requested_runs=1, cap_acp=27, used_acp=0, per_run=27,
+                next_at=providers.now(), status="paused",
+            ))
+            await s.flush()
+            assert await has_live_subscription(s, [a, b], [rid])
+
+    asyncio.run(verify_demand_and_subscription())
