@@ -9,7 +9,7 @@ A scheduler must only use --apply with both sellers' explicit opt-in.
 import argparse
 import asyncio
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
@@ -50,7 +50,6 @@ async def evaluate(primary: UUID, reserve: UUID, apply: bool):
     ids = sorted(pair.values())
     require(p != r, "The offers must be distinct")
     now = ai_providers.now()
-    hour = now.replace(minute=0, second=0, microsecond=0).isoformat()
     async with SessionLocal.begin() as s:
         if not apply:
             await s.execute(text("SET TRANSACTION READ ONLY"))
@@ -121,8 +120,11 @@ async def evaluate(primary: UUID, reserve: UUID, apply: bool):
         }
         if not apply or proposed == price:
             return result
-        if any((c.config_json or {}).get("demand_pricing_last_hour") == hour for _, c in rows.values()):
-            return {**result, "blocked": "already changed this UTC hour"}
+        changed_after = now - timedelta(hours=1)
+        for _, connection in rows.values():
+            stamp = (connection.config_json or {}).get("demand_pricing_last_change")
+            if stamp and datetime.fromisoformat(stamp) > changed_after:
+                return {**result, "blocked": "price changed within the last hour"}
         subscribed = await s.scalar(select(WorkflowSubscription.id).where(
             WorkflowSubscription.recipe_id.in_(recipe_ids),
             WorkflowSubscription.status.in_(("active", "paused")),
@@ -157,7 +159,7 @@ async def evaluate(primary: UUID, reserve: UUID, apply: bool):
             offer.price_eur = proposed
             conn.config_json = {
                 **cfg, "renewal": {**cfg["renewal"], "price": str(proposed)},
-                "demand_pricing_last_hour": hour,
+                "demand_pricing_last_change": now.isoformat(),
             }
         for recipe in recipes:
             recipe.steps = {
