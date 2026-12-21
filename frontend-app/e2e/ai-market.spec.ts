@@ -359,3 +359,61 @@ test("buyer approves a local summary of a paid workflow",async ({page})=>{
   await page.getByRole("button",{name:/Accept.*2.00 ACP/}).click();
   await expect(page.getByText("Paid · receipt")).toBeVisible();
 });
+
+test("market quotes a bounded subscription, shows earnings and cancels",async({page})=>{
+  let active=false;
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me"))return ok({id:"buyer",email:"sample@example.test"});
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/ai-models/market"))return ok([{id:"draft",publication:"pub",title:"Weekly notes",mode:"parallel",author:{paid:3,refunded:1,rating:75},author_eur:"0.01",providers:[],steps:2,available:true,total_acp:"27.00"}]);
+    if(path.endsWith("/recipes/draft"))return ok({steps:[{instruction:"First",offer_id:"a"},{instruction:"Second",offer_id:"b"}]});
+    if(path.endsWith("/earnings"))return ok({total_acp:"5.1",lines:[{role:"ai",acp:"5.1",payments:2}]});
+    if(path.endsWith("/recipes/draft/subscriptions")){
+      expect(req.postDataJSON()).toMatchObject({runs:2,interval_hours:168,cap_acp:"54.00",publication:"pub",confirm_external_review_48h:true});
+      active=true;return ok({});
+    }
+    if(path.endsWith("/subscriptions/s1")){expect(req.method()).toBe("DELETE");active=false;return ok({})}
+    if(path.endsWith("/subscriptions"))return ok(active?[{id:"s1",recipe_id:"draft",status:"active",remaining:2,used_acp:"0",cap_acp:"54",next_at:"2027-01-01"}]:[]);
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("Inspect steps").click();
+  await page.getByLabel("Interval").selectOption("168");
+  page.once("dialog",d=>d.accept());
+  await page.getByText("Subscribe, cap 54.00 ACP").click();
+  await page.getByText("My publications, subscriptions and earnings").click();
+  await expect(page.getByText("Received · 5.10 ACP")).toBeVisible();
+  await page.getByText("Cancel subscription").click();
+  await expect(page.getByText("Cancel subscription")).toHaveCount(0);
+  expect(active).toBe(false);
+});
+
+test("optimizer previews cheaper providers without executing calls",async({page})=>{
+  let spent=false;
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me"))return ok({id:"buyer",email:"sample@example.test"});
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/ai-models"))return ok([{...offer,id:"original",paid_available:true}]);
+    if(path.endsWith("/optimize")){
+      expect(req.postDataJSON()).toEqual({offer_ids:["original","original"],priority:"price"});
+      return ok({saving_acp:"8",offers:[1,2].map(()=>({id:"reduced",price_eur:"0.09",latency_ms:25,model:offer.model,rating:90}))});
+    }
+    if(req.method()==="POST")spent=true;
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("Workflow · 2–5").click();
+  for(const n of [1,2])await page.getByLabel("Step "+n).selectOption("original");
+  await page.getByLabel("Selection priority").selectOption("price");
+  await page.getByText("Compare same-model offers").click();
+  await expect(page.getByText("Savings · 8 ACP")).toBeVisible();
+  await expect(page.getByLabel("Step 1")).toHaveValue("original");
+  await page.getByText("Apply and clear backups").click();
+  await expect(page.getByLabel("Step 1")).toHaveValue("reduced");
+  await expect(page.getByText("Reserve €0.18 · 18 ACP")).toBeDisabled();
+  expect(spent).toBe(false);
+});

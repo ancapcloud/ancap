@@ -9,6 +9,7 @@ import { apiFetch } from "@/lib/api";
 import { aiMarket } from "@/locales/aiMarket";
 import { Ask, PaidOrders } from "./PaidOrders";
 import { paid } from "./paid";
+import { WorkflowMarket } from "./WorkflowMarket";
 import { Workflow } from "./Workflow";
 import { ComputeNodes } from "./ComputeNodes";
 import { workflowText } from "./workflowText";
@@ -170,6 +171,7 @@ export default function AIModels() {
       <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-5xl">{c.title}</h1>
       <p className={muted + " mt-4 max-w-2xl"}>{c.intro}</p>
       {user && <a className="mt-4 inline-block underline" href="#orders">{paid[lang].orders} ↓</a>}
+      <WorkflowMarket key={user?.id||"guest"} signed={!!user} revision={updates} changed={()=>updateOrders(n=>n+1)}/>
       <div className="mt-9 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <section className="min-w-0">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

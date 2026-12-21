@@ -12,7 +12,7 @@ type Offer = { id: string; model: string; price_eur: string };
 const field = "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2";
 const blank = { offer_id: "", fallback_id: "", instruction: "" };
 
-export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () => void; preset?: (typeof blank)[] }) {
+export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; done: () => void; preset?: (typeof blank)[] }) {
   const { lang } = useLanguage();
   const t = workflowText[lang];
   const c = paid[lang];
@@ -22,6 +22,19 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
   const [confirmed, setConfirmed] = useState(false);
   const [compute,attach]=useState("");
   const ru=lang==="ru";
+  const [extra,setExtra]=useState<Offer[]>([]);
+  const offers=[...initial,...extra.filter(x=>!initial.some(v=>v.id===x.id))];
+  type Plan={offers:(Offer&{rating:number|null;latency_ms:number})[];saving_acp:string};
+  const [plan,setPlan]=useState<Plan|null>(null);
+  const [priority,setPriority]=useState("balanced");
+  async function optimize(){
+    setBusy(true);setError(false);setPlan(null);
+    try{
+      const data=await apiFetch("/ai-models/optimize",{method:"POST",body:JSON.stringify({offer_ids:steps.map(s=>s.offer_id),priority})});
+      if(!Array.isArray(data?.offers)||data.offers.length!==steps.length)throw Error();
+      setPlan(data);
+    }catch{setError(true)}finally{setBusy(false)}
+  }
   const [mode,setMode]=useState("sequential");
   const invalidMerge=mode==="synthesis"&&steps.length<3;
   const [recipe,setRecipe]=useState<{id:string;price_eur:string;author_id:string}|null>(null);
@@ -38,7 +51,7 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
     try{
       if(create){
         const result=await apiFetch("/ai-models/recipes",{method:"POST",body:JSON.stringify({steps:normalized,price_eur:price,mode})});
-        setRecipeId(result.id);
+        setRecipeId(result.id);done();
       }else{
         const result=await apiFetch("/ai-models/recipes/"+encodeURIComponent(recipeId.trim()),{cache:"no-store"});
         change(result.steps.map((s:typeof blank)=>({...s,fallback_id:s.fallback_id||""})));
@@ -52,7 +65,7 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
   const author=Math.round(Number(recipe?.price_eur||0)*100);
   const total=amount+author+Number(tail?.charge_acp||0);
   function change(next: typeof steps) {
-    setSteps(next);setRecipe(null);setConsent(false);
+    setSteps(next);setPlan(null);setRecipe(null);setConsent(false);
     setConfirmed(false);
     setError(false);
   }
@@ -121,6 +134,24 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
         {steps.length < 5 && <button type="button" disabled={busy} onClick={() => change([...steps,blank])}>+ {t.add}</button>}
         {steps.length > 2 && <button type="button" disabled={busy} onClick={() => change(steps.slice(0,-1))}>− {t.remove}</button>}
       </div>}
+      {!preset&&!recipe&&<fieldset disabled={busy} className="grid gap-3 rounded-xl border p-3">
+        <legend>{ru?"Подбор поставщиков ИИ":"AI provider selection"}</legend>
+        <select className={field} aria-label={ru?"Критерий подбора":"Selection priority"} value={priority} onChange={e=>{setPriority(e.target.value);setPlan(null)}}>
+          <option value="balanced">{ru?"Баланс":"Balanced"}</option>
+          <option value="price">{ru?"Минимальная стоимость":"Lowest cost"}</option>
+          <option value="latency">{ru?"Время проверки":"Probe latency"}</option>
+          <option value="reliability">{ru?"Доля успешных заказов":"Paid order rate"}</option>
+        </select>
+        <button type="button" disabled={!selected.every(Boolean)} onClick={optimize}>{ru?"Сравнить цены той же модели":"Compare same-model offers"}</button>
+        {plan&&<>
+          {plan.offers.map((o,i)=><p key={i} className="break-all">{i+1}. {o.model} · {o.id} · €{o.price_eur} · {o.latency_ms} ms · {o.rating==null?"—":o.rating+"%"}</p>)}
+          <p>{ru?"Экономия":"Savings"} · {plan.saving_acp} ACP</p>
+          <button type="button" onClick={()=>{
+            setExtra(Array.from(new Map([...extra,...plan.offers].map(o=>[o.id,o])).values()));
+            change(steps.map((s,i)=>({...s,offer_id:plan.offers[i].id,fallback_id:""})));
+          }}>{ru?"Применить и сбросить резервных поставщиков":"Apply and clear backups"}</button>
+        </>}
+      </fieldset>}
       {!preset&&<fieldset disabled={busy} className="grid gap-2 rounded-xl border p-3">
         <legend>{ru?"Шаблон Workflow":"Workflow recipe"}</legend>
         <div className="flex flex-wrap gap-2">
