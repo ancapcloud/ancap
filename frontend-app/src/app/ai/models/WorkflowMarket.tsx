@@ -93,6 +93,20 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     });
   }
   return <section className="mt-6 grid gap-4">
+    <details className={panel}>
+      <summary className="cursor-pointer font-semibold">
+        {ru?"Ответ клиенту: дата доставки неизвестна":"Customer reply: delivery date unknown"}
+      </summary>
+      <p className="mt-2 text-sm text-[var(--text-muted)]">
+        {ru?"Готовый шаблон без ИИ, отправки и списания ACP.":"Ready-to-copy template. No AI, messaging, or ACP charge."}
+      </p>
+      <label className="mt-3 grid gap-2 text-sm">
+        {ru?"Скопируйте ответ":"Copy this reply"}
+        <textarea readOnly rows={3} className={field+" w-full"} value={ru
+          ?"Здравствуйте! Дата доставки пока не подтверждена. Подскажите, пожалуйста, город доставки."
+          :"Hello! The delivery date hasn’t been confirmed yet. Could you please tell us the delivery city?"} />
+      </label>
+    </details>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-xl font-semibold">{ru?"Платные Workflow":"Paid workflows"}</h2>
       <button className={button} disabled={busy} onClick={changed}>{ru?"Обновить витрину":"Refresh marketplace"}</button>
