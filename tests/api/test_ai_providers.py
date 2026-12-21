@@ -1465,7 +1465,14 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
                 conn = await s.get(WorkflowConnection, row.connection_id)
                 node = str(uuid4())
                 conn.kind = "pc_qwen"
-                conn.config_json = {"model": model, "node": node}
+                conn.config_json = {
+                    "model": model, "node": node,
+                    "qwen_demand_pricing": {
+                        "primary": a, "reserve": b,
+                        "role": "primary" if oid == a else "reserve",
+                        "cap_acp": 3,
+                    },
+                }
                 conn.secret_box = seal(node, conn.owner_user_id)
                 row.model = model
                 row.status = "published"
@@ -1514,6 +1521,9 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
         return "test input from CPU"
 
     asyncio.run(configure())
+    public_offers = {row["id"]: row for row in client.get(base).json()}
+    assert public_offers[a]["demand_price_cap_acp"] == 3
+    assert public_offers[b]["demand_price_cap_acp"] == 3
     monkeypatch.setattr(pc, "generate", respond)
     for i in range(2):
         if i:
