@@ -1,5 +1,6 @@
 """Single escrow for authored steps and a consented, public local summary."""
 
+import json
 from datetime import timedelta
 from uuid import uuid4
 
@@ -19,7 +20,7 @@ def available(node, operation, units):
         and get_settings().ff_compute_orders
         and compute.ready(node)
         and node.metrics.get("catalog_v2")
-        and compute.device(node, operation)
+        and (operation == "stats" or compute.device(node, operation))
         and node.benchmark.get("allow_bundle")
         and node.benchmark.get("operation") == operation
         and node.price_eur
@@ -77,6 +78,8 @@ async def advance(s, order, bundle, text):
             "Unknown compute attempt",
         )
         if child.status == "submitted":
+            if child.operation == "stats":
+                return False, text + "\n\n" + json.dumps(child.counts, sort_keys=True)
             return False, child.answer
         if child.status in compute.ACTIVE:
             if child.deadline > now:
@@ -86,7 +89,10 @@ async def advance(s, order, bundle, text):
                 if (
                     assigned
                     and compute.current(assigned)
-                    and compute.device(assigned, child.operation)
+                    and (
+                        child.operation == "stats"
+                        or compute.device(assigned, child.operation)
+                    )
                 ):
                     return True, None
             await compute.finish(s, child)
@@ -120,7 +126,7 @@ async def advance(s, order, bundle, text):
                 payload=text,
                 terms={
                     "parent": str(order.quote_id),
-                    "device": compute.device(node, op),
+                    "device": "cpu" if op == "stats" else compute.device(node, op),
                     "operation": op,
                     "gross": units,
                     "net": share.payout,

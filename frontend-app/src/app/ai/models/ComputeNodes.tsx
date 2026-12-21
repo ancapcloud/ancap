@@ -121,11 +121,11 @@ export function ComputeNodes() {
             e.preventDefault();
             const price=String(new FormData(e.currentTarget).get("price"));
             const operation=String(new FormData(e.currentTarget).get("operation"));
-            const allow_bundle=!!models[operation] && new FormData(e.currentTarget).has("bundle");
+            const allow_bundle=(operation==="stats"||!!models[operation]) && new FormData(e.currentTarget).has("bundle");
             if(window.confirm((allow_bundle?(lang==="ru"?"Workflow · приёмка или спор в течение 48 ч":"Workflow · 48h review or dispute"):!!models[operation]?(lang==="ru"?"Qwen · выплата после приёмки, возврат через 48 ч":"Qwen · paid on acceptance, refund after 48h"):tools[kinds.indexOf(operation)])+" · €"+price+" · "+trading[10])) void send("nodes/"+n.id+"/offer",{price_eur:price,operation,...(allow_bundle?{allow_bundle:true}:{})});
           }}>
             <Operation coder={!!n.metrics?.coder} qwen={!!n.metrics?.qwen} extended={!!n.metrics?.catalog_v2}/>
-            {(n.metrics?.qwen||n.metrics?.coder)&&<label><input type="checkbox" name="bundle"/> {lang==="ru"?"Разрешить Workflow с приёмкой и спорами. Автовыплата через 48 ч без спора.":"Allow Workflow review and disputes. Auto-payment after 48h without dispute."}</label>}
+            {n.metrics?.catalog_v2&&<label><input type="checkbox" name="bundle"/> {lang==="ru"?"Разрешить Workflow с приёмкой и спорами. Автовыплата через 48 ч без спора.":"Allow Workflow review and disputes. Auto-payment after 48h without dispute."}</label>}
             <label>{trading[10]} <input className="max-w-full rounded-xl border bg-[var(--bg)] p-2" name="price" type="number" step="0.01" min="0.01" max="10" required/></label>
             <button disabled={busy} className={button}>{trading[5]}</button>
           </form>}

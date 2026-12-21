@@ -405,6 +405,8 @@ def test_paid_execution(client, offer, monkeypatch, outcome):
         (True, False, False),
         (False, False, True),
         (False, True, True),
+        (False, False, "stats"),
+        (False, True, "stats"),
     ],
 )
 def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
@@ -481,13 +483,14 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
             ]
 
     before = asyncio.run(balances())
+    final_text = "final"
     calls = []
 
     async def invoke(secret, model, prompt):
         calls.append((secret, prompt))
         if secret == SECRET + "0" or fail_all:
             return None
-        return "intermediate" if secret == SECRET + "1" else "final"
+        return "intermediate" if secret == SECRET + "1" else final_text
 
     monkeypatch.setattr(ai_execution, "invoke", invoke)
     body = {
@@ -505,7 +508,26 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
         monkeypatch.setattr(get_settings(), "ff_compute_orders", True)
         import os
 
-        live_coder = not expire and os.getenv("TEST_LOCAL_CODER") == "1"
+        operation = "stats" if bundle == "stats" else "coder"
+        physical = (
+            operation == "stats"
+            and not expire
+            and os.getenv("TEST_ANCAP_SERVER") == "1"
+        )
+        live_coder = (
+            operation == "coder" and not expire and os.getenv("TEST_LOCAL_CODER") == "1"
+        )
+        if physical:
+            from scripts import compute_agent
+
+            monkeypatch.setenv("ANCAP_ISOLATED", "1")
+            monkeypatch.setenv("ANCAP_QWEN", "1")
+            final_text = compute_agent.infer(
+                "The ANCAP public test used two computers. Both returned valid results.",
+                "gpu",
+                "coder",
+            )
+            print("Local GPU output characters", len(final_text))
         recipes = "/v1/ai-models/recipes"
         recipe = client.post(
             recipes,
@@ -519,7 +541,7 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
         nodes = {}
         for owner in owners[1:]:
             base = "/v1/compute/nodes"
-            n = client.post(base, headers=owner, json={"name": "Test Coder"}).json()
+            n = client.post(base, headers=owner, json={"name": operation}).json()
             url = base + "/" + n["id"]
             h = {"Authorization": "", "X-Node-Token": n["token"]}
             nodes[n["id"]] = (url, h, owner)
@@ -533,6 +555,20 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
                 "gpu_count": 1,
                 "gpu_percent": 10,
             }
+            if physical:
+                with monkeypatch.context() as ctx:
+                    ctx.setenv("ANCAP_SERVER_CPU", "1" if owner == owners[2] else "0")
+                    import time
+
+                    for attempt in range(6):
+                        metrics = compute_agent.metrics()
+                        print("server" if owner == owners[2] else "local", metrics)
+                        if metrics["cpu_percent"] < 90:
+                            break
+                        time.sleep(2)
+                    assert metrics["cpu_percent"] < 90, (
+                        "Host too busy for a paid compute offer"
+                    )
             assert (
                 client.post(url + "/heartbeat", headers=h, json=metrics).status_code
                 == 204
@@ -544,7 +580,11 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
                     headers=h,
                     json={
                         "lease_id": work["lease_id"],
-                        "counts": word_counts(work["text"]),
+                        "counts": compute_agent.isolated_count(
+                            work["text"], "benchmark", server=owner == owners[2]
+                        )
+                        if physical
+                        else word_counts(work["text"]),
                     },
                 ).json()["status"]
                 == "verified"
@@ -554,7 +594,7 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
                     url + "/offer",
                     headers=owner,
                     json={
-                        "operation": "coder",
+                        "operation": operation,
                         "price_eur": "0.02",
                         "allow_bundle": True,
                     },
@@ -562,12 +602,15 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
                 == 204
             )
         match = client.get(
-            "/v1/compute/match?bundle=true&operation=coder&max_eur=0.02", headers=buyer
+            f"/v1/compute/match?bundle=true&operation={operation}&max_eur=0.02",
+            headers=buyer,
         ).json()
         tail = {
             k: match[k] for k in ("node_id", "backup_id", "operation", "charge_acp")
         }
         assert {tail["node_id"], tail["backup_id"]} == set(nodes)
+        if physical:
+            tail["node_id"], tail["backup_id"] = nodes
         body.update(
             recipe_id=recipe,
             confirmed_acp="29",
@@ -654,7 +697,7 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
         for role in ("node_id", "backup_id"):
             url, h, owner = nodes[tail[role]]
             job = client.post(url + "/work", headers=h).json()
-            assert job["kind"] == "coder" and job["text"] == "final"
+            assert job["kind"] == operation and job["text"] == final_text
             if role == "node_id" and not expire:
                 assert client.delete(url, headers=owner).status_code == 204
                 asyncio.run(resume())
@@ -670,14 +713,30 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
                 if role == "node_id" or expire
                 else {"answer": summary, "device": job["device"]}
             )
+            if operation == "stats":
+                import json
+
+                from app.services.compute_catalog import evaluate
+
+                expected_stats = evaluate("stats", final_text)
+                counts = (
+                    compute_agent.isolated_count(job["text"], "stats", server=True)
+                    if physical
+                    else expected_stats
+                )
+                if physical:
+                    assert owner == owners[2] and counts == expected_stats
+                    print("Server CPU result", counts)
+                payload = {"counts": {"words": 0} if expire else counts}
+                summary = (
+                    final_text + "\n\n" + json.dumps(expected_stats, sort_keys=True)
+                )
             result = client.post(
                 url + "/work/" + job["id"],
                 headers=h,
                 json={**payload, "lease_id": job["lease_id"]},
             )
-            assert result.json()["status"] == (
-                "failed" if "counts" in payload else "submitted"
-            )
+            assert result.json()["status"] == ("failed" if expire else "submitted")
             asyncio.run(resume())
         order = client.get("/v1/ai-models/orders", headers=buyer).json()[0]
         if expire:

@@ -123,9 +123,10 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
         </>}
       </fieldset>}
       <fieldset disabled={busy} className="grid gap-2 rounded-xl border p-3">
-        <label>{ru?"Итоговый пересказ":"Final summary"}
+        <label>{ru?"Итоговая обработка":"Final processing"}
           <select className={field} value={model} onChange={e=>{setModel(e.target.value);setTail(null);setConfirmed(false);setConsent(false)}}>
             <option value="">{t.none}</option>
+            <option value="stats">{ru?"Ответ ИИ и статистика текста на CPU":"AI answer and CPU text statistics"}</option>
             {Object.entries(models).map(([id,name])=><option key={id} value={id}>{name}</option>)}
           </select>
         </label>

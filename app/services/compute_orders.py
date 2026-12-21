@@ -179,7 +179,7 @@ async def match(s, user, max_eur, operation="count", policy="balanced", bundle=F
             (
                 x.id
                 for x in sorted(candidates, key=priority)
-                if operation in LOCAL
+                if (operation in LOCAL or (bundle and operation == "stats"))
                 and x.owner_id != n.owner_id
                 and x.price_eur == n.price_eur
             ),
@@ -343,7 +343,15 @@ async def accept(s, user, key):
 
 async def finish(s, order, counts=None, *, approved=False):
     if order.terms.get("parent"):
-        order.status = "failed"
+        if (
+            order.operation == "stats"
+            and counts is not None
+            and counts == catalog.evaluate("stats", order.payload)
+        ):
+            order.counts = counts
+            order.status = "submitted"
+        else:
+            order.status = "failed"
         order.payload = None
         await s.flush()
         return

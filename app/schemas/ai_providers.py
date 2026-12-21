@@ -107,7 +107,7 @@ class Recipe(BaseModel):
 
 class ComputeTail(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    operation: Literal["qwen", "coder"]
+    operation: Literal["qwen", "coder", "stats"]
     node_id: UUID
     backup_id: UUID | None = None
     charge_acp: Decimal = Field(gt=0, decimal_places=2)
@@ -135,7 +135,7 @@ class PaidRequest(BaseModel):
 
 class BundleReceipt(BaseModel):
     recipe_id: UUID | None
-    operation: Literal["qwen", "coder"] | None
+    operation: Literal["qwen", "coder", "stats"] | None
     node_id: UUID | None
     attempts: int
     ai_acp: Decimal
