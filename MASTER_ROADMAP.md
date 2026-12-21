@@ -1,12 +1,12 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
-[~] P1 bundled checkout. Immutable recipe IDs, author and provider shares, two approved Compute candidates, Qwen 2.5 3B and Coder 7B, one escrow and buyer receipt. Tested with two owners on one host. Production validation on two separate machines remains open.
+[~] P1 bundled checkout. Immutable recipe IDs, author and provider shares, two approved Compute candidates, Qwen 2.5 3B and Coder 7B, one escrow and buyer receipt. Two-host ReLU and 29 ACP test settlement verified with local GPU output and ANCAP CPU failover. Live external-provider checkout remains open.
 
-[~] P1 paid workflow handoff to local Qwen 2.5 3B with explicit public consent, CPU/GPU selection and buyer-approved Compute payout. One physical host tested. Independent second host and live external workflow pending.
+[~] P1 paid workflow handoff to local Qwen 2.5 3B with explicit public consent, CPU/GPU selection and buyer-approved Compute payout. One physical host tested. Second LLM-capable host and live external workflow pending.
 
 [x] P1 Compute catalog, outcome-based ranking, buyer-authorized AI and Studio attachments and two-node fixed ReLU trial (migration 114). Physical multi-GPU inference remains unverified.
 
-[x] P1 Compute public word counts (migration 113). Randomized challenge, isolated Docker runner, live price matching, one-job authorization, ACP escrow, verified payouts and refunds behind FF_COMPUTE_ORDERS. Physical hardware attestation and separate-host pilot remain open.
+[x] P1 Compute public word counts (migration 113). Randomized challenge, isolated Docker runner, live price matching, one-job authorization, ACP escrow, verified payouts and refunds behind FF_COMPUTE_ORDERS. Physical hardware attestation remains open.
 
 [x] P1 PostgreSQL workflow checkpoints and compute job leases (migration 112). Studio can launch paid text steps after explicit confirmation. Owner-scoped compute nodes, live resource snapshots, revocation and estimated rewards are available in the public-sample pilot.
 
