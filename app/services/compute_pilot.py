@@ -61,7 +61,9 @@ async def dispatch(nodes, deadline=3):
         raise ValueError("Two distinct nodes and credentials required")
     job = str(uuid4())
     attempts = []
-    async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+    async with httpx.AsyncClient(
+        trust_env=False, follow_redirects=False, timeout=deadline
+    ) as client:
         for node in nodes:
             attempt = str(uuid4())
             request = {
