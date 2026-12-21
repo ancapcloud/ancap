@@ -44,12 +44,16 @@ async def publish_recipe(
     from app.db.models import WorkflowRecipe
 
     await enforce_rate_limit(key=f"recipe:{user_id}", limit=10, window_seconds=60)
+    ai_orders.require(
+        body.mode != "synthesis" or len(body.steps) >= 3,
+        "Synthesis needs two inputs and one final step",
+    )
     key = str(uuid4())
     session.add(
         WorkflowRecipe(
             id=key,
             author_id=str(user_id),
-            steps=body.model_dump(mode="json")["steps"],
+            steps={"mode": body.mode, "steps": body.model_dump(mode="json")["steps"]},
             price_eur=body.price_eur,
         )
     )
@@ -66,7 +70,8 @@ async def load_recipe(
     ai_orders.require(row, "Recipe unavailable")
     return {
         "id": row.id,
-        "steps": row.steps,
+        "steps": row.steps if isinstance(row.steps, list) else row.steps["steps"],
+        "mode": "sequential" if isinstance(row.steps, list) else row.steps["mode"],
         "author_id": row.author_id,
         "price_eur": str(row.price_eur),
     }

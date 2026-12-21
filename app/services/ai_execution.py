@@ -72,6 +72,7 @@ def buyer_view(order, quote):
         }
     return BuyerOrder(
         bundle=receipt,
+        mode=route.get("mode", "sequential"),
         **OrderView.model_validate(order).model_dump(),
         answer=answer,
         model=" → ".join(s["model"] for s in order.routing["steps"])

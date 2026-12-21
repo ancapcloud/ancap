@@ -93,6 +93,42 @@ def test_compute_trading(client, monkeypatch):
     denied = offer()
     assert denied.status_code == 409
     monkeypatch.setattr(get_settings(), "ff_compute_orders", True)
+    assert (
+        client.post(
+            path + "/offer",
+            headers=seller,
+            json={"price_eur": "0.02", "floor_eur": "0.03"},
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            path + "/offer",
+            headers=seller,
+            json={"price_eur": "0.10", "floor_eur": "0.02"},
+        ).status_code
+        == 204
+    )
+    heartbeat({**metrics, "cpu_percent": 40})
+    assert Decimal(match("0.06")["price_eur"]) == Decimal("0.06")
+    report = client.get(base + "/network", headers=buyer).json()
+    assert (
+        client.get(base + "/match?max_eur=1&min_threads=5", headers=buyer).json()
+        is None
+    )
+    assert (
+        client.get(base + "/match?max_eur=1&min_ram_mb=8192", headers=buyer).json()
+        is None
+    )
+    assert (
+        client.get(base + "/match?max_eur=1&gpu_only=true", headers=buyer).json()
+        is None
+    )
+    assert report["online"] >= report["idle"] >= 1 and report["offers"]["count"] >= 1
+    assert Decimal(report["min_eur"]["count"]) <= Decimal("0.06")
+    heartbeat({**metrics, "cpu_percent": 80})
+    assert match("0.06") is None
+    heartbeat(metrics)
     enabled = offer()
     assert enabled.status_code == 204
     assert match("0.01") is None

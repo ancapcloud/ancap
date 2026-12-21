@@ -4,16 +4,23 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response
 
-from app.api.deps import CommittedDbSession, DbSession, require_auth
+from app.api.deps import (
+    CommittedDbSession,
+    DbSession,
+    require_auth,
+    require_platform_admin,
+)
 from app.db.models import ComputeNode
 from app.schemas.compute import (
     Assignment,
+    DemandView,
     Enqueue,
     History,
     Inference,
     JobView,
     Match,
     Metrics,
+    NetworkView,
     NodeView,
     Operation,
     OrderView,
@@ -79,8 +86,36 @@ async def offer(
     user: str = Depends(require_auth),
 ):
     await orders.offer(
-        session, user, node_id, body.price_eur, body.operation, body.allow_bundle
+        session,
+        user,
+        node_id,
+        body.price_eur,
+        body.operation,
+        body.allow_bundle,
+        body.floor_eur,
     )
+
+
+@router.get("/network/demand", response_model=DemandView)
+async def network_demand(
+    session: DbSession,
+    response: Response,
+    operator: str = Depends(require_platform_admin),
+):
+    from app.services.compute_network import demand
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return await demand(session, None)
+
+
+@router.get("/network", response_model=NetworkView)
+async def network(
+    session: DbSession, response: Response, user: str = Depends(require_auth)
+):
+    from app.services.compute_network import snapshot
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return await snapshot(session, user)
 
 
 @router.get("/match", response_model=Match | None)
@@ -90,11 +125,24 @@ async def match(
     max_eur: Annotated[Decimal, Query(gt=0, le=10)],
     operation: Operation = "count",
     bundle: bool = False,
+    min_threads: Annotated[int, Query(ge=1, le=65536)] = 1,
+    min_ram_mb: Annotated[int, Query(ge=0, le=10**10)] = 0,
+    gpu_only: bool = False,
     policy: Literal["price", "balanced", "reliability"] = "balanced",
     user: str = Depends(require_auth),
 ):
     response.headers["Cache-Control"] = "private, no-store"
-    return await orders.match(session, user, max_eur, operation, policy, bundle)
+    return await orders.match(
+        session,
+        user,
+        max_eur,
+        operation,
+        policy,
+        bundle,
+        min_threads,
+        min_ram_mb,
+        gpu_only,
+    )
 
 
 @router.post("/trials", response_model=TrialView, status_code=201)

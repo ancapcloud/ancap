@@ -250,7 +250,9 @@ async def _finish(session, quote, order, pay, action, actor, **details):
     order.ready_at = None
     if order.routing:
         order.routing = {
-            k: v for k, v in order.routing.items() if k not in ("payload", "lease")
+            k: v
+            for k, v in order.routing.items()
+            if k not in ("payload", "lease", "branches")
         }
     return await record(
         session,

@@ -4,7 +4,7 @@ import hashlib
 import logging
 import secrets
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -62,7 +62,7 @@ def ready(node):
     )
 
 
-async def offer(s, user, key, price, operation="count", allow_bundle=False):
+async def offer(s, user, key, price, operation="count", allow_bundle=False, floor=None):
     node = await s.scalar(
         select(Node)
         .where(Node.id == str(key), Node.owner_id == str(user), Node.enabled)
@@ -70,6 +70,10 @@ async def offer(s, user, key, price, operation="count", allow_bundle=False):
     )
     if not node:
         raise HTTPException(404, "Node unavailable")
+    require(
+        floor is None or (price is not None and floor <= price),
+        "Price floor exceeds ceiling",
+    )
     if price is not None:
         require(
             get_settings().ff_compute_orders and current(node),
@@ -86,6 +90,8 @@ async def offer(s, user, key, price, operation="count", allow_bundle=False):
             **node.benchmark,
             "operation": operation,
             "allow_bundle": allow_bundle,
+            "floor": str(floor) if floor else None,
+            "grant": str(uuid4()),
         }
     node.price_eur = price
 
@@ -114,6 +120,20 @@ def device(node, operation="qwen"):
     return None
 
 
+def price_for(node):
+    ceiling = node.price_eur
+    floor = (node.benchmark or {}).get("floor")
+    if not ceiling or not floor:
+        return ceiling
+    op = node.benchmark["operation"]
+    gpu = op in LOCAL and device(node, op) == "gpu"
+    usage = node.metrics["gpu_percent" if gpu else "cpu_percent"]
+    fraction = min(Decimal(1), Decimal(str(usage)) / 80)
+    return (Decimal(floor) + (ceiling - Decimal(floor)) * fraction).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+
+
 def idle():
     return (
         ~compute_trials.active(Node.id)
@@ -130,14 +150,24 @@ def idle():
     )
 
 
-async def match(s, user, max_eur, operation="count", policy="balanced", bundle=False):
+async def match(
+    s,
+    user,
+    max_eur,
+    operation="count",
+    policy="balanced",
+    bundle=False,
+    min_threads=1,
+    min_ram_mb=0,
+    gpu_only=False,
+):
     if not get_settings().ff_compute_orders:
         return None
     rows = await s.scalars(
         select(Node).where(
             Node.enabled,
             Node.owner_id != str(user),
-            Node.price_eur <= max_eur,
+            Node.price_eur.is_not(None),
             Node.seen_at > now() - timedelta(seconds=90),
             idle(),
         )
@@ -146,6 +176,10 @@ async def match(s, user, max_eur, operation="count", policy="balanced", bundle=F
         n
         for n in rows
         if ready(n)
+        and n.metrics["cpu_count"] >= min_threads
+        and n.metrics["ram_total_mb"] - n.metrics["ram_used_mb"] >= min_ram_mb
+        and (not gpu_only or (operation in LOCAL and device(n, operation) == "gpu"))
+        and price_for(n) <= max_eur
         and (not bundle or n.benchmark.get("allow_bundle"))
         and (operation not in LOCAL or device(n, operation))
         and n.benchmark.get("operation", "count") == operation
@@ -158,10 +192,10 @@ async def match(s, user, max_eur, operation="count", policy="balanced", bundle=F
     def priority(x):
         score = catalog.reliability(scores.get(str(x.id), (0, 0)))
         if policy == "price":
-            return (x.price_eur, -score)
+            return (price_for(x), -score)
         if policy == "reliability":
-            return (-score, x.price_eur)
-        return (x.price_eur / score, x.price_eur)
+            return (-score, price_for(x))
+        return (price_for(x) / score, price_for(x))
 
     n = min(
         candidates,
@@ -175,19 +209,22 @@ async def match(s, user, max_eur, operation="count", policy="balanced", bundle=F
     )
     return {
         **catalog.summary(scores, n),
+        "device": device(n, operation) if operation in LOCAL else "cpu",
+        "cpu_threads": n.metrics["cpu_count"],
+        "free_ram_mb": n.metrics["ram_total_mb"] - n.metrics["ram_used_mb"],
         "backup_id": next(
             (
                 x.id
                 for x in sorted(candidates, key=priority)
                 if (operation in LOCAL or (bundle and operation == "stats"))
                 and x.owner_id != n.owner_id
-                and x.price_eur == n.price_eur
+                and price_for(x) == price_for(n)
             ),
             None,
         ),
         "node_id": n.id,
-        "price_eur": n.price_eur,
-        "charge_acp": eur_to_acp(n.price_eur),
+        "price_eur": price_for(n),
+        "charge_acp": eur_to_acp(price_for(n)),
         "latency_ms": n.benchmark["latency_ms"],
     }
 
@@ -281,7 +318,7 @@ async def buy(s, user, body):
         and node.benchmark.get("operation", "count") == body.operation
         and (body.operation == "count" or node.metrics.get("catalog_v2"))
         and str(node.owner_id) != str(user)
-        and eur_to_acp(node.price_eur) == body.confirmed_acp,
+        and eur_to_acp(price_for(node)) == body.confirmed_acp,
         "Offer changed",
     )
     require(
@@ -310,7 +347,7 @@ async def buy(s, user, body):
                 "gross": share.charge,
                 "net": share.payout,
                 "fee": share.platform_fee,
-                "price_eur": str(node.price_eur),
+                "price_eur": str(price_for(node)),
                 "fingerprint": fingerprint,
             },
         )

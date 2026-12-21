@@ -1027,3 +1027,162 @@ def test_failed_recheck_hides_listing(client, offer, monkeypatch):
         res = client.post(path, headers=owner, json=params)
         assert res.json()["status"] == "failed"
         assert SECRET not in res.text and key not in catalog(client)
+
+
+def test_parallel_repeat_and_synthesis(client, offer, monkeypatch):
+    import asyncio
+    from decimal import Decimal
+    from uuid import UUID
+
+    from app.config import get_settings
+    from app.db.models import AIModelQuote, LedgerEventTypeEnum
+    from app.db.session import SessionLocal
+    from app.services import ai_execution, ledger
+
+    owner, _, listing = offer
+    buyer = register(client)
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+
+    async def passed(*args):
+        return True
+
+    monkeypatch.setattr(providers, "probe", passed)
+    assert (
+        client.post(
+            f"{ROOT}/{listing}/checks",
+            headers=owner,
+            json={"confirm_provider_call": True, "publish_on_success": True},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"{ROOT}/{listing}/budget", headers=owner, json={"calls": 10}
+        ).status_code
+        == 200
+    )
+
+    async def fund(key):
+        async with SessionLocal.begin() as s:
+            q = await s.get(AIModelQuote, key)
+            acc = await ledger.get_or_create_account(s, "user", UUID(str(q.buyer_id)))
+            await ledger.append_event(
+                s,
+                LedgerEventTypeEnum.deposit,
+                "ACP",
+                Decimal(130),
+                dst_account_id=acc.id,
+            )
+
+    def metrics(user):
+        r = client.get("/v1/compute/network", headers=user)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    for i, mode in enumerate(("parallel", "parallel", "synthesis", "parallel")):
+        gate = asyncio.Event()
+        calls = []
+
+        async def invoke(secret, model, prompt, gate=gate, calls=calls, i=i):
+            calls.append(prompt)
+            if prompt == "A":
+                await asyncio.wait_for(gate.wait(), 5)
+                return "first"
+            if prompt == "B":
+                gate.set()
+                return "second" if i != 3 else None
+            assert prompt == "merge\n\n[1] first\n\n[2] second"
+            return "combined"
+
+        monkeypatch.setattr(ai_execution, "invoke", invoke)
+        steps = [
+            {"offer_id": listing, "instruction": x}
+            for x in (["A", "B", "merge"] if mode == "synthesis" else ["A", "B"])
+        ]
+        url = "/v1/ai-models/quotes"
+        key = client.post(
+            url,
+            headers=buyer,
+            json={"request_id": str(uuid4()), "offer_ids": [listing] * len(steps)},
+        ).json()["id"]
+        if not i:
+            asyncio.run(fund(key))
+        body = {
+            "mode": mode,
+            "steps": steps,
+            "confirmed_acp": 13 * len(steps),
+            "confirm_external_review_48h": True,
+        }
+        if i == 1:
+            from app.db.models import AIModelOrder
+            from app.services import paid_workflows
+
+            original = paid_workflows.claim
+
+            async def interrupted(key, index, oid, lease, original=original):
+                if index == 1:
+                    raise RuntimeError("Interrupted branch")
+                return await original(key, index, oid, lease)
+
+            gate.set()
+            with monkeypatch.context() as patch:
+                patch.setattr(paid_workflows, "claim", interrupted)
+                with pytest.raises(RuntimeError, match="Interrupted branch"):
+                    client.post(f"{url}/{key}/workflow", headers=buyer, json=body)
+
+            async def recover(key):
+                async with SessionLocal.begin() as s:
+                    saved = await s.get(AIModelOrder, key)
+                    assert "0" in saved.routing["branches"] and "first" not in str(
+                        saved.routing["branches"]
+                    )
+                    saved.ready_at = providers.now() - timedelta(seconds=1)
+                await paid_workflows.run(key)
+
+            asyncio.run(recover(key))
+        else:
+            response = client.post(f"{url}/{key}/workflow", headers=buyer, json=body)
+            assert response.status_code == 202, response.text
+        row = next(
+            r
+            for r in client.get("/v1/ai-models/orders", headers=buyer).json()
+            if r["quote_id"] == key
+        )
+        assert row["mode"] == mode and len(calls) == len(steps)
+        if i == 3:
+            assert row["status"] == "refunded" and not row["answer"]
+            break
+        assert row["answer"] == ("combined" if i == 2 else "[1] first\n\n[2] second")
+        assert metrics(buyer)["my_paid"] == i
+        for _ in range(2):
+            assert (
+                client.post(
+                    f"/v1/ai-models/orders/{key}/decision",
+                    headers=buyer,
+                    json={"action": "accept"},
+                ).json()["status"]
+                == "paid"
+            )
+
+    async def buyer_id():
+        async with SessionLocal() as s:
+            return str((await s.get(AIModelQuote, key)).buyer_id)
+
+    endpoint = "/v1/compute/network/demand"
+    monkeypatch.setattr(get_settings(), "platform_admin_emails", "")
+    monkeypatch.setattr(get_settings(), "platform_admin_user_ids", "")
+    assert client.get(endpoint, headers=buyer).status_code == 503
+    monkeypatch.setattr(
+        get_settings(), "platform_admin_user_ids", asyncio.run(buyer_id())
+    )
+    assert client.get(endpoint, headers=owner).status_code == 403
+    response = client.get(endpoint, headers=buyer)
+    assert response.status_code == 200
+    overall = response.json()
+    assert overall["repeats"] >= 1 and overall["returning_buyers"] >= 1
+    report = metrics(buyer)
+    assert (
+        report["my_paid"] == 3
+        and report["my_repeats"] == report["my_repeat_workflows"] == 1
+    )
+    assert Decimal(report["my_repeat_acp"]) == 26 and metrics(owner)["my_paid"] == 0

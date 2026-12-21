@@ -1,5 +1,7 @@
-"""Sequential external text steps. Only a verified step earns its fixed quoted share."""
+"""Sequential, parallel and synthesis workflows. Only a verified step earns its fixed quoted share."""
 
+import asyncio
+import hashlib
 import json
 import logging
 from collections import Counter
@@ -42,6 +44,10 @@ async def start(buyer, key, body):
     async with SessionLocal.begin() as s:
         quote, previous = await ai_orders.locked(s, key, buyer)
         require(previous is None, "Already submitted")
+        require(
+            body.mode != "synthesis" or len(body.steps) >= 3,
+            "Synthesis needs two inputs and one final step",
+        )
         ids = [str(step.offer_id) for step in body.steps]
         request = quote.terms["request"]
         require(
@@ -101,7 +107,19 @@ async def start(buyer, key, body):
             subjective=True,
             authorized_offers={step.offer_id for step in body.steps},
         )
+        identity = [
+            str(buyer),
+            body.mode,
+            [step.model_dump(mode="json") for step in body.steps],
+            body.compute.operation if body.compute else None,
+        ]
         order.routing = {
+            "mode": body.mode,
+            "workflow_key": str(body.recipe_id)
+            if body.recipe_id
+            else hashlib.sha256(
+                json.dumps(identity, sort_keys=True).encode()
+            ).hexdigest(),
             "compute_order_id": str(body.compute_order_id)
             if body.compute_order_id
             else None,
@@ -195,6 +213,56 @@ async def drain(limit=5):
             )
 
 
+async def parallel_steps(key, lease, steps, instructions, mode, cached, context):
+    async def branch(i, prompt):
+        label = f"{context}:{i}"
+        if str(i) in cached:
+            item = cached[str(i)]
+            return item["offer"], unseal(item["answer"], label)
+        if len(prompt) > 2000:
+            return None
+        for oid in steps[i]["choices"]:
+            secret = await claim(key, i, oid, lease)
+            if not secret:
+                continue
+            answer = await ai_execution.invoke(secret, steps[i]["model"], prompt)
+            if not answer:
+                continue
+            async with SessionLocal.begin() as s:
+                _, order = await ai_orders.existing(s, key)
+                route = order.routing
+                if order.status != "reserved" or route.get("lease") != lease:
+                    return None
+                order.routing = {
+                    **route,
+                    "branches": {
+                        **route.get("branches", {}),
+                        str(i): {"offer": oid, "answer": seal(answer, label)},
+                    },
+                }
+            return oid, answer
+        return None
+
+    width = len(steps) - int(mode == "synthesis")
+    results = await asyncio.gather(
+        *(branch(i, instructions[i]) for i in range(width)), return_exceptions=True
+    )
+    for result in results:
+        if isinstance(result, BaseException):
+            raise result
+    if not all(results):
+        return [], None
+    executed = [r[0] for r in results]
+    text = "\n\n".join(f"[{i}] {r[1]}" for i, r in enumerate(results, 1))
+    if mode == "synthesis":
+        final = await branch(width, instructions[-1] + "\n\n" + text)
+        if not final:
+            return executed, None
+        executed.append(final[0])
+        text = final[1]
+    return executed, text
+
+
 async def run(key):
     lease = str(uuid4())
     async with SessionLocal.begin() as s:
@@ -213,7 +281,13 @@ async def run(key):
         executed = list(order.routing["executed"])
         context = f"queue:{order.quote_id}"
         instructions, text = json.loads(unseal(order.routing["payload"], context))
-    for i in range(len(executed), len(steps)):
+        mode = order.routing.get("mode", "sequential")
+        cached = order.routing.get("branches", {})
+    if mode != "sequential":
+        executed, text = await parallel_steps(
+            key, lease, steps, instructions, mode, cached, context
+        )
+    for i in range(len(executed), len(steps) if mode == "sequential" else 0):
         step = steps[i]
         prompt = instructions[i]
         if i:
@@ -275,6 +349,7 @@ async def run(key):
             order.result_box = seal(text, f"answer:{quote.buyer_id}:{quote.id}")
             notification = await ai_orders.notify_buyer(s, quote, "review")
         order.routing = {**route, "executed": executed, "allocations": allocations}
+        order.routing.pop("branches", None)
         order.routing.pop("payload")
         order.routing.pop("lease")
         order.ready_at = None

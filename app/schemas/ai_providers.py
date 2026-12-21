@@ -99,7 +99,11 @@ class PaidStep(BaseModel):
     instruction: str = Field(min_length=1, max_length=500)
 
 
+Mode = Literal["sequential", "parallel", "synthesis"]
+
+
 class Recipe(BaseModel):
+    mode: Mode = "sequential"
     model_config = ConfigDict(extra="forbid")
     steps: list[PaidStep] = Field(min_length=2, max_length=5)
     price_eur: Decimal = Field(gt=0, le=10, decimal_places=2)
@@ -115,6 +119,7 @@ class ComputeTail(BaseModel):
 
 
 class PaidWorkflow(BaseModel):
+    mode: Mode = "sequential"
     recipe_id: UUID | None = None
     compute: ComputeTail | None = None
     compute_order_id: UUID | None = None
@@ -145,6 +150,7 @@ class BundleReceipt(BaseModel):
 
 
 class BuyerOrder(OrderView):
+    mode: Mode = "sequential"
     bundle: BundleReceipt | None = None
     executed_offers: list[UUID] = Field(default_factory=list)
     answer: str | None

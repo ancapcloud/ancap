@@ -36,6 +36,7 @@ async def register(s, user, name):
 
 async def nodes(s, user):
     from app.services import compute_catalog
+    from app.services.compute_orders import price_for
 
     earnings = dict(
         (
@@ -76,6 +77,8 @@ async def nodes(s, user):
             else None,
             "earned_acp": Decimal(earnings.get(n.id, 0)).scaleb(-2),
             "price_eur": n.price_eur,
+            "current_eur": price_for(n),
+            "floor_eur": (n.benchmark or {}).get("floor") if n.price_eur else None,
             "trading_enabled": get_settings().ff_compute_orders,
             "metrics": n.metrics,
             "seen_at": n.seen_at,

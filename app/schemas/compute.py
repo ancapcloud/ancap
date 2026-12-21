@@ -36,6 +36,8 @@ class Metrics(BaseModel):
 
 
 class NodeView(BaseModel):
+    floor_eur: Decimal | None = None
+    current_eur: Decimal | None = None
     reliability: float | None = None
     completed: int = 0
     refunded: int = 0
@@ -86,7 +88,34 @@ class Assignment(BaseModel):
     text: str
 
 
+class DemandView(BaseModel):
+    paid: int
+    repeats: int
+    repeat_acp: Decimal
+    buyers: int
+    returning_buyers: int
+    unclassified: int
+
+
+class NetworkView(BaseModel):
+    online: int
+    idle: int
+    cpu_threads: int
+    gpus: int
+    free_ram_mb: int
+    queued: int
+    running: int
+    offers: dict[str, int]
+    min_eur: dict[str, Decimal]
+    my_paid: int
+    my_repeats: int
+    my_repeat_acp: Decimal
+    my_repeat_workflows: int
+    my_unclassified: int
+
+
 class Price(BaseModel):
+    floor_eur: Decimal | None = Field(default=None, gt=0, le=10, decimal_places=2)
     allow_bundle: bool = Field(default=False, strict=True)
     operation: Operation = "count"
     model_config = ConfigDict(extra="forbid")
@@ -94,6 +123,9 @@ class Price(BaseModel):
 
 
 class Match(BaseModel):
+    device: Literal["cpu", "gpu"]
+    free_ram_mb: int
+    cpu_threads: int
     backup_id: UUID | None = None
     reliability: float | None
     completed: int

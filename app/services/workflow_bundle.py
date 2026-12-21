@@ -1,4 +1,4 @@
-"""Single escrow for authored steps and a consented, public local summary."""
+"""Single escrow for authored steps and consented public Compute processing."""
 
 import json
 from datetime import timedelta
@@ -14,7 +14,7 @@ from app.services.eur_pricing import eur_to_acp
 from app.services.marketplace_quote import QuoteLine, allocate
 
 
-def available(node, operation, units):
+def available(node, operation, units, grant=None):
     return (
         node
         and get_settings().ff_compute_orders
@@ -24,7 +24,11 @@ def available(node, operation, units):
         and node.benchmark.get("allow_bundle")
         and node.benchmark.get("operation") == operation
         and node.price_eur
-        and eur_to_acp(node.price_eur) * 100 == units
+        and (
+            node.benchmark.get("grant") == grant
+            if grant
+            else eur_to_acp(compute.price_for(node)) * 100 == units
+        )
     )
 
 
@@ -36,7 +40,15 @@ async def prepare(s, buyer, body):
         require(
             recipe
             and str(recipe.author_id) != str(buyer)
-            and recipe.steps == [step.model_dump(mode="json") for step in body.steps],
+            and (
+                {"mode": "sequential", "steps": recipe.steps}
+                if isinstance(recipe.steps, list)
+                else recipe.steps
+            )
+            == {
+                "mode": body.mode,
+                "steps": [step.model_dump(mode="json") for step in body.steps],
+            },
             "Recipe mismatch",
         )
         bundle.update(
@@ -62,7 +74,13 @@ async def prepare(s, buyer, body):
             )
             owners.add(node.owner_id)
             sellers.add(str(node.owner_id))
-            bundle["nodes"].append({"id": str(key), "owner": str(node.owner_id)})
+            bundle["nodes"].append(
+                {
+                    "id": str(key),
+                    "owner": str(node.owner_id),
+                    "grant": node.benchmark.get("grant"),
+                }
+            )
         bundle.update(operation=spec.operation, units=units)
     return bundle, sellers
 
@@ -109,7 +127,10 @@ async def advance(s, order, bundle, text):
         )
         op = bundle["operation"]
         units = bundle["units"]
-        if not available(node, op, units) or str(node.owner_id) != target["owner"]:
+        if (
+            not available(node, op, units, target.get("grant"))
+            or str(node.owner_id) != target["owner"]
+        ):
             continue
         key = str(uuid4())
         attempts.append(key)
