@@ -1,5 +1,7 @@
 ## Marketplace P0 and P1 - 2026-12-19
 
+[~] P1 migration 116_workflow_subscriptions. Back up schedules and recipe visibility before rollback. Upgrade before API and scheduler, deploy UI together, check protected jobs tick and settle outstanding orders. The Windows pilot queue has no production ledger access. Commercial node credentials and production deployment are separate.
+
 [~] P1 deploy API, scheduler and UI together. No schema change after 115. Drain parallel orders and dynamic offers before rollback. Enable the two Windows profiles only with dedicated owner credentials. Validate login, network recovery and revocation before unattended use.
 
 [~] P1 bundle pilot. Apply migration 115 before deploying API and scheduler. Update node agents. Require explicit allow_bundle on node offers. Keep commercial flags off pending external provider validation. The ANCAP SSH relay is an opt-in CPU pilot. Do not assign it GPU work. Drain active orders, reviews and disputes and export recipes before rollback. Downgrade drops recipe data.
