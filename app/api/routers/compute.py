@@ -94,6 +94,7 @@ async def offer(
         body.operation,
         body.allow_bundle,
         body.floor_eur,
+        body.daily_limit,
     )
 
 

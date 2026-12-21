@@ -16,6 +16,7 @@ const labels = {
   "zh-Hant": ["我的運算節點","節點名稱","註冊","撤銷存取權","在線","離線","已撤銷","請立即儲存密鑰，僅顯示一次。","隱藏","加入公開測試","已驗證","預估報酬","試行期間不付款。指標由節點自行回報。","已排隊","沒有資料"],
 };
 type NodeRow = Rating & {
+  daily_limit?:number|null;remaining_today?:number|null;
   floor_eur?:string;current_eur?:string;operation?:string;
   trading_enabled?: boolean; latency_ms?:number; valid_until?:string; price_eur?:string; earned_acp?:string;
   id:string; name:string; enabled:boolean; online:boolean; seen_at:string|null;
@@ -125,7 +126,8 @@ export function ComputeNodes() {
         <Reliability node={n}/>
         {n.floor_eur&&<p>{lang==="ru"?"Сейчас":"Current"} €{n.current_eur} · €{n.floor_eur} – €{n.price_eur}</p>}
         {n.price_eur && <p>{models[n.operation||""]||tools[kinds.indexOf(n.operation || "count")]}</p>}
-        {n.enabled && n.price_eur ? <button className={button} disabled={busy} onClick={()=>void send("nodes/"+n.id+"/offer",{price_eur:null})}>{trading[6]} · €{n.price_eur}</button> :
+        {n.daily_limit && <p>{lang==="ru"?"Ежедневно · осталось заданий":"Daily · jobs remaining"} {n.remaining_today} / {n.daily_limit} · UTC</p>}
+        {n.enabled && n.daily_limit ? <button type="button" className={button} disabled={busy} onClick={()=>void send("nodes/"+n.id+"/offer",{price_eur:null})}>{lang==="ru"?"Остановить продажи и продление":"Stop sales and renewal"}</button> : n.enabled && n.price_eur ? <button className={button} disabled={busy} onClick={()=>void send("nodes/"+n.id+"/offer",{price_eur:null})}>{trading[6]} · €{n.price_eur}</button> :
           n.trading_enabled && n.online && n.valid_until && Date.parse(n.valid_until)>Date.now() &&
           <form className="my-3 flex flex-wrap items-end gap-2" onSubmit={e=>{
             e.preventDefault();
@@ -133,13 +135,17 @@ export function ComputeNodes() {
             const floor=String(new FormData(e.currentTarget).get("floor")||"");
             if(floor&&Number(floor)>Number(price)){setError(true);return}
             const operation=String(new FormData(e.currentTarget).get("operation"));
+            const daily_limit=Number(new FormData(e.currentTarget).get("daily"));
+            if(daily_limit && (operation!=="stats"||floor)){window.alert(lang==="ru"?"Для автопродления выберите статистику и фиксированную цену.":"Auto-renew requires statistics and a fixed price.");return;}
+            if(daily_limit&&!window.confirm((lang==="ru"?"Ежедневно до отзыва, 00:00 UTC. Заданий в сутки: ":"Daily until revoked, 00:00 UTC. Jobs per day: ")+daily_limit))return;
             const allow_bundle=(operation==="stats"||!!models[operation]) && new FormData(e.currentTarget).has("bundle");
-            if(window.confirm((allow_bundle?(lang==="ru"?"Workflow · приёмка или спор в течение 48 ч":"Workflow · 48h review or dispute"):!!models[operation]?(lang==="ru"?"Qwen · выплата после приёмки, возврат через 48 ч":"Qwen · paid on acceptance, refund after 48h"):tools[kinds.indexOf(operation)])+" · €"+(floor?floor+" – €":"")+price+" · "+trading[10])) void send("nodes/"+n.id+"/offer",{price_eur:price,operation,...(floor?{floor_eur:floor}:{}),...(allow_bundle?{allow_bundle:true}:{})});
+            if(window.confirm((allow_bundle?(lang==="ru"?"Workflow · приёмка или спор в течение 48 ч":"Workflow · 48h review or dispute"):!!models[operation]?(lang==="ru"?"Qwen · выплата после приёмки, возврат через 48 ч":"Qwen · paid on acceptance, refund after 48h"):tools[kinds.indexOf(operation)])+" · €"+(floor?floor+" – €":"")+price+" · "+trading[10])) void send("nodes/"+n.id+"/offer",{price_eur:price,operation,...(daily_limit?{daily_limit}:{}),...(floor?{floor_eur:floor}:{}),...(allow_bundle?{allow_bundle:true}:{})});
           }}>
             <Operation coder={!!n.metrics?.coder} qwen={!!n.metrics?.qwen} extended={!!n.metrics?.catalog_v2}/>
             {n.metrics?.catalog_v2&&<label><input type="checkbox" name="bundle"/> {lang==="ru"?"Разрешить Workflow с приёмкой и спорами. Автовыплата через 48 ч без спора.":"Allow Workflow review and disputes. Auto-payment after 48h without dispute."}</label>}
             <label>{lang==="ru"?"Минимум EUR по нагрузке (необязательно)":"Load-based floor EUR (optional)"} <input className="w-24 rounded border bg-transparent p-2" name="floor" type="number" step="0.01" min="0.01" max="10"/></label>
             <label>{trading[10]} <input className="max-w-full rounded-xl border bg-[var(--bg)] p-2" name="price" type="number" step="0.01" min="0.01" max="10" required/></label>
+            <label>{lang==="ru"?"Автопродление статистики · заданий в сутки (необязательно)":"Auto-renew statistics · jobs per day (optional)"} <input className="w-24 rounded border bg-transparent p-2" name="daily" type="number" step="1" min="1" max="50"/></label>
             <button disabled={busy} className={button}>{trading[5]}</button>
           </form>}
         {n.enabled && <button className={button} disabled={busy} onClick={()=>{if(window.confirm(t[3]+" · "+n.name+"?"))void send("nodes/"+n.id);}}>{t[3]}</button>}

@@ -62,7 +62,55 @@ def ready(node):
     )
 
 
-async def offer(s, user, key, price, operation="count", allow_bundle=False, floor=None):
+def consume(node):
+    # Both standalone and bundled purchases hold the node row lock.
+    node.price_eur = None
+    policy = (node.benchmark or {}).get("renewal")
+    if policy:
+        day = now().date().isoformat()
+        if day > policy["day"]:
+            policy = {**policy, "day": day, "remaining": policy["limit"]}
+        require(policy["remaining"] > 0, "Daily compute limit reached")
+        node.benchmark = {
+            **node.benchmark,
+            "renewal": {**policy, "remaining": policy["remaining"] - 1},
+        }
+
+
+def renew(node, stamp):
+    proof = node.benchmark or {}
+    policy = proof.get("renewal")
+    if not policy or not current(node) or not get_settings().ff_compute_orders:
+        return
+    day = stamp.date().isoformat()
+    if day > policy["day"]:
+        policy = {**policy, "day": day, "remaining": policy["limit"]}
+    if not policy["remaining"] or not node.metrics.get("catalog_v2"):
+        node.price_eur = None
+        return
+    if node.price_eur is not None and policy == proof["renewal"]:
+        return
+    node.benchmark = {
+        **proof,
+        "renewal": policy,
+        "grant": policy["grant"],
+        "operation": "stats",
+        "floor": None,
+        "allow_bundle": policy["bundle"],
+    }
+    node.price_eur = Decimal(policy["price"])
+
+
+async def offer(
+    s,
+    user,
+    key,
+    price,
+    operation="count",
+    allow_bundle=False,
+    floor=None,
+    daily_limit=None,
+):
     node = await s.scalar(
         select(Node)
         .where(Node.id == str(key), Node.owner_id == str(user), Node.enabled)
@@ -74,6 +122,17 @@ async def offer(s, user, key, price, operation="count", allow_bundle=False, floo
         floor is None or (price is not None and floor <= price),
         "Price floor exceeds ceiling",
     )
+    if daily_limit is not None:
+        require(
+            type(daily_limit) is int
+            and 1 <= daily_limit <= 50
+            and price is not None
+            and operation == "stats"
+            and floor is None,
+            "Daily limits require fixed-price statistics",
+        )
+    if node.benchmark:
+        node.benchmark = {k: v for k, v in node.benchmark.items() if k != "renewal"}
     if price is not None:
         require(
             get_settings().ff_compute_orders and current(node),
@@ -92,6 +151,20 @@ async def offer(s, user, key, price, operation="count", allow_bundle=False, floo
             "allow_bundle": allow_bundle,
             "floor": str(floor) if floor else None,
             "grant": str(uuid4()),
+        }
+    if daily_limit is not None:
+        stamp = now()
+        node.benchmark = {
+            **node.benchmark,
+            "renewal": {
+                "limit": daily_limit,
+                "remaining": daily_limit,
+                "day": stamp.date().isoformat(),
+                "at": stamp.isoformat(),
+                "grant": node.benchmark["grant"],
+                "price": str(price),
+                "bundle": allow_bundle,
+            },
         }
     node.price_eur = price
 
@@ -359,7 +432,7 @@ async def buy(s, user, body):
         .returning(Order)
     )
     require(order, "Request ID conflict")
-    node.price_eur = None
+    consume(node)
     await transfer(
         s, order, account, "compute_order", order.id, share.charge, "reserve"
     )
@@ -501,6 +574,7 @@ async def work(s, node):
             }
         return None
     if current(node):
+        renew(node, stamp)
         if node.metrics.get("ai_trial"):
             return await compute_trials.claim(s, node)
         return None
@@ -514,6 +588,7 @@ async def work(s, node):
     until = stamp + timedelta(seconds=30)
     node.price_eur = None
     node.benchmark = {
+        **({"renewal": previous["renewal"]} if previous.get("renewal") else {}),
         "challenge": key,
         "start": stamp.isoformat(),
         "until": until.isoformat(),
@@ -546,6 +621,7 @@ async def prove(s, node, key, body):
         )
         node.benchmark = (
             {
+                **({"renewal": proof["renewal"]} if proof.get("renewal") else {}),
                 "cores": proof["cores"],
                 "ram": proof["ram"],
                 "gpus": proof["gpus"],
@@ -553,8 +629,10 @@ async def prove(s, node, key, body):
                 "until": (stamp + timedelta(hours=1)).isoformat(),
             }
             if passed
-            else None
+            else ({"renewal": proof["renewal"]} if proof.get("renewal") else None)
         )
+        if passed:
+            renew(node, stamp)
         return {"status": "verified" if passed else "failed"}
     order = await s.scalar(
         select(Order)

@@ -75,6 +75,10 @@ async def nodes(s, user):
             "valid_until": (n.benchmark or {}).get("until")
             if (n.benchmark or {}).get("latency_ms")
             else None,
+            "daily_limit": ((n.benchmark or {}).get("renewal") or {}).get("limit"),
+            "remaining_today": ((n.benchmark or {}).get("renewal") or {}).get(
+                "remaining"
+            ),
             "earned_acp": Decimal(earnings.get(n.id, 0)).scaleb(-2),
             "price_eur": n.price_eur,
             "current_eur": price_for(n),

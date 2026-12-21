@@ -1,10 +1,14 @@
+## Marketplace P1 daily seller limits - 2026-12-21
+
+[x] Explicit owner opt-in for daily Qwen requests and fixed-price statistics jobs. UTC reset, no carryover. Revocation in AI Marketplace. A new manual grant replaces the old grant. Daily provider probe and hourly node benchmarks. Home runs as an independent systemd service. Keep the Windows Server relay disabled while the service is active. The GPU profile requires the signed-in PC, Docker and Ollama. Before rollback revoke recurring offers.
+
 ## Marketplace P1 - 2026-12-21
 
-[~] Owner-bound local Qwen 2.5 3B provider via outbound Compute agent and encrypted Redis jobs. Both physical nodes passed production benchmarks. Operator pairing is required. First funded, non-recurring Workflow settlement remains open.
+[x] Owner-bound local Qwen 2.5 3B provider via outbound Compute agent and encrypted Redis jobs. Both physical nodes passed production benchmarks. Operator pairing is required. First production one-time Workflow settlement verified (29 ACP, 26.15 paid to seller, 2.85 platform fee, zero escrow). The two accounts were funded by the same operator. Exclude this run from independent demand analysis. Initial two calls consumed. Daily renewal is opt-in. Server did not participate in this order.
 
 ## Marketplace P0 and P1 - 2026-12-19
 
-[~] P1 Compute subscriptions with explicit public consent, fixed budget, approved primary and backup, and settlement aggregate. Live owner registration, offer renewal and production transaction remain open.
+[~] P1 Compute subscriptions with explicit public consent, fixed budget, approved primary and backup, and settlement aggregate. Both nodes registered. A live subscription transaction remains open.
 
 [~] P1 opt-in public recipes, same-model price and performance comparison, outcome ratings, capped recurring orders and role-based income. Windows two-host pilot active with a local public-text queue. Production marketplace rollout and live seller validation remain open.
 

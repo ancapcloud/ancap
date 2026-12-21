@@ -35,8 +35,12 @@ def now():
     return datetime.now(UTC)
 
 
-def view(row):
+def view(row, conn=None):
     result = ProviderView.model_validate(row)
+    if conn and conn.kind == "pc_qwen":
+        policy = conn.config_json.get("renewal", {})
+        if policy.get("listing") == str(row.id):
+            result.daily_limit = policy["limit"]
     result.paid_enabled = get_settings().ff_ai_paid_calls
     if result.status in ("verified", "published") and result.checked_at <= now() - TTL:
         result.status = "expired"
@@ -85,8 +89,10 @@ async def register(session, owner, body):
 
 async def mine(session, owner):
     return [
-        view(row)
-        for row in (await session.scalars(owned(owner).order_by(Listing.id))).all()
+        view(row, conn)
+        for row, conn in (
+            await session.execute(owned(owner).order_by(Listing.id))
+        ).all()
     ]
 
 
@@ -170,6 +176,11 @@ async def check(session, owner, listing_id, publish):
     refreshed = await session.scalar(stmt.execution_options(populate_existing=True))
     if not refreshed:
         raise HTTPException(409, "Offer changed during verification")
+    if connection.kind == "pc_qwen":
+        await session.refresh(connection, with_for_update=True)
+        connection.config_json = {
+            k: v for k, v in connection.config_json.items() if k != "renewal"
+        }
     return view(refreshed)
 
 

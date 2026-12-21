@@ -27,6 +27,7 @@ type Offer = {
 type Listing = Pick<Offer, "id" | "model" | "price_eur"> & {
   paid_enabled?: boolean;
   calls_left?: number;
+  daily_limit?: number | null;
   paid_consent_at?: string | null;
   connection_id: string;
   status: "pending" | "published" | "verified" | "failed" | "expired";
@@ -121,15 +122,22 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
           <div className={muted}>{connections.find(x => x.id === row.connection_id)?.name} · {c[row.status]}</div>
           {row.status !== "published" && <button className={button} onClick={() => check(false)}>{c.privateCheck}</button>}
           <button className={primary} onClick={() => check(true)}>{c.publish}</button>
-          {row.status === "published" && (row.paid_enabled || row.paid_consent_at) && <>
+          {row.daily_limit && <div className="flex flex-wrap items-center gap-3">
+            <strong>{lang==="ru"?"Автопродление · осталось сегодня":"Auto-renew · remaining today"} {row.calls_left} / {row.daily_limit} · UTC</strong>
+            <button type="button" className={button} onClick={()=>void mutate(path+"/budget",{calls:0})}>{lang==="ru"?"Остановить продажи и продление":"Stop sales and renewal"}</button>
+          </div>}
+          {!row.daily_limit && row.status === "published" && (row.paid_enabled || row.paid_consent_at) && <>
             <p className={muted}>{w.warning}</p>
             {row.paid_consent_at ? <strong>{w.left} · {row.calls_left}</strong> :
               <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
                 event.preventDefault();
                 const calls = Number(new FormData(event.currentTarget).get("calls"));
-                if (window.confirm(w.warning + " " + w.limit + " · " + calls)) void mutate(path + "/budget", { calls });
+                const renew_daily = new FormData(event.currentTarget).has("renew");
+                const period = renew_daily ? (lang==="ru"?" · ежедневно в 00:00 UTC до отзыва, с проверкой Qwen":" · daily at 00:00 UTC until revoked, including Qwen verification") : "";
+                if (window.confirm(w.warning + " " + w.limit + " · " + calls + period)) void mutate(path + "/budget", { calls, renew_daily });
               }}>
                 <label>{w.limit}<input className={field} type="number" min="2" max="100" required name="calls" defaultValue="5"/></label>
+                {row.model==="qwen2.5:3b" && <label><input type="checkbox" name="renew"/> {lang==="ru"?"Ежедневно обновлять лимит и проверять Qwen до отзыва":"Renew daily and verify Qwen until revoked"}</label>}
                 <button className={button}>{w.grant}</button>
               </form>}
             <button className={button} onClick={() => {

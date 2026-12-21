@@ -187,6 +187,9 @@ async def claim(key, index, oid, lease):
             return None
         if not (isinstance(secret, pc_provider.Worker) or secret.strip()):
             return None
+        from app.services.offer_renewal import reset_day
+
+        reset_day(row, conn, ai_providers.now())
         row.calls_left -= 1
         order.ready_at = ai_providers.now() + timedelta(seconds=90)
         if not row.calls_left:
