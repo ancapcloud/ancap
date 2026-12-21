@@ -22,6 +22,8 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
   const [confirmed, setConfirmed] = useState(false);
   const [compute,attach]=useState("");
   const ru=lang==="ru";
+  const [mode,setMode]=useState("sequential");
+  const invalidMerge=mode==="synthesis"&&steps.length<3;
   const [recipe,setRecipe]=useState<{id:string;price_eur:string;author_id:string}|null>(null);
   const [recipeId,setRecipeId]=useState("");
   const [price,setPrice]=useState("0.01");
@@ -35,12 +37,12 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
     setBusy(true);setError(false);setConfirmed(false);
     try{
       if(create){
-        const result=await apiFetch("/ai-models/recipes",{method:"POST",body:JSON.stringify({steps:normalized,price_eur:price})});
+        const result=await apiFetch("/ai-models/recipes",{method:"POST",body:JSON.stringify({steps:normalized,price_eur:price,mode})});
         setRecipeId(result.id);
       }else{
         const result=await apiFetch("/ai-models/recipes/"+encodeURIComponent(recipeId.trim()),{cache:"no-store"});
         change(result.steps.map((s:typeof blank)=>({...s,fallback_id:s.fallback_id||""})));
-        setRecipe(result);
+        setRecipe(result);setMode(result.mode||"sequential");
       }
     }catch{setError(true)}finally{setBusy(false)}
   }
@@ -61,7 +63,7 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
     <summary className="cursor-pointer text-lg font-semibold">{preset ? "Workflow · " + preset.length + " · " + amount + " ACP" : "Workflow · 2–5"}</summary>
     <form className="mt-4 grid gap-4 text-sm" onSubmit={async event => {
       event.preventDefault();
-      if (busy || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
+      if (busy || invalidMerge || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
       setBusy(true);
       try {
         const quote = await apiFetch("/ai-models/quotes", { method:"POST", body:JSON.stringify({
@@ -69,14 +71,14 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
         }) });
         if (quote.status !== "current" || Number(quote.estimate.charge_acp) !== amount) throw Error();
         await apiFetch("/ai-models/quotes/" + quote.id + "/workflow", {method:"POST",body:JSON.stringify({
-          steps:normalized,
+          steps:normalized,...(mode==="sequential"?{}:{mode}),
           recipe_id:recipe?.id,
           compute:tail?{operation:model,node_id:tail.node_id,backup_id:tail.backup_id,charge_acp:tail.charge_acp,consent_public:consent}:undefined,
           confirmed_acp:recipe||tail?String(total):quote.estimate.charge_acp, confirm_external_review_48h:true,
           compute_order_id:compute || undefined,
         })});
         change(preset ?? [blank, blank]);
-        attach("");setTail(null);setModel("");setRecipeId("");
+        attach("");setMode("sequential");setTail(null);setModel("");setRecipeId("");
         document.getElementById("orders")?.scrollIntoView();
       } catch {
         setError(true);
@@ -86,6 +88,14 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
         done();
       }
     }}>
+      <label>{ru?"Выполнение шагов":"Step execution"}
+        <select className={field} disabled={busy||!!recipe} value={mode} onChange={e=>{setMode(e.target.value);setConfirmed(false);setConsent(false)}}>
+          <option value="sequential">{ru?"Последовательно":"Sequential"}</option>
+          <option value="parallel">{ru?"Параллельно, показать все ответы":"Parallel, show all answers"}</option>
+          <option value="synthesis">{ru?"Параллельно, последний шаг объединяет ответы":"Parallel, last step combines answers"}</option>
+        </select>
+      </label>
+      {invalidMerge&&<p role="status">{ru?"Добавьте третий шаг для объединения ответов.":"Add a third step to combine answers."}</p>}
       {steps.map((s,i) => {
         const patch = (update: Partial<typeof blank>) => change(steps.map((item,k) => i === k ? {...item,...update} : item));
         const primary = selected[i];
@@ -119,7 +129,7 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
         </div>
         {recipe?<p className="break-all">{ru?"Автор":"Author"} · {recipe.author_id} · €{recipe.price_eur}</p>:<>
           <label>{ru?"Цена автора, EUR":"Author price, EUR"}<input type="number" step="0.01" min="0.01" max="10" value={price} onChange={e=>setPrice(e.target.value)}/></label>
-          <button type="button" disabled={!complete} onClick={()=>void recipeAction(true)}>{ru?"Опубликовать по ID":"Publish by ID"}</button>
+          <button type="button" disabled={!complete||invalidMerge} onClick={()=>void recipeAction(true)}>{ru?"Опубликовать по ID":"Publish by ID"}</button>
         </>}
       </fieldset>}
       <fieldset disabled={busy} className="grid gap-2 rounded-xl border p-3">
@@ -145,8 +155,8 @@ export function Workflow({ offers, done, preset }: { offers: Offer[]; done: () =
         {(recipe||tail)&&<p>AI {amount} + {ru?"Автор":"Author"} {author} + Compute {tail?.charge_acp||0} = {total} ACP</p>}
       </fieldset>
       <Attachment id={compute} change={id=>{attach(id);setConfirmed(false);}} disabled={busy}/>
-      <label><input disabled={busy} required type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/> {t.share} {c.confirm}</label>
-      <button disabled={busy || !!(model&&(!tail||!consent)) || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
+      <label><input disabled={busy} required type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/> {mode==="sequential"?t.share:mode==="parallel"?(ru?"Отправить каждому исполнителю только его инструкцию.":"Send each provider only its own instruction."):(ru?"Передать все ответы исполнителю последнего шага. Общий запрос до 2 000 символов.":"Forward all answers to the final provider. Combined prompt limit 2,000 characters.")} {c.confirm}</label>
+      <button disabled={busy || invalidMerge || !!(model&&(!tail||!consent)) || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
         {busy ? aiMarket[lang].loading : c.reserve + " €" + (total/100).toFixed(2) + " · " + total + " ACP"}
       </button>
       {error && <a role="alert" href="#orders">{aiMarket[lang].error} {c.retry}</a>}

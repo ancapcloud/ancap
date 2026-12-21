@@ -15,7 +15,7 @@ export const computeLabels = {
   de:["Wörter zählen","Max. EUR","Knoten finden","Kein geeigneter Knoten","Öffentlichen Text an den gewählten Knoten senden. Bis 32 verschiedene Wörter. Geprüfte Ergebnisse automatisch bezahlen.","Einen Auftrag anbieten","Angebot zurückziehen","Verdient","Leistungstest","Keine Vergütung für Tests. Messwerte vom Knoten gemeldet.","Preis in EUR · Gebühr 5 %"],
   "zh-Hant":["詞頻統計","歐元上限","尋找節點","無適用節點","同意將公開文字傳送給所選節點。最多 32 個不同的詞。驗證後自動付款。","接受一項工作","撤銷報價","已賺取","效能測試","測試作業不付款。指標由節點自行回報。","歐元價格 · 手續費 5%"],
 };
-type Match=Rating & {node_id:string;price_eur:string;charge_acp:string;latency_ms:number};
+type Match=Rating & {device?:string;cpu_threads?:number;free_ram_mb?:number;node_id:string;price_eur:string;charge_acp:string;latency_ms:number};
 type Order={charge_acp:string;answer?:string;device?:string;deadline:string;id:string;status:string;operation?:string;counts:Record<string,number>|null};
 const field="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2";
 export function ComputeOrders(){
@@ -56,11 +56,13 @@ export function ComputeOrders(){
     <h3 className="font-semibold">{local?models[operation]:operation==="count"?t[0]:tools[kinds.indexOf(operation)]}</h3>
     {history.enabled && <form className="flex flex-wrap items-end gap-3" onSubmit={async e=>{
       e.preventDefault();
-      const max=new FormData(e.currentTarget).get("max");
+      const form=new FormData(e.currentTarget);
+      const max=form.get("max");
+      const resources=new URLSearchParams({min_threads:String(form.get("threads")||1),min_ram_mb:String(form.get("ram")||0),gpu_only:String(form.has("gpu"))});
       const policy=new FormData(e.currentTarget).get("policy");
       setBusy(true);setMessage("");setMatch(null);
       try{
-        const next=await apiFetch("/compute/match?max_eur="+encodeURIComponent(String(max))+"&operation="+operation+"&policy="+policy,{cache:"no-store"});
+        const next=await apiFetch("/compute/match?max_eur="+encodeURIComponent(String(max))+"&operation="+operation+"&policy="+policy+"&"+resources,{cache:"no-store"});
         if(next)setMatch(next);else setMessage(t[3]);
       }catch{setMessage(aiMarket[lang].error);}
       finally{setBusy(false);}
@@ -70,6 +72,9 @@ export function ComputeOrders(){
         {["balanced","price","reliability"].map((value,i)=><option key={value} value={value}>{tools[i+3]}</option>)}
       </select></label>
       <label>{t[1]} <input className={field} type="number" disabled={busy} min="0.01" max="10" step="0.01" defaultValue="0.10" name="max" required onChange={()=>setMatch(null)}/></label>
+      <label>CPU ≥ <input name="threads" className={field+" w-24"} type="number" min={1} max={65536} defaultValue={1} disabled={busy} onChange={()=>setMatch(null)}/></label>
+      <label>RAM ≥ <input name="ram" className={field+" w-28"} type="number" min={0} defaultValue={0} disabled={busy} onChange={()=>setMatch(null)}/> MiB</label>
+      {local&&<label><input type="checkbox" name="gpu" disabled={busy} onChange={()=>setMatch(null)}/> {lang==="ru"?"Искать GPU":"Find GPU"}</label>}
       <button disabled={busy} className={field}>{t[2]}</button>
     </form>}
     {history.enabled && match && <form className="grid gap-3" onSubmit={async e=>{
@@ -83,6 +88,7 @@ export function ComputeOrders(){
       finally{setBusy(false);setMatch(null);reload(n=>n+1);}
     }}>
       <p className="break-all">{match.node_id} · {match.latency_ms} ms · €{match.price_eur}</p>
+      {match.device&&<p>{match.device.toUpperCase()} · CPU × {match.cpu_threads} · {match.free_ram_mb} MiB</p>}
       <Reliability node={match}/>
       {local && <label>Workflow <select className={field} disabled={busy} value={source} onChange={e=>setSource(e.target.value)}>
         <option value="">{lang==="ru"?"Свой текст":"Custom text"}</option>

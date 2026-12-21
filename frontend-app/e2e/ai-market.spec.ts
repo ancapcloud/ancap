@@ -95,6 +95,11 @@ for(const bundled of ["","coder","stats"]) test("workflow confirms the total and
   });
   await page.goto("/ai/models");
   await page.getByText("Workflow · 2–5").click();
+  await page.getByLabel("Step execution").selectOption("synthesis");
+  await expect(page.getByText(/Add a third step/)).toBeVisible();
+  await page.getByLabel("Step execution").selectOption("parallel");
+  await expect(page.getByText(/Send each provider/)).toBeVisible();
+  await page.getByLabel("Step execution").selectOption("sequential");
   await page.getByLabel("Step 1").selectOption("alpha");
   await page.getByLabel("Step 2").selectOption("gamma");
   await page.getByLabel("Backup").first().selectOption("beta");
@@ -124,7 +129,9 @@ test("compute seller grants one job and buyer confirms public input",async ({pag
     if(path.endsWith("/users/me"))return ok({id:"buyer",email:"node@example.test",display_name:"Node owner"});
     if(path.endsWith("/workflow-ops"))return ok({connections:[]});
     if(path.endsWith("/compute/nodes"))return ok([{id:"mine",name:"Desktop",enabled:true,online:true,verified_jobs:0,estimated_acp:"0.00",trading_enabled:true,price_eur:price,latency_ms:450,valid_until:"2099-01-01T10:00:00Z"}]);
+    if(path.endsWith("/compute/network"))return ok({online:4,idle:2,cpu_threads:8,gpus:1,free_ram_mb:8192,queued:2,running:1,offers:{count:2},min_eur:{count:"0.02"},my_paid:5,my_repeats:3,my_repeat_acp:"78",my_repeat_workflows:1,my_unclassified:0});
     if(path.endsWith("/mine/offer")){
+      if(req.postDataJSON().price_eur)expect(req.postDataJSON().floor_eur).toBe("0.02");
       price=req.postDataJSON().price_eur;
       return route.fulfill({status:204});
     }
@@ -146,6 +153,8 @@ test("compute seller grants one job and buyer confirms public input",async ({pag
   });
   await page.goto("/ai/models");
   await page.getByText("My compute nodes").click();
+  await expect(page.getByText("Repeat runs · 3 · 78 ACP")).toBeVisible();
+  await page.getByLabel(/Load-based floor/).fill("0.02");
   await page.getByLabel("Price in EUR · fee 5%").fill("0.04");
   page.once("dialog", dialog=>dialog.accept());
   await page.getByRole("button",{name:"Offer one job"}).click();
