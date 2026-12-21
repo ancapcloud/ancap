@@ -1,3 +1,9 @@
+## Marketplace P1 server failover and sales reporting - 2026-12-21
+
+[x] Two-step catalog with pinned local Qwen pair, explicit backup display, equal prices, input templates, offline promotion and post-claim fallback. Seller earnings include an independent sales breakdown. The flagged commissioning order remains in the ledger. Repeat counts use buyer and recipe per recipient, based on paid orders only.
+
+Deploy the API before updating the standalone Home agent. Run Qwen 2.5 1.5B on a restricted CPU container via the private socket at /opt/ancap-compute-home/socket/llama.sock. Keep the model directory read-only and the network disabled. Confirm Home health, synthetic probe, budget and matching prices before publishing. To roll back, suspend paired recipes and drain active orders first. Restore the prior agent before reverting the API.
+
 ## Marketplace P1 daily seller limits - 2026-12-21
 
 [x] Explicit owner opt-in for daily Qwen requests and fixed-price statistics jobs. UTC reset, no carryover. Revocation in AI Marketplace. A new manual grant replaces the old grant. Daily provider probe and hourly node benchmarks. Home runs as an independent systemd service. Keep the Windows Server relay disabled while the service is active. The GPU profile requires the signed-in PC, Docker and Ollama. Before rollback revoke recurring offers.

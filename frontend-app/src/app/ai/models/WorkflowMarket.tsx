@@ -5,13 +5,14 @@ import {useLanguage} from "@/components/LanguageProvider";
 import {apiFetch} from "@/lib/api";
 
 type Rating={rating:number|null;paid:number;refunded:number};
-type Item={id:string;publication:string;title:string;author:Rating;author_eur:string;providers:(Rating&{model:string})[];mode:string;steps:number;available:boolean;total_acp:string};
+type Item={input_label?:string;reserve_active?:boolean;backup_model?:string;id:string;publication:string;title:string;author:Rating;author_eur:string;providers:(Rating&{model:string})[];mode:string;steps:number;available:boolean;total_acp:string};
 type Tail={node_id:string;backup_id?:string;charge_acp:string};
 type Step={offer_id:string;fallback_id:string|null;instruction:string};
 type Schedule={pause_reason?:string;id:string;recipe_id:string;status:string;remaining:number;used_acp:string;cap_acp:string;next_at:string};
 type Own={id:string;title:string|null;published:boolean;price_eur:string};
 type NetworkIncome={paid_orders:number;refunded_orders:number;turnover_acp:string;payout_acp:string;fee_acp:string};
-type Income={total_acp:string;lines:{role:string;acp:string;payments:number}[]};
+type Sales={paid:number;repeat:number;buyers:number;earned:string;last_30d:string;internal:number;recipes:{title:string;paid:number;repeat:number;earned:string}[]};
+type Income={sales?:Sales;total_acp:string;lines:{role:string;acp:string;payments:number}[]};
 const button="rounded-xl border border-[var(--border)] px-3 py-2 text-sm disabled:opacity-50";
 const panel="min-w-0 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4";
 const field="max-w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2";
@@ -31,7 +32,8 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
   const [income,setIncome]=useState<Income|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState(false);
-  const [detail,show]=useState<{id:string;publication:string|null;steps:Step[]}|null>(null);
+  const [input,setInput]=useState("");
+  const [detail,show]=useState<{pair:boolean;models:string[];id:string;publication:string|null;steps:Step[]}|null>(null);
   const [tail,setTail]=useState<Tail|null>(null);
   const [runs,setRuns]=useState(2);
   const [interval,setIntervalHours]=useState(24);
@@ -42,24 +44,30 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     setError(false);
     get("market?limit=7&offset="+offset).then(rows=>{if(!controller.signal.aborted&&Array.isArray(rows))setItems(rows)}).catch(fail);
     get("network-income").then(data=>{if(!controller.signal.aborted&&data?.turnover_acp!=null)setNetwork(data)}).catch(()=>{});
+    if(!signed){setIncome(null);setOwn([]);setSubs([]);show(null);setInput("")}
     if(signed)Promise.all([get("my-recipes"),get("subscriptions"),get("earnings")]).then(([recipes,schedules,wallet])=>{
       if(controller.signal.aborted)return;
       if(Array.isArray(recipes))setOwn(recipes);
       if(Array.isArray(schedules))setSubs(schedules);
       if(Array.isArray(wallet?.lines))setIncome(wallet);
     }).catch(fail);
-    return ()=>controller.abort();
+    const timer=window.setInterval(()=>{
+      if(document.hidden)return;
+      get("market?limit=7&offset="+offset).then(rows=>{if(!controller.signal.aborted&&Array.isArray(rows))setItems(rows)}).catch(fail);
+      if(signed)get("earnings").then(wallet=>{if(!controller.signal.aborted&&Array.isArray(wallet?.lines))setIncome(wallet)}).catch(fail);
+    },60000);
+    return ()=>{window.clearInterval(timer);controller.abort()};
   },[offset,signed,revision]);
   async function act(work:()=>Promise<unknown>,refresh=true){
     if(busy)return;
     setBusy(true);setError(false);
-    try{await work();if(refresh){show(null);changed()}}catch{setError(true)}finally{setBusy(false)}
+    try{await work();if(refresh){show(null);setInput("");changed()}}catch{setError(true)}finally{setBusy(false)}
   }
   function preview(id:string,publication:string|null){
     void act(async()=>{
       const data=await apiFetch(root+"recipes/"+id,{cache:"no-store"});
       if(!Array.isArray(data.steps))throw Error();
-      setTail(null);show({id,publication,steps:data.steps});
+      setInput("");setTail(null);show({id,publication,steps:data.steps,pair:!!data.automatic_pair,models:data.route_models||[]});
     },false);
   }
   function instructions(steps:Step[]){
@@ -72,14 +80,15 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     const question=automatic?
       (ru?"Подписка без продления. Первый запуск через ":"No renewal. First run in ")+interval+" h · "+runs+" × "+perRun+" ACP = "+limit+" ACP":
       (ru?"Зарезервировать ":"Reserve ")+perRun+" ACP";
-    if(!window.confirm(question+(compute?(ru?" · Разрешаю передавать публичный итог каждого запуска выбранным узлам Compute.":" · I consent to sending each public final result to the selected Compute nodes."):"")+(ru?" · Внешние поставщики получат инструкции и результаты по схеме Workflow. Автовыплата через 48 ч без спора.":" · External providers receive workflow inputs and outputs. Automatic payment after 48h without dispute.")))return;
+    const route=automatic&&detail?.pair?(ru?" · В каждом запуске доступны Qwen 2.5 3B и резерв 1.5B с той же ценой":" · Each run can use Qwen 2.5 3B or the 1.5B backup at the same price"):detail?.models.length ? " · "+detail.models.join(ru?" → при сбое ":" → on failure "):"";
+    if(!window.confirm(question+route+(compute?(ru?" · Разрешаю передавать публичный итог каждого запуска выбранным узлам Compute.":" · I consent to sending each public final result to the selected Compute nodes."):"")+(ru?" · Внешние поставщики получат инструкции и результаты по схеме Workflow. Автовыплата через 48 ч без спора.":" · External providers receive workflow inputs and outputs. Automatic payment after 48h without dispute.")))return;
     void act(async()=>{
       if(automatic){
         await post("recipes/"+item.id+"/subscriptions",{request_id:crypto.randomUUID(),publication:item.publication,interval_hours:interval,runs,per_run:perRun,cap_acp:limit,compute,confirm_external_review_48h:true});
       }else{
         const q=await post("quotes",{request_id:crypto.randomUUID(),offer_ids:steps.map(s=>s.offer_id)});
         if(q.status!=="current")throw Error();
-        await post("quotes/"+q.id+"/workflow",{steps,mode:item.mode,recipe_id:item.id,confirmed_acp:perRun,compute,confirm_external_review_48h:true});
+        await post("quotes/"+q.id+"/workflow",{steps,mode:item.mode,recipe_id:item.id,...(item.input_label?{input_text:input.trim()}:{}),confirmed_acp:perRun,compute,confirm_external_review_48h:true});
       }
     });
   }
@@ -97,6 +106,8 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
       {items.slice(0,6).map(item=><div key={item.id} className={panel+" grid content-start gap-3 text-sm"}>
         <h3 className="break-words text-lg font-semibold">{item.title}</h3>
+        {item.input_label&&<p className="text-[var(--text-muted)]">{ru?item.input_label:"Bring your own text · up to 1,200 characters"}</p>}
+        {item.reserve_active?<p className="font-medium text-amber-500">{ru?"Работает резерв · сервер ANCAP":"Server backup active"}</p>:item.backup_model?<p className="font-medium text-emerald-500">{ru?"Резерв":"Fallback"} · {item.backup_model}</p>:null}
         <p>{item.mode} · {item.steps} {ru?"шагов":"steps"}</p>
         <p>{ru?"Автор":"Author"} · {rating(item.author)} · €{item.author_eur}</p>
         {item.providers.map((p,i)=><p key={i}>{i+1}. {p.model} · {rating(p)}</p>)}
@@ -104,7 +115,13 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
         {signed&&<button className={button} disabled={busy} onClick={()=>preview(item.id,item.publication)}>{ru?"Посмотреть шаги":"Inspect steps"}</button>}
         {detail?.publication===item.publication&&detail&&<>
           {instructions(detail.steps)}
+          {!!detail.models.length&&<p>{detail.models.join(ru?" → при сбое ":" → on failure ")}</p>}
           {item.available&&!own.some(o=>o.id===item.id)&&<>
+            {item.input_label&&<label className="grid gap-2">
+              {ru?"Исходный текст без личных и секретных данных":"Source text without private or secret data"}
+              <textarea rows={5} maxLength={1200} className={field+" w-full"} value={input} onChange={event=>setInput(event.target.value)} />
+              <span className="text-right text-xs">{input.length} / 1200</span>
+            </label>}
             <button disabled={busy} className={button} onClick={()=>void act(async()=>{
               const offer=await apiFetch("/compute/match?bundle=true&operation=stats&max_eur=10",{cache:"no-store"});
               if(!offer?.node_id)throw Error();
@@ -112,16 +129,19 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
             },false)}>{ru?"Подобрать Compute для статистики текста":"Add Compute text statistics"}</button>
             {tail&&<p className="break-all">Compute + {tail.charge_acp} ACP · {tail.node_id}{tail.backup_id&&" / "+tail.backup_id} <button className={button} onClick={()=>setTail(null)}>{ru?"Убрать":"Remove"}</button></p>}
             {tail&&<p>{ru?"Только публичные результаты. Узел должен повторно выставить предложение перед следующим запуском.":"Public results only. The node must renew its offer before the next run."}</p>}
-            <button disabled={busy} className={button} onClick={()=>purchase(item,detail.steps,false)}>{ru?"Разовый запуск":"Run once"}</button>
+            <button disabled={busy||!!item.input_label&&!input.trim()} className={button} onClick={()=>purchase(item,detail.steps,false)}>{ru?"Разовый запуск":"Run once"}</button>
+            {!item.input_label&&<>
             <label>{ru?"Период":"Interval"} <select className={field} disabled={busy} value={interval} onChange={e=>setIntervalHours(Number(e.target.value))}><option value={1}>{ru?"Каждый час":"Hourly"}</option><option value={24}>{ru?"Ежедневно":"Daily"}</option><option value={168}>{ru?"Еженедельно":"Weekly"}</option></select></label>
             <p>{ru?"Предложения ИИ действуют 24 ч. Без продления поставщиком подписка приостановится. Предыдущий заказ должен быть оплачен.":"AI offers expire after 24h. Schedules pause without provider renewal and wait for previous settlement."}</p>
             <label>{ru?"Запусков":"Runs"} <input className={field+" w-20"} type="number" min={1} max={30} value={runs} onChange={e=>setRuns(Number(e.target.value))}/></label>
             <button className={button} disabled={busy||!Number.isInteger(runs)||runs<1||runs>30} onClick={()=>purchase(item,detail.steps,true)}>{ru?"Подписаться, лимит":"Subscribe, cap"} {((Number(item.total_acp)+Number(tail?.charge_acp||0))*runs).toFixed(2)} ACP</button>
           </>}
+            </>}
         </>}
       </div>)}
     </div>
     {(offset>0||items.length>6)&&<div><button className={button} disabled={!offset||busy} onClick={()=>page(offset-6)}>←</button><button className={button} disabled={items.length<7||busy} onClick={()=>page(offset+6)}>→</button></div>}
+    {signed&&income?.sales&&<SalesPanel data={income.sales} ru={ru} />}
     {signed&&<details className={panel}>
       <summary className="cursor-pointer font-semibold">{ru?"Мои публикации, подписки и доходы":"My publications, subscriptions and earnings"}</summary>
       <div className="mt-4 grid gap-4 md:grid-cols-3">
@@ -152,5 +172,33 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
         </div>}
       </div>
     </details>}
+  </section>;
+}
+
+
+function SalesPanel({data,ru}:{data:Sales;ru:boolean}){
+  const money=(value:string)=>Number(value).toFixed(2)+" ACP";
+  const cards=[
+    [ru?"Доход за 30 дней":"30-day earnings",money(data.last_30d)],
+    [ru?"Оплачено запусков":"Paid runs",data.paid],
+    [ru?"Покупатели":"Buyers",data.buyers],
+    [ru?"Повторные покупки":"Repeat sales",data.repeat+" · "+(data.paid?Math.round(100*data.repeat/data.paid):0)+"%"]
+  ];
+  return <section className={panel+" grid gap-4"}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-lg font-semibold">{ru?"Мои продажи Workflow":"My workflow sales"}</h3>
+      <span className="text-xs text-[var(--text-muted)]">{ru?"Обновление каждую минуту":"Updates every minute"}</span>
+    </div>
+    <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {cards.map(([label,value])=><div key={label} className="rounded-xl bg-[var(--bg)] p-3">
+        <dt className="text-xs text-[var(--text-muted)]">{label}</dt>
+        <dd className="mt-1 break-words text-xl font-semibold tabular-nums">{value}</dd>
+      </div>)}
+    </dl>
+    <p className="text-sm">{ru?"Доход за всё время":"All-time earnings"} · {money(data.earned)}</p>
+    {data.recipes.map((row,i)=><div className="flex flex-wrap justify-between gap-2 border-t border-[var(--border)] pt-3 text-sm" key={i}>
+      <strong>{row.title}</strong><span>{row.paid} {ru?"продаж":"sales"} · {row.repeat} {ru?"повторных":"repeat"} · {money(row.earned)}</span>
+    </div>)}
+    <p className="text-xs text-[var(--text-muted)]">{ru?"Повтором считается каждая следующая оплаченная покупка того же Workflow тем же покупателем. Учтены ваши выплаты по заказам. Исключено проверочных заказов":"Each later paid purchase by the same buyer of the same workflow counts as a repeat. Only your payouts are included. Test orders excluded"} · {data.internal}</p>
   </section>;
 }
