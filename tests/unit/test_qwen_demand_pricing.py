@@ -1,6 +1,7 @@
 import pytest
 
-from scripts.qwen_demand_pricing import next_price, opt_in_matches
+from app.services.qwen_price_policy import opt_in_matches, reciprocal_opt_in
+from scripts.qwen_demand_pricing import next_price
 
 
 @pytest.mark.parametrize(
@@ -34,3 +35,17 @@ def test_opt_in_matches_exact_pair_and_cap_only():
     assert not opt_in_matches(policy, "gpu", "other", "primary")
     assert not opt_in_matches({**policy, "cap_acp": 4}, "gpu", "cpu", "primary")
     assert not opt_in_matches(None, "gpu", "cpu", "primary")
+
+
+def test_public_badge_requires_reciprocal_opt_ins():
+    primary = "00000000-0000-4000-8000-000000000001"
+    reserve = "00000000-0000-4000-8000-000000000002"
+    common = {"primary": primary, "reserve": reserve, "cap_acp": 3}
+    a = {**common, "role": "primary"}
+    b = {**common, "role": "reserve"}
+    assert reciprocal_opt_in(a, b, primary)
+    assert reciprocal_opt_in(b, a, reserve)
+    assert not reciprocal_opt_in(a, None, primary)
+    assert not reciprocal_opt_in(a, a, primary)
+    assert not reciprocal_opt_in(a, {**b, "cap_acp": 4}, primary)
+    assert not reciprocal_opt_in({**a, "reserve": "not-a-uuid"}, b, primary)
