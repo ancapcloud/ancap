@@ -99,7 +99,7 @@ def test_buyer_account_key_quotes_and_buys_seller_model(client, monkeypatch):
     granted = client.post(f"{ROOT}/{listing}/consent", headers=owner, json={"allow_one_call": True})
     assert granted.status_code == 200, granted.text
 
-    catalog = _ok(_mcp(client, "ancap.list_models", {}))["result"]
+    catalog = _ok(_mcp(client, "ancap.list_models", {"limit": 100}))["result"]
     offer = next(row for row in catalog if row["id"] == listing)
     assert offer["paid_available"] is True
     assert SECRET not in json.dumps(catalog)

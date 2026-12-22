@@ -4,7 +4,7 @@ import hashlib
 import logging
 import secrets
 from datetime import datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -30,37 +30,22 @@ from app.db.models import (
 from app.schemas.compute import Inference
 from app.services import compute_catalog as catalog
 from app.services import compute_trials, ledger
-from app.services.ai_orders import require, spendable
+from app.services.ai_require import require
+from app.services.ai_spendable import spendable
+from app.services.compute_clock import now
 from app.services.compute_pilot import word_counts
-from app.services.compute_queue import now
+from app.services.compute_status import (
+    ACTIVE,
+    LOCAL,
+    current,
+    device,
+    idle,
+    price_for,
+    ready,
+)
 from app.services.eur_pricing import eur_to_acp
 from app.services.marketplace_quote import QuoteLine, allocate
 from app.services.workflow_ops_support import unseal
-
-ACTIVE = ("queued", "running")
-
-
-def current(node):
-    proof = node.benchmark or {}
-    return bool(
-        proof.get("latency_ms")
-        and datetime.fromisoformat(proof["until"]) > now()
-        and node.enabled
-        and node.seen_at
-        and node.seen_at > now() - timedelta(seconds=90)
-        and proof["cores"] == node.metrics["cpu_count"]
-        and proof["ram"] == node.metrics["ram_total_mb"]
-        and proof["gpus"] == node.metrics.get("gpu_count")
-    )
-
-
-def ready(node):
-    return (
-        current(node)
-        and node.metrics["cpu_percent"] < 90
-        and node.metrics["ram_total_mb"] - node.metrics["ram_used_mb"] >= 128
-    )
-
 
 def consume(node):
     # Both standalone and bundled purchases hold the node row lock.
@@ -167,60 +152,6 @@ async def offer(
             },
         }
     node.price_eur = price
-
-
-LOCAL = ("qwen", "coder")
-
-
-def device(node, operation="qwen"):
-    metrics = node.metrics
-    if not metrics.get(operation):
-        return None
-    if (
-        metrics.get("gpu_count")
-        and (
-            metrics.get("gpu_percent")
-            if metrics.get("gpu_percent") is not None
-            else 100
-        )
-        < 85
-    ):
-        return "gpu"
-    if metrics["cpu_percent"] < 70 and metrics["ram_total_mb"] - metrics[
-        "ram_used_mb"
-    ] >= (6144 if operation == "coder" else 3072):
-        return "cpu"
-    return None
-
-
-def price_for(node):
-    ceiling = node.price_eur
-    floor = (node.benchmark or {}).get("floor")
-    if not ceiling or not floor:
-        return ceiling
-    op = node.benchmark["operation"]
-    gpu = op in LOCAL and device(node, op) == "gpu"
-    usage = node.metrics["gpu_percent" if gpu else "cpu_percent"]
-    fraction = min(Decimal(1), Decimal(str(usage)) / 80)
-    return (Decimal(floor) + (ceiling - Decimal(floor)) * fraction).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
-
-
-def idle():
-    return (
-        ~compute_trials.active(Node.id)
-        & ~select(Order.id)
-        .where(Order.node_id == Node.id, Order.status.in_(ACTIVE))
-        .exists()
-        & ~select(ComputeJob.id)
-        .where(
-            ComputeJob.node_id == Node.id,
-            ComputeJob.status == "running",
-            ComputeJob.lease_until > now(),
-        )
-        .exists()
-    )
 
 
 async def match(

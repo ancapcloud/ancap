@@ -2,7 +2,7 @@
 
 import hashlib
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -14,12 +14,10 @@ from app.config import get_settings
 from app.db.models import ComputeJob as Job
 from app.db.models import ComputeNode as Node
 from app.db.models import ComputeOrder
+from app.services.compute_clock import now
 from app.services.compute_pilot import SAMPLE, word_counts
+from app.services.compute_trial_state import active
 from app.services.marketplace_quote import QuoteLine, allocate
-
-
-def now():
-    return datetime.now(UTC)
 
 
 def digest(token):
@@ -36,7 +34,7 @@ async def register(s, user, name):
 
 async def nodes(s, user):
     from app.services import compute_catalog
-    from app.services.compute_orders import price_for
+    from app.services.compute_status import price_for
 
     earnings = dict(
         (
@@ -165,8 +163,6 @@ async def expire(s):
 
 
 async def claim(s, node):
-    from app.services.compute_trials import active
-
     if await s.scalar(select(active(node.id))):
         return None
     if await s.scalar(
@@ -181,12 +177,12 @@ async def claim(s, node):
         raise HTTPException(409, "Send a fresh heartbeat")
     expired = (Job.status == "running") & (Job.lease_until <= stamp)
     await expire(s)
-    active = await s.scalar(
+    running = await s.scalar(
         select(Job.id).where(
             Job.node_id == node.id, Job.status == "running", Job.lease_until > stamp
         )
     )
-    if active:
+    if running:
         return None
     job = await s.scalar(
         select(Job)

@@ -8,19 +8,7 @@ from sqlalchemy import or_, select, update
 
 from app.db.models import ComputeNode as Node
 from app.db.models import ComputeTrial as Trial
-from app.services.compute_queue import now
-
-
-def active(node_id):
-    return (
-        select(Trial.id)
-        .where(
-            Trial.status == "running",
-            Trial.deadline > now(),
-            or_(Trial.first_id == node_id, Trial.second_id == node_id),
-        )
-        .exists()
-    )
+from app.services.compute_clock import now
 
 
 def reference():
@@ -32,7 +20,7 @@ def reference():
 
 
 async def start(s, user):
-    from app.services.compute_orders import idle, ready
+    from app.services.compute_status import idle, ready
 
     pair = []
     for _ in range(2):

@@ -736,6 +736,9 @@ async def jobs_tick_async(
     job_run_id = await _enqueue_system_jobs_tick_run(trigger_source="api")
     background_tasks.add_task(_process_system_jobs_tick_queue, job_run_id)
     from app.services.paid_workflows import drain
+    from app.services.workflow_market import schedule_due
+
+    background_tasks.add_task(schedule_due, 5)
     background_tasks.add_task(drain)
     return {
         "status": "queued",
@@ -755,5 +758,8 @@ async def jobs_tick(request: Request, session: DbSession, background_tasks: Back
     """
     _enforce_cron_secret(request)
     from app.services.paid_workflows import drain
+    from app.services.workflow_market import schedule_due
+
+    background_tasks.add_task(schedule_due, 5)
     background_tasks.add_task(drain)
     return await _run_all_jobs(session)

@@ -9,8 +9,10 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.db.models import ComputeNode, ComputeOrder, WorkflowRecipe
 from app.services import compute_orders as compute
-from app.services.ai_orders import require
+from app.services.ai_require import require
 from app.services.eur_pricing import eur_to_acp
+from app.services.workflow_recipe import inventory, policy, resolve
+from app.services.workflow_recipe import spec as recipe_spec
 from app.services.marketplace_quote import QuoteLine, allocate
 
 
@@ -37,12 +39,10 @@ async def prepare(s, buyer, body):
     sellers = set()
     if body.recipe_id:
         recipe = await s.get(WorkflowRecipe, str(body.recipe_id))
-        from app.services import workflow_market as market
-
         require(recipe and str(recipe.author_id) != str(buyer), "Recipe mismatch")
-        expected = market.spec(recipe)
-        if market.policy(recipe):
-            expected = market.resolve(recipe, await market.inventory(s), str(buyer))
+        expected = recipe_spec(recipe)
+        if policy(recipe):
+            expected = resolve(recipe, await inventory(s), str(buyer))
         require(
             expected
             == {

@@ -116,8 +116,8 @@ async def connect(session, owner, node_id, model=MODEL):
     from sqlalchemy import select
 
     from app.db.models import ComputeNode, WorkflowConnection
-    from app.services.ai_orders import require
-    from app.services.compute_orders import current
+    from app.services.ai_require import require
+    from app.services.compute_status import current
 
     node = await session.scalar(
         select(ComputeNode)

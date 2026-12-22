@@ -36,6 +36,18 @@ def now():
     return datetime.now(UTC)
 
 
+def eligible(row, conn):
+    return (
+        row.status == "published"
+        and row.checked_at
+        and row.checked_at + TTL > now()
+        and row.calls_left > 0
+        and row.paid_consent_at
+        and conn.kind in ("anthropic", "pc_qwen")
+        and conn.config_json.get("model", "claude-sonnet-4-6") == row.model
+    )
+
+
 def view(row, conn=None):
     result = ProviderView.model_validate(row)
     if conn and conn.kind == "pc_qwen":

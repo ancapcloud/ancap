@@ -385,7 +385,7 @@ test("market quotes a bounded subscription, shows earnings and cancels",async({p
       expect(req.postDataJSON()).toMatchObject({runs:2,interval_hours:168,cap_acp:"54.00",publication:"pub",confirm_external_review_48h:true});
       active=true;return ok({});
     }
-    if(path.endsWith("/subscriptions/s1")){expect(req.method()).toBe("DELETE");active=false;return ok({})}
+    if(path.endsWith("/subscriptions/s1")){expect(req.method()).toBe("DELETE");active=false;return ok({});}
     if(path.endsWith("/subscriptions"))return ok(active?[{id:"s1",recipe_id:"draft",status:"active",remaining:2,used_acp:"0",cap_acp:"54",next_at:"2027-01-01"}]:[]);
     return ok([]);
   });

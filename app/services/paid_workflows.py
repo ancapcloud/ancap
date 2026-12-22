@@ -26,22 +26,15 @@ from app.services import (
     pc_provider,
     workflow_bundle,
 )
-from app.services.ai_orders import require
+from app.services.ai_require import require
+from app.services.workflow_recipe import policy
 from app.services.compute_catalog import attach
 from app.services.marketplace_quote import QuoteLine, allocate
 from app.services.workflow_ops_support import seal, unseal
 
 
 def eligible(row, conn):
-    return (
-        row.status == "published"
-        and row.checked_at
-        and row.checked_at + ai_providers.TTL > ai_providers.now()
-        and row.calls_left > 0
-        and row.paid_consent_at
-        and conn.kind in ("anthropic", "pc_qwen")
-        and conn.config_json.get("model", "claude-sonnet-4-6") == row.model
-    )
+    return ai_providers.eligible(row, conn)
 
 
 async def start(buyer, key, body):
@@ -98,7 +91,6 @@ async def enqueue(s, buyer, key, body, subscription=None):
     pair = None
     if body.recipe_id and any(step.fallback_id for step in body.steps):
         from app.db.models import WorkflowRecipe
-        from app.services.workflow_market import policy
 
         recipe = await s.get(WorkflowRecipe, str(body.recipe_id))
         pair = policy(recipe) if recipe else None
@@ -247,9 +239,6 @@ async def claim(key, index, oid, lease):
 
 
 async def drain(limit=5):
-    from app.services.workflow_market import schedule_due
-
-    await schedule_due(limit)
     async with SessionLocal() as s:
         keys = list(
             await s.scalars(
