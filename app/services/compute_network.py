@@ -82,6 +82,9 @@ async def snapshot(s, user):
     prices = {}
     for n in idle:
         op = n.benchmark.get("operation", "count")
+        label = op
+        if op == "local" and n.benchmark.get("model"):
+            label = "local:" + n.benchmark["model"]
         if not (
             get_settings().ff_compute_orders
             and n.price_eur
@@ -92,6 +95,7 @@ async def snapshot(s, user):
             continue
         if op in orders.LOCAL and not orders.device(n, op):
             continue
+        op = label
         price = orders.price_for(n)
         offers[op] += 1
         prices[op] = min(price, prices.get(op, price))

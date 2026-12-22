@@ -2,6 +2,10 @@
 
 [x] Live EUR catalogue, field-service desk faces, and pricing-page tiers are at least 30% below the matched published competitor. Rule and sources: [competitor pricing](docs/COMPETITOR_PRICING_2026-12-22.md).
 
+## Marketplace P1 any local model - 2026-12-22
+
+[~] Seller can load a Hugging Face, Ollama, or loopback OpenAI-compatible model on a compute node and offer it as operation `local`. Weights stay on the seller machine. Paid flags stay off until live verification.
+
 ## Marketplace P1 server failover and sales reporting - 2026-12-21
 
 [x] Two-step catalog with pinned local Qwen pair, explicit backup display, equal prices, input templates, offline promotion and post-claim fallback. Seller earnings include an independent sales breakdown. The flagged commissioning order remains in the ledger. Repeat counts use buyer and recipe per recipient, based on paid orders only.

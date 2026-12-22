@@ -2,7 +2,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 
 from app.api.deps import (
     CommittedDbSession,
@@ -20,6 +20,9 @@ from app.schemas.compute import (
     JobView,
     Match,
     Metrics,
+    ModelLoad,
+    ModelLoadResult,
+    ModelLoadView,
     NetworkView,
     NodeView,
     Operation,
@@ -34,6 +37,9 @@ from app.schemas.compute import (
     TrialView,
     Work,
 )
+from sqlalchemy import select
+
+from app.services import compute_models as models
 from app.services import compute_orders as orders
 from app.services import compute_queue as queue
 from app.services import compute_trials
@@ -72,6 +78,30 @@ async def mine(
     return await queue.nodes(session, user)
 
 
+@router.post("/nodes/{node_id}/models", response_model=ModelLoadView)
+async def request_model(
+    node_id: UUID,
+    body: ModelLoad,
+    session: CommittedDbSession,
+    user: str = Depends(require_auth),
+):
+    node = await session.scalar(
+        select(ComputeNode)
+        .where(
+            ComputeNode.id == str(node_id),
+            ComputeNode.owner_id == str(user),
+            ComputeNode.enabled,
+        )
+        .with_for_update()
+    )
+    if not node:
+        raise HTTPException(404, "Node unavailable")
+    await enforce_rate_limit(
+        key=f"node-model:{user}", limit=10, window_seconds=60
+    )
+    return models.request_load(node, body.source, body.model)
+
+
 @router.delete("/nodes/{node_id}", status_code=204)
 async def revoke(
     node_id: UUID, session: CommittedDbSession, user: str = Depends(require_auth)
@@ -95,6 +125,7 @@ async def offer(
         body.allow_bundle,
         body.floor_eur,
         body.daily_limit,
+        body.model,
     )
 
 
@@ -131,6 +162,7 @@ async def match(
     min_ram_mb: Annotated[int, Query(ge=0, le=10**10)] = 0,
     gpu_only: bool = False,
     policy: Literal["price", "balanced", "reliability"] = "balanced",
+    model: str | None = None,
     user: str = Depends(require_auth),
 ):
     response.headers["Cache-Control"] = "private, no-store"
@@ -144,6 +176,7 @@ async def match(
         min_threads,
         min_ram_mb,
         gpu_only,
+        model,
     )
 
 
@@ -189,6 +222,22 @@ async def read_order(
 ):
     response.headers["Cache-Control"] = "private, no-store"
     return await orders.read(session, user, key)
+
+
+@router.post("/nodes/{node_id}/models/claim", response_model=ModelLoadView | None)
+async def claim_model(
+    node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
+):
+    return models.claim_load(node)
+
+
+@router.post("/nodes/{node_id}/models/{load_id}", response_model=ModelLoadView)
+async def finish_model(
+    load_id: UUID,
+    body: ModelLoadResult,
+    node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
+):
+    return models.finish_load(node, load_id, body.status, body.detail)
 
 
 @router.post("/nodes/{node_id}/work", response_model=Work | None)
