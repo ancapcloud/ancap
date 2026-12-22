@@ -14,7 +14,6 @@ MODEL_ID = re.compile(
     r"(?::[A-Za-z0-9][A-Za-z0-9._+-]{0,40})?$"
 )
 MAX_LOADS = 8
-MAX_MODELS = 32
 
 
 def valid_model_id(value: str) -> bool:
