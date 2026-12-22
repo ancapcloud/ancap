@@ -8,7 +8,6 @@ import ctypes
 import json
 import os
 import sys
-from ctypes import wintypes
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,7 +15,7 @@ PROFILES = ("Local", "Server")
 
 
 class DATA_BLOB(ctypes.Structure):
-    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+    _fields_ = [("cbData", ctypes.wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
 
 
 def profile_dir() -> Path:
