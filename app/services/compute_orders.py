@@ -16,7 +16,6 @@ from app.constants import PLATFORM_ACCOUNT_OWNER_ID
 from app.db.models import (
     AIModelOrder,
     AIModelQuote,
-    ComputeJob,
 )
 from app.db.models import (
     ComputeNode as Node,
