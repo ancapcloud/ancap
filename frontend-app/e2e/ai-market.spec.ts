@@ -14,6 +14,10 @@ const offer = {
   checked_at: "2026-12-01T10:00:00Z", latency_ms: 52,
   per_request: { charge_acp: "13.00", racp_equivalent: "130.00", fee_acp: "1.30", provider_acp: "11.70" },
 };
+const accountKey = {
+  active: false, key_prefix: null, created_at: null, last_used_at: null,
+  requests: 0, successful_requests: 0, failed_requests: 0,
+};
 
 for (const action of ["accept", "dispute"]) {
   test("paid request and " + action, async ({ page }) => {
@@ -25,6 +29,7 @@ for (const action of ["accept", "dispute"]) {
       const path = new URL(request.url()).pathname;
       const ok = (json: unknown) => route.fulfill({ json });
       if (path.endsWith("/users/me")) return ok({ id: "buyer", email: "buyer@example.test", display_name: "Buyer" });
+      if (path.endsWith("/keys/account")) return ok(accountKey);
       if (path.endsWith("/ai-models")) return ok([{ ...offer, paid_available: true }]);
       if (path.endsWith("/workflow-ops")) return ok({ connections: [] });
       if (path.endsWith("/ai-providers")) return ok([]);
@@ -74,6 +79,7 @@ for(const bundled of ["","coder","stats"]) test("workflow confirms the total and
     const path = new URL(request.url()).pathname;
     const ok = (json: unknown) => route.fulfill({ json });
     if (path.endsWith("/users/me")) return ok({ id: "buyer", email: "buyer@example.test", display_name: "Buyer" });
+    if (path.endsWith("/keys/account")) return ok(accountKey);
     if (path.endsWith("/workflow-ops")) return ok({ connections: [] });
     if (path.endsWith("/ai-models")) return ok(["alpha","beta","gamma"].map(id => ({...offer,id,paid_available:true})));
     if (path.endsWith("/quotes")) {
@@ -127,6 +133,7 @@ test("compute seller grants one job and buyer confirms public input",async ({pag
     const req=route.request(),path=new URL(req.url()).pathname;
     const ok=(json:unknown)=>route.fulfill({json});
     if(path.endsWith("/users/me"))return ok({id:"buyer",email:"node@example.test",display_name:"Node owner"});
+    if(path.endsWith("/keys/account"))return ok(accountKey);
     if(path.endsWith("/workflow-ops"))return ok({connections:[]});
     if(path.endsWith("/compute/nodes"))return ok([{id:"mine",name:"Desktop",enabled:true,online:true,verified_jobs:0,estimated_acp:"0.00",trading_enabled:true,price_eur:price,latency_ms:450,valid_until:"2099-01-01T10:00:00Z"}]);
     if(path.endsWith("/compute/network"))return ok({online:4,idle:2,cpu_threads:8,gpus:1,free_ram_mb:8192,queued:2,running:1,offers:{count:2},min_eur:{count:"0.02"},my_paid:5,my_repeats:3,my_repeat_acp:"78",my_repeat_workflows:1,my_unclassified:0});
@@ -178,6 +185,7 @@ test("node owner can register, review telemetry and revoke", async ({page})=>{
     const path=new URL(route.request().url()).pathname;
     const ok=(json:unknown)=>route.fulfill({json});
     if(path.endsWith("/users/me")) return ok({id:"buyer",email:"node@example.test",display_name:"Node owner"});
+    if(path.endsWith("/keys/account")) return ok(accountKey);
     if(path.endsWith("/workflow-ops"))return ok({connections:[]});
     if(path.endsWith("/compute/nodes/node")){enabled=false;return route.fulfill({status:204});}
     if(path.endsWith("/compute/jobs"))return ok({id:"sample-test",status:"queued",attempts:0});
@@ -266,6 +274,7 @@ test("offers stay private until explicit publication and can be removed", async 
     const path = new URL(request.url()).pathname;
     const ok = (json: unknown) => route.fulfill({ json });
     if (path.endsWith("/users/me")) return ok({ id: "owner", display_name: "Seller", email: "seller@example.test" });
+    if (path.endsWith("/keys/account")) return ok(accountKey);
     if (path.endsWith("/workflow-ops")) return ok({ connections: [
       { id:"connection", name:"My connection", kind:"anthropic", credential_stored:true }
     ], runs:[], projects:[], automations:[] });
@@ -299,9 +308,9 @@ test("offers stay private until explicit publication and can be removed", async 
     return ok({items:[]});
   });
   await page.goto("/ai/models");
-  await page.getByLabel("Studio connection").selectOption("connection");
-  await page.getByLabel("EUR per request").fill("0.13");
-  await page.getByRole("button", {name:"Create private offer"}).click();
+  await page.getByLabel("Saved connection").selectOption("connection");
+  await page.locator("form").filter({ has: page.getByLabel("Saved connection") }).getByLabel("EUR per request").fill("0.13");
+  await page.getByRole("button", {name:"Create private offer", exact:true}).click();
   await page.getByRole("button", {name:"Check privately"}).click();
   await expect(page.getByText(/My connection · Verified privately/)).toBeVisible();
   await expect(page.locator("main article")).toHaveCount(0);
@@ -320,11 +329,11 @@ test("offers stay private until explicit publication and can be removed", async 
   await page.getByRole("button", {name:"Revoke permission"}).click();
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", {name:"Remove offer"}).click();
-  await expect(page.getByLabel("Studio connection")).toBeVisible();
+  await expect(page.getByLabel("Saved connection")).toBeVisible();
   await expect(page.locator("main article")).toHaveCount(0);
-  await page.getByRole("link", {name:/Connect my AI/}).click();
-  await expect(page).toHaveURL(/studio\?connect=anthropic/);
-  await expect(page.locator('select').filter({has:page.locator('option[value="anthropic"]')})).toHaveValue("anthropic");
+  await page.getByRole("link", {name:"+ Connect my AI"}).click();
+  await expect(page).toHaveURL(/\/ai\/models#offers/);
+  await expect(page.getByLabel("Anthropic API key")).toBeVisible();
 });
 
 test("buyer approves a local summary of a paid workflow",async ({page})=>{
@@ -333,6 +342,7 @@ test("buyer approves a local summary of a paid workflow",async ({page})=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     const ok=(json:unknown)=>route.fulfill({json});
     if(path.endsWith("/users/me"))return ok({id:"buyer",email:"node@example.test",display_name:"Node owner"});
+    if(path.endsWith("/keys/account"))return ok(accountKey);
     if(path.endsWith("/workflow-ops"))return ok({connections:[]});
     if(path.endsWith("/ai-models/orders"))return ok([{quote_id:"source",status:"paid",answer:"Public draft",model:"AI",executed_offers:["a","b"],created_at:"2026-01-01"}]);
     if(path.endsWith("/compute/match"))return ok({node_id:"other",price_eur:"0.02",charge_acp:"2.00",latency_ms:300});
@@ -366,6 +376,7 @@ test("market quotes a bounded subscription, shows earnings and cancels",async({p
     const req=route.request(),path=new URL(req.url()).pathname;
     const ok=(json:unknown)=>route.fulfill({json});
     if(path.endsWith("/users/me"))return ok({id:"buyer",email:"sample@example.test"});
+    if(path.endsWith("/keys/account"))return ok(accountKey);
     if(path.endsWith("/workflow-ops"))return ok({connections:[]});
     if(path.endsWith("/ai-models/market"))return ok([{id:"draft",publication:"pub",title:"Weekly notes",mode:"parallel",author:{paid:3,refunded:1,rating:75},author_eur:"0.01",providers:[],steps:2,available:true,total_acp:"27.00"}]);
     if(path.endsWith("/recipes/draft"))return ok({steps:[{instruction:"First",offer_id:"a"},{instruction:"Second",offer_id:"b"}]});
@@ -396,6 +407,7 @@ test("optimizer previews cheaper providers without executing calls",async({page}
     const req=route.request(),path=new URL(req.url()).pathname;
     const ok=(json:unknown)=>route.fulfill({json});
     if(path.endsWith("/users/me"))return ok({id:"buyer",email:"sample@example.test"});
+    if(path.endsWith("/keys/account"))return ok(accountKey);
     if(path.endsWith("/workflow-ops"))return ok({connections:[]});
     if(path.endsWith("/ai-models"))return ok([{...offer,id:"original",paid_available:true}]);
     if(path.endsWith("/optimize")){
@@ -427,6 +439,7 @@ test("model team presets copy the task and require new approval without placing 
     const path = new URL(request.url()).pathname;
     const ok = (json: unknown) => route.fulfill({ json });
     if (path.endsWith("/users/me")) return ok({ id: "buyer", email: "buyer@example.test", display_name: "Buyer" });
+    if (path.endsWith("/keys/account")) return ok(accountKey);
     if (path.endsWith("/workflow-ops")) return ok({ connections: [] });
     if (path.endsWith("/ai-models")) {
       return ok([
@@ -506,4 +519,63 @@ test("model team presets copy the task and require new approval without placing 
     question, question, "Original task: " + question + "\n\n" + verdict,
   ]);
   expect(purchaseRequests).toEqual([]);
+});
+
+test("buyer creates an account API key on the marketplace", async ({ page }) => {
+  let active = false;
+  await page.route("**/v1/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const ok = (json: unknown) => route.fulfill({ json });
+    if (path.endsWith("/users/me")) return ok({ id: "buyer", email: "buyer@example.test", display_name: "Buyer" });
+    if (path.endsWith("/keys/account") && request.method() === "POST") {
+      active = true;
+      return route.fulfill({ status: 201, json: { ...accountKey, active: true, key_prefix: "ancap_buy", key: "ancap_buy_secret_once" } });
+    }
+    if (path.endsWith("/keys/account")) return ok({ ...accountKey, active, key_prefix: active ? "ancap_buy" : null });
+    if (path.endsWith("/workflow-ops")) return ok({ connections: [] });
+    if (path.endsWith("/ai-models")) return ok([{ ...offer, paid_available: true }]);
+    if (path.endsWith("/ai-providers")) return ok([]);
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await expect(page.getByRole("heading", { name: "Your API key" })).toBeVisible();
+  await page.getByRole("button", { name: "Create API key" }).click();
+  await expect(page.getByText("ancap_buy_secret_once")).toBeVisible();
+  await page.getByRole("button", { name: "Hide key" }).click();
+  await expect(page.getByText("ancap_buy_secret_once")).toHaveCount(0);
+  await expect(page.getByText("ancap_buy••••••••")).toBeVisible();
+});
+
+test("seller saves an Anthropic key on the marketplace", async ({ page }) => {
+  let listed = false;
+  await page.route("**/v1/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const ok = (json: unknown) => route.fulfill({ json });
+    if (path.endsWith("/users/me")) return ok({ id: "owner", display_name: "Seller", email: "seller@example.test" });
+    if (path.endsWith("/keys/account")) return ok(accountKey);
+    if (path.endsWith("/workflow-ops/connections") && request.method() === "POST") {
+      expect(request.postDataJSON()).toEqual({
+        name: "Shop key", kind: "anthropic", secret: "seller-secret",
+        config: { model: "claude-sonnet-4-6" }, allow_delivery: false,
+      });
+      return route.fulfill({ status: 201, json: { id: "connection", name: "Shop key", kind: "anthropic", credential_stored: true } });
+    }
+    if (path.endsWith("/workflow-ops")) return ok({ connections: listed ? [{ id: "connection", name: "Shop key", kind: "anthropic", credential_stored: true }] : [] });
+    if (path.endsWith("/ai-models")) return ok([]);
+    if (path.endsWith("/ai-providers") && request.method() === "POST") {
+      expect(request.postDataJSON()).toEqual({ connection_id: "connection", price_eur: "0.13" });
+      listed = true;
+      return route.fulfill({ status: 201, json: { id: "listing" } });
+    }
+    if (path.endsWith("/ai-providers")) return ok(listed ? [{ ...offer, connection_id: "connection", status: "pending" }] : []);
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByLabel("Connection name").fill("Shop key");
+  await page.getByLabel("Anthropic API key").fill("seller-secret");
+  await page.locator("form").filter({ has: page.getByLabel("Anthropic API key") }).getByLabel("EUR per request").fill("0.13");
+  await page.getByRole("button", { name: "Save key and create private offer" }).click();
+  await expect(page.getByText(/Shop key · Pending check/)).toBeVisible();
 });

@@ -45,6 +45,19 @@ async def test_every_function_dispatches_valid_payload(name, args, expected):
 
 
 @pytest.mark.asyncio
+async def test_list_models_dispatches_without_api_key():
+    app = FastAPI()
+
+    async def catalog(offset: int = 0, limit: int = 25):
+        assert offset == 0 and limit == 25
+        return [{"id": "listing", "model": "test-model"}]
+
+    app.add_api_route("/v1/ai-models", catalog, methods=["GET"])
+    result = await dispatch_tool(app=app, name="ancap.list_models", arguments={}, api_key="")
+    assert result == {"result": [{"id": "listing", "model": "test-model"}]}
+
+
+@pytest.mark.asyncio
 async def test_legacy_response_delivered_on_stream_and_session_cleaned_up():
     app = FastAPI()
     async def receive():

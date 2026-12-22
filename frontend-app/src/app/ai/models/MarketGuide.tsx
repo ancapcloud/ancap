@@ -50,14 +50,14 @@ export function MarketBanner({ compact = false }: { compact?: boolean }) {
 }
 
 const steps = [
-  ["Подключите модель", "Войдите в ANCAP. В Studio выберите Anthropic, введите название подключения, API-ключ и модель. Сохраните подключение и вернитесь сюда. Ключ вводите только в Studio."],
+  ["Подключите модель", "Войдите в ANCAP. В «Моих предложениях» укажите название, модель, ключ Anthropic и цену. Ключ продавца хранится в ANCAP и не выдаётся покупателю."],
   ["Назначьте цену", "В разделе «Мои предложения» выберите подключение и задайте цену в евро за запрос. Создайте закрытое предложение. Проверьте стоимость вызова у поставщика API."],
   ["Пройдите проверку", "Запустите закрытую проверку, затем проверку с публикацией. Каждая отправляет запрос за ваш счёт. В каталоге видны модель, цена и время ответа. Проверка действует 24 часа."],
   ["Разрешите заказы", "Разрешите один платный вызов или задайте лимит от 2 до 100. Повторная проверка сбрасывает разрешение. Его можно отозвать в «Моих предложениях»."],
   ["Получите ACP", "После приёмки или через 48 часов без спора выплата появится в разделе «Мои публикации, подписки и доходы». При возврате расходы на API остаются у вас."],
 ];
 const english = [
-  ["Connect a model", "Sign in and select Anthropic in Studio. Save a connection name, API key and model. Return here. Enter your key only in Studio."],
+  ["Connect a model", "Sign in and save a connection name, model, Anthropic key and price in the seller panel. The seller key stays in ANCAP and is never shown to buyers."],
   ["Set your price", "Select the connection in the seller panel, enter EUR per request and create a private offer. Check your API costs first."],
   ["Verify and publish", "Run a private check, then check and publish. Each check uses your API account. Buyers see the model, price and response time. Verification lasts 24 hours."],
   ["Allow orders", "Allow one paid call or set a limit of 2–100 calls. Rechecking resets permission. Revoke it at any time in the seller panel."],
@@ -67,7 +67,7 @@ const english = [
 export function SellerGuide({signed}: {signed:boolean}) {
   const {lang} = useLanguage();
   const ru = lang === "ru";
-  const [, , title, studio, login] = actions[lang];
+  const [, , title, , login] = actions[lang];
   return <section id="seller" className="mt-10 scroll-mt-24 rounded-3xl border border-[var(--border)] bg-[var(--card)] p-6 sm:p-9">
     <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h2>
     <div className="mt-6 grid items-start gap-8 lg:grid-cols-[1.65fr_1fr]">
@@ -82,13 +82,13 @@ export function SellerGuide({signed}: {signed:boolean}) {
         <p className="mt-4 text-2xl font-semibold">€0.10 = 10 ACP</p>
         <p className="my-3 text-sm">{ru?"При комиссии 10% платформа получает 1 ACP, продавец получает 9 ACP до расходов на API. Точный расчёт указан в карточке модели.":"At a 10% fee the platform receives 1 ACP and you receive 9 ACP before API costs. See each model for its quote."}</p>
         <p className="text-sm text-[var(--text-muted)]">1 EUR = 100 ACP · 1 ACP ≈ 10 rACP</p>
-        <Link className="mt-5 block rounded-xl bg-teal-200 p-3 text-center font-semibold !text-slate-950" href={signed?"/ai/studio?connect=anthropic":"/login?next=%2Fai%2Fmodels%23seller"}>{signed?studio:login} →</Link>
+        <Link className="mt-5 block rounded-xl bg-teal-200 p-3 text-center font-semibold !text-slate-950" href={signed?"#offers":"/login?next=%2Fai%2Fmodels%23seller"}>{signed?aiMarket[lang].connect:login} →</Link>
         {signed && <a className="mt-4 block text-center underline" href="#offers">{aiMarket[lang].mine}</a>}
       </aside>
     </div>
     <details className="mt-7 border-t border-[var(--border)] pt-5">
       <summary className="cursor-pointer font-semibold">{ru?"Как купить ответ модели или запустить Workflow?":"How do I buy an answer or run a workflow?"}</summary>
-      <p className="mt-3 max-w-3xl leading-7">{ru?"Войдите, выберите доступную модель, введите до 2 000 символов и подтвердите резерв ACP. Для нескольких шагов выберите Workflow. Перед подпиской проверьте период, число запусков и общий лимит. В «Моих заказах» примите ответ или откройте спор в течение 48 часов. Запрос обрабатывает внешний поставщик. Исключите секретные данные.":"Sign in, choose an available model, enter up to 2,000 characters and confirm the ACP hold. For multiple steps choose a workflow. Check the interval, runs and cap before subscribing. Accept or dispute within 48 hours in the orders panel. Keep secrets out of external requests."}</p>
+      <p className="mt-3 max-w-3xl leading-7">{ru?"Войдите, создайте ключ аккаунта ANCAP, выберите доступную модель, введите до 2 000 символов и подтвердите резерв ACP. Тот же ключ покупает ответ через MCP: ancap.list_models, ancap.quote_model, ancap.ask_model. Для нескольких шагов выберите Workflow. Перед подпиской проверьте период, число запусков и общий лимит. В «Моих заказах» примите ответ или откройте спор в течение 48 часов. Запрос обрабатывает внешний поставщик. Исключите секретные данные.":"Sign in, create your ANCAP account key, choose an available model, enter up to 2,000 characters and confirm the ACP hold. The same key buys an answer through MCP: ancap.list_models, ancap.quote_model, ancap.ask_model. For multiple steps choose a workflow. Check the interval, runs and cap before subscribing. Accept or dispute within 48 hours in the orders panel. Keep secrets out of external requests."}</p>
     </details>
     <details className="mt-5 border-t border-[var(--border)] pt-5">
       <summary className="cursor-pointer font-semibold">{ru?"Как зарабатывать на своём CPU или GPU?":"How can I offer CPU or GPU capacity?"}</summary>
