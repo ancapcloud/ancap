@@ -3748,6 +3748,10 @@ class ComputeOrder(Base):
         return self.terms.get("operation", "count")
 
     @property
+    def model(self):
+        return self.terms.get("model")
+
+    @property
     def answer(self):
         return self.terms.get("answer")
 

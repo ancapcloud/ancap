@@ -10,6 +10,7 @@ from uuid import UUID
 import httpx
 
 from app.services.compute_pilot import SAMPLE, word_counts
+from scripts.compute_models import discover, infer as local_infer, pull, pull_name
 from scripts.compute_tasks import COUNT_PROGRAM
 
 MODELS = {"qwen": "qwen2.5:3b", "coder": "qwen2.5-coder:7b-instruct"}
@@ -70,6 +71,7 @@ def metrics():
             **server_metrics(),
             "catalog_v2": True,
             "ai_trial": os.getenv("ANCAP_AI_TRIAL") == "1",
+            "models": [],
         }
     import psutil
 
@@ -114,6 +116,8 @@ def metrics():
                 data.update({op: model in installed for op, model in MODELS.items()})
         except (httpx.HTTPError, ValueError, KeyError):
             data["qwen"] = False
+    if data.get("catalog_v2"):
+        data["models"] = discover()
     return data
 
 
@@ -178,12 +182,60 @@ def submit_result(client, work, result):
         time.sleep(2**attempt)
 
 
+def finish_load(client, load, status, detail=None):
+    payload = {"status": status}
+    if detail:
+        payload["detail"] = str(detail)[:180]
+    client.post("models/" + str(UUID(load["id"])), json=payload).raise_for_status()
+
+
+def load_model(client):
+    load = client.post("models/claim").raise_for_status().json()
+    if not load:
+        return False
+    try:
+        pull(load["source"], load["model"])
+        advertised = {row["id"] for row in discover()}
+        target = (
+            load["model"]
+            if load["source"] == "openai"
+            else pull_name(load["source"], load["model"])
+        )
+        if target not in advertised and load["model"] not in advertised:
+            raise ValueError("Model not advertised after load")
+        finish_load(client, load, "ready")
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        subprocess.SubprocessError,
+        httpx.HTTPError,
+    ) as exc:
+        finish_load(client, load, "failed", exc)
+    return True
+
+
 def tick(client):
     client.post("heartbeat", json=metrics()).raise_for_status()
     if os.environ.get("ANCAP_ISOLATED") == "1":
+        if load_model(client):
+            client.post("heartbeat", json=metrics()).raise_for_status()
+            return
         work = client.post("work").raise_for_status().json()
         if work:
-            if work["kind"] in MODELS:
+            if work["kind"] == "local":
+                if os.getenv("ANCAP_SERVER_CPU") == "1":
+                    raise ValueError("CPU relay does not provide LLM inference")
+                result = {
+                    "answer": local_infer(
+                        work.get("source") or "ollama",
+                        work["model"],
+                        work["text"],
+                        work["device"],
+                    ),
+                    "device": work["device"],
+                }
+            elif work["kind"] in MODELS:
                 if os.getenv("ANCAP_SERVER_CPU") == "1":
                     raise ValueError("CPU relay does not provide LLM inference")
                 result = {

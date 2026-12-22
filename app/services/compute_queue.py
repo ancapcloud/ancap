@@ -83,6 +83,8 @@ async def nodes(s, user):
             "floor_eur": (n.benchmark or {}).get("floor") if n.price_eur else None,
             "trading_enabled": get_settings().ff_compute_orders,
             "metrics": n.metrics,
+            "model": (n.benchmark or {}).get("model"),
+            "loads": (n.benchmark or {}).get("loads") or [],
             "seen_at": n.seen_at,
             "online": bool(
                 n.enabled and n.seen_at and n.seen_at > now() - timedelta(seconds=90)
