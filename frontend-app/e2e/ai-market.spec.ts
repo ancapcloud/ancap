@@ -57,8 +57,26 @@ for (const action of ["accept", "dispute"]) {
       await page.locator("article").getByLabel("Attach verified Compute result").selectOption("compute-test");
       await expect(page.locator("article")).toContainText('"words":7');
     }
-    await page.locator("article").getByLabel(/Send this text/).check();
-    await page.getByRole("button", { name: /Reserve 13/ }).click();
+    const consent = page.locator("article").getByLabel(/Send this text/);
+    const reserve = page.getByRole("button", { name: /Reserve 13/ });
+    await expect(reserve).toBeDisabled();
+    await consent.check();
+    await expect(reserve).toBeEnabled();
+    await page.getByLabel("Your question").fill("Edited question");
+    await expect(consent).not.toBeChecked();
+    await expect(reserve).toBeDisabled();
+    await page.getByLabel("Your question").fill("My question");
+    await expect(consent).not.toBeChecked();
+    await consent.check();
+    if (action === "accept") {
+      await page.locator("article").getByLabel("Attach verified Compute result").selectOption("");
+      await expect(consent).not.toBeChecked();
+      await expect(reserve).toBeDisabled();
+      await page.locator("article").getByLabel("Attach verified Compute result").selectOption("compute-test");
+      await expect(consent).not.toBeChecked();
+      await consent.check();
+    }
+    await reserve.click();
     await expect(page.getByText("A private answer")).toBeVisible();
     if (action === "accept") {
       await page.getByRole("button", { name: /Accept and pay/ }).click();
