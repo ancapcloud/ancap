@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useLanguage } from "@/components/LanguageProvider";
 import { aiMarket } from "@/locales/aiMarket";
+import { ConnectComputer } from "./ConnectComputer";
 
 const actions = {
   ru: ["Выбрать модель", "Стать продавцом", "Как подключить свой ИИ", "Перейти в Studio", "Войти в ANCAP"],
@@ -92,10 +93,8 @@ export function SellerGuide({signed}: {signed:boolean}) {
       <summary className="cursor-pointer font-semibold">{ru?"Как купить ответ модели или запустить Workflow?":"How do I buy an answer or run a workflow?"}</summary>
       <p className="mt-3 max-w-3xl leading-7">{ru?"Войдите, создайте ключ аккаунта ANCAP, выберите доступную модель, введите до 2 000 символов и подтвердите резерв ACP. Тот же ключ покупает ответ через MCP: ancap.list_models, ancap.quote_model, ancap.ask_model. Для нескольких шагов выберите Workflow. Перед подпиской проверьте период, число запусков и общий лимит. В «Моих заказах» примите ответ или откройте спор в течение 48 часов. Запрос обрабатывает внешний поставщик. Исключите секретные данные.":"Sign in, create your ANCAP account key, choose an available model, enter up to 2,000 characters and confirm the ACP hold. The same key buys an answer through MCP: ancap.list_models, ancap.quote_model, ancap.ask_model. For multiple steps choose a workflow. Check the interval, runs and cap before subscribing. Accept or dispute within 48 hours in the orders panel. Keep secrets out of external requests."}</p>
     </details>
-    <details className="mt-5 border-t border-[var(--border)] pt-5">
-      <summary className="cursor-pointer font-semibold">{ru?"Как зарабатывать на своём CPU или GPU?":"How can I offer CPU or GPU capacity?"}</summary>
-      <p className="my-3 max-w-3xl leading-7">{ru?"Войдите и откройте «Мои вычислительные узлы» вверху страницы. Зарегистрируйте компьютер, сохраните одноразовый токен, установите агент и запустите Docker. После проверки назначьте цену за задачу и при желании разрешите Workflow. Для нового заказа потребуется повторно выставить предложение.":"Sign in, open the node panel at the top of this page, register a computer and save its one-time token. Install the agent and run Docker. Once verified, set a task price and optionally allow workflows. Renew the offer after each order."}</p>
-      <a className="underline" href="https://github.com/ancapcloud/ancap/blob/master/docs/COMPUTE_PILOT_RU.md">{ru?"Установка агента и настройка узла":"Node installation guide (RU)"} ↗</a>
-    </details>
+    <div className="mt-5 border-t border-[var(--border)] pt-5">
+      <ConnectComputer/>
+    </div>
   </section>;
 }

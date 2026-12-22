@@ -1,5 +1,39 @@
 # Compute Marketplace. Проверка двух узлов
 
+## Как подключить компьютер
+
+Отдельного установщика `.exe` или `.dmg` нет. Для Windows, Linux и Mac скачивается один архив [ancap-master.zip](https://github.com/ancapcloud/ancap/archive/refs/heads/master.zip). Распакуйте его и работайте из корня.
+
+Поставьте Python 3.12 и Docker: на Windows и Mac это Docker Desktop, на Linux — Docker Engine. Для своей модели дополнительно поставьте [Ollama](https://ollama.com/download).
+
+Войдите на `/ai/models`, в «Мои вычислительные узлы» зарегистрируйте компьютер и сохраните `ANCAP_NODE_ID` и `ANCAP_NODE_TOKEN`. Токен показывается один раз. Запустите Docker и скачайте образ `python:3.12-slim`.
+
+Windows, PowerShell:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python -m pip install -r scripts\requirements-compute-agent.txt
+$env:ANCAP_API="https://ancap.cloud"
+$env:ANCAP_NODE_ID="ID"
+$env:ANCAP_NODE_TOKEN="TOKEN"
+$env:ANCAP_ISOLATED="1"
+.\.venv\Scripts\python -m scripts.compute_agent
+```
+
+Linux и Mac:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r scripts/requirements-compute-agent.txt
+export ANCAP_API="https://ancap.cloud"
+export ANCAP_NODE_ID="ID"
+export ANCAP_NODE_TOKEN="TOKEN"
+export ANCAP_ISOLATED=1
+.venv/bin/python -m scripts.compute_agent
+```
+
+Окно агента не закрывайте. Когда узел станет «В сети», нажмите «Поставить тест в очередь». Входящий порт открывать не нужно. Токен не публикуйте.
+
 ## Активированный пилот двух компьютеров
 
 Задание Windows ANCAP-Compute-Pilot запускается при входе текущего пользователя. Координатор проверяет загрузку локального ПК и CPU сервера ancap-server примерно каждую минуту. Бесплатная проверка ReLU выполняется при старте и раз в час, после неудачи повторяется через пять минут. Требуются работающий компьютер, Docker, доступ по SSH и вход пользователя в Windows. Режим не обслуживает заказы сайта, не читает пользовательские учётные записи и не списывает ACP.
