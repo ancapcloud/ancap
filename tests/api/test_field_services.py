@@ -57,9 +57,9 @@ def test_field_services_quote_it(client):
     )
     assert r.status_code == 200, r.text
     body = r.json()
-    assert Decimal(body["installation_fee_eur"]) == Decimal("120")
+    assert Decimal(body["installation_fee_eur"]) == Decimal("84.00")
     assert Decimal(body["service_fee_eur"]) == Decimal("3")
-    assert Decimal(body["total_eur"]) == Decimal("123")
+    assert Decimal(body["total_eur"]) == Decimal("87.00")
     assert body["group_id"] == "it"
     assert body["workflow_slug"] == "it-pc-setup"
     assert float(body["amount_wacp"]) == float(body["amount_acp"]) * 10
@@ -72,7 +72,7 @@ def test_field_services_quote_cameras(client):
     )
     assert r.status_code == 200, r.text
     body = r.json()
-    assert Decimal(body["total_eur"]) == Decimal("183")
+    assert Decimal(body["total_eur"]) == Decimal("129.00")
     assert body["payment_currency"] == "WACP"
     assert body["group_id"] == "cameras"
 
@@ -84,7 +84,7 @@ def test_field_services_quote_solar(client):
     )
     assert r.status_code == 200, r.text
     body = r.json()
-    assert Decimal(body["total_eur"]) == Decimal("253")
+    assert Decimal(body["total_eur"]) == Decimal("125.30")
     assert body["workflow_slug"] == "solar-balcony-install"
 
 
@@ -100,9 +100,9 @@ def test_field_services_quote_space_orbit(client):
     )
     assert r.status_code == 200, r.text
     body = r.json()
-    assert Decimal(body["installation_fee_eur"]) == Decimal("12000")
+    assert Decimal(body["installation_fee_eur"]) == Decimal("8400.00")
     assert Decimal(body["service_fee_eur"]) == Decimal("3")
-    assert Decimal(body["total_eur"]) == Decimal("12003")
+    assert Decimal(body["total_eur"]) == Decimal("8403.00")
     assert body["group_id"] == "space"
     assert body["workflow_slug"] == "space-ai-orbit-intake"
 
@@ -142,11 +142,11 @@ def test_field_services_workflow_templates():
     ):
         assert expected in slugs
     prices = {t.slug: t.price.amount for t in field}
-    assert prices["it-pc-setup"] == "123"
-    assert prices["cam-maintenance"] == "78"
-    assert prices["panel-other-mount"] == "153"
-    assert prices["space-ai-orbit-intake"] == "12003"
-    assert prices["space-ai-superintel-architecture"] == "48003"
+    assert prices["it-pc-setup"] == "87.00"
+    assert prices["cam-maintenance"] == "55.30"
+    assert prices["panel-other-mount"] == "108.00"
+    assert prices["space-ai-orbit-intake"] == "8403.00"
+    assert prices["space-ai-superintel-architecture"] == "33603.00"
     for t in field:
         assert "ACP" in t.accepted_currencies
         assert "wACP" in t.accepted_currencies

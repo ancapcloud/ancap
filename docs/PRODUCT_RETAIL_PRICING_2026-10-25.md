@@ -2,7 +2,7 @@
 
 # Product retail pricing — 2026-10-25
 
-Status: implemented on a review branch; not merged or deployed.
+Status: historical USD schedule. Live EUR faces were reset on 2026-12-22 to at least 30% below matched competitors; see [competitor pricing](COMPETITOR_PRICING_2026-12-22.md).
 Baseline: `d7a4ec26d77e875848b9bcef5dae367ce4a624c1`.
 Integrated current master `0ec351b` into the review branch; retained the QR campaign roadmap entries.
 

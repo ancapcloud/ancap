@@ -32,9 +32,9 @@ def test_all_catalog_skus_have_explicit_positive_prices_and_frontend_matches():
 
 
 def test_large_legacy_numbers_are_not_retail_prices():
-    assert economy.quote_catalog_acp("8900", catalog_slug="aeterna-dna-pheromone-perfume")[1] == Decimal("29")
-    assert economy.quote_catalog_acp("1000000", catalog_slug="aeterna-dna-wellness-report")[1] == Decimal("39")
-    assert economy.quote_catalog_acp("12000", catalog_slug="counsel-crypto-assets")[1] == Decimal("39")
+    assert economy.quote_catalog_acp("8900", catalog_slug="aeterna-dna-pheromone-perfume")[1] == Decimal("20.30")
+    assert economy.quote_catalog_acp("1000000", catalog_slug="aeterna-dna-wellness-report")[1] == Decimal("27.30")
+    assert economy.quote_catalog_acp("12000", catalog_slug="counsel-crypto-assets")[1] == Decimal("3.64")
 
 
 def test_no_ten_thousand_price_cliff():
@@ -82,4 +82,4 @@ def test_pinned_desk_still_uses_current_product_price(monkeypatch):
     monkeypatch.setenv("WACP_ORACLE_PIN_DESK", "true")
     get_settings.cache_clear()
     acp, sticker, _ = economy.quote_catalog_acp("1000000", catalog_slug="aeterna-dna-wellness-report")
-    assert acp == sticker == Decimal("39")
+    assert acp == sticker == Decimal("27.30")

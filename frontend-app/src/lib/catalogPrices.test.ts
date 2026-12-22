@@ -6,7 +6,7 @@ import { catalogPriceLabel, fallbackWorkflowBundles, fallbackWorkflowTemplates }
 describe("retail catalogue", () => {
   it("shows EUR faces without fabricating an offline token quote", () => {
     const perfume = fallbackWorkflowTemplates.find(item => item.slug === "aeterna-dna-pheromone-perfume")!;
-    expect(catalogPriceLabel(perfume)).toBe("€26.06");
+    expect(catalogPriceLabel(perfume)).toBe("€18.24");
     expect(perfume.price.currency).toBe("EUR");
     expect(perfume.price_acp).toBeUndefined();
     expect(perfume.description).toContain("brief and intake preparation only");
@@ -23,13 +23,13 @@ describe("retail catalogue", () => {
   });
   it("keeps backend and frontend prices aligned, including server-only subscriptions", () => {
     expect(prices).toEqual(backendPrices);
-    for (const [period, amount] of Object.entries({ monthly: "26.06", quarterly: "70.98", annual: "260.56" })) {
+    for (const [period, amount] of Object.entries({ monthly: "13.09", quarterly: "35.65", annual: "130.88" })) {
       expect(prices[`stardust-weather-control-subscription:${period}` as keyof typeof prices]).toBe(amount);
     }
   });
   it.each([
-    ["aeterna-m-receptor-subscription", ["17.07", "44.03", "170.71"]],
-    ["aeterna-pulmopure-subscription", ["17.07", "44.03", "170.71"]],
+    ["aeterna-m-receptor-subscription", ["11.95", "30.82", "119.51"]],
+    ["aeterna-pulmopure-subscription", ["11.95", "30.82", "119.51"]],
   ])("uses EUR prices for every billing period of %s", (slug, amounts) => {
     const template = fallbackWorkflowTemplates.find(item => item.slug === slug)!;
     expect(template).toBeDefined();
