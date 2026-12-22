@@ -3,7 +3,7 @@ import json
 from uuid import uuid4
 
 
-def test_all_nine_mcp_functions_with_account_keys(client):
+def test_all_mcp_commerce_functions_with_account_keys(client):
     def account():
         signup = client.post('/v1/auth/users', headers={'Authorization':''}, json={
             'email':f'mcp_{uuid4().hex}@test.com', 'password':'password123', 'display_name':'MCP test',
@@ -44,6 +44,9 @@ def test_all_nine_mcp_functions_with_account_keys(client):
     assert call('ancap.token_snapshot',{'token':'ACP'})['id']
     assert call('ancap.create_risk_report',{'token':'ACP'})['id']
     assert call('ancap.run_workflow',{'workflow_slug':'token-risk-report','unlock_full_result':False})['id']
+    listed=call('ancap.list_models',{})
+    assert isinstance(listed.get('result'), list)
+    assert call('ancap.list_orders',{})['result']==[]
 
 
 def test_quality_admin_fails_closed_without_operator_allowlist(client):

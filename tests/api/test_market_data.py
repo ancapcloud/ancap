@@ -244,8 +244,8 @@ def test_market_routes_registered():
 def test_catalog_amount_to_usd_sticker_requires_explicit_sku_for_repricing():
     assert market_economy.catalog_amount_to_usd_sticker("59") == Decimal("59.00")
     assert market_economy.catalog_amount_to_usd_sticker("8900") == Decimal("8900.00")
-    assert market_economy.catalog_amount_to_usd_sticker("1000000", catalog_slug="aeterna-dna-wellness-report") == Decimal("39.00")
-    assert market_economy.catalog_amount_to_usd_sticker("250000", catalog_slug="aeterna-stem-cell-organ-print") == Decimal("49.00")
+    assert market_economy.catalog_amount_to_usd_sticker("1000000", catalog_slug="aeterna-dna-wellness-report") == Decimal("27.30")
+    assert market_economy.catalog_amount_to_usd_sticker("250000", catalog_slug="aeterna-stem-cell-organ-print") == Decimal("34.30")
 
 
 @pytest.mark.asyncio
@@ -265,9 +265,9 @@ async def test_catalog_api_and_new_run_use_same_product_price(monkeypatch):
         template=find_workflow_template(item.slug), payment_currency="ACP",
         unlock_full_result=True, inputs={},
     )
-    assert item.usd_sticker.amount == "29.00"
-    assert row.quoted_amount == Decimal(item.price.amount) == Decimal("1450000.00")
-    assert row.receipt_json["usd_sticker"] == {"amount": "29.00", "currency": "USD"}
+    assert item.usd_sticker.amount == "20.30"
+    assert row.quoted_amount == Decimal(item.price.amount) == Decimal("1015000.00")
+    assert row.receipt_json["usd_sticker"] == {"amount": "20.30", "currency": "USD"}
     assert "brief and intake preparation only" in item.description
     market_economy.clear_oracle_cache()
     get_settings.cache_clear()
@@ -282,5 +282,5 @@ async def test_catalog_api_subscriptions_and_bundle_discount(monkeypatch):
     bundle = await workflow_store.get_workflow_bundle("aeterna-longevity-pack")
     assert bundle.discount_percent == 23
     subscription = await workflow_store.get_workflow_template("aeterna-pulmopure-subscription")
-    assert subscription.subscription_price_monthly.model_dump() == {"amount": "19.00", "currency": "USD"}
-    assert subscription.subscription_price_annual.model_dump() == {"amount": "190.00", "currency": "USD"}
+    assert subscription.subscription_price_monthly.model_dump() == {"amount": "13.30", "currency": "USD"}
+    assert subscription.subscription_price_annual.model_dump() == {"amount": "133.01", "currency": "USD"}

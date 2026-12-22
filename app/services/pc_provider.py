@@ -51,6 +51,7 @@ async def generate(worker, model, prompt):
     key = worker.key
     job = str(uuid4())
     context = f"{key}:{job}"
+    result = None
     try:
         async with asyncio.timeout(55), broker() as r:
             if not await r.set(key, job, nx=True, ex=60):
@@ -64,15 +65,13 @@ async def generate(worker, model, prompt):
                     # Atomically withdraw only a job nobody has claimed. A slow
                     # active model still has the full response window.
                     if polls == 40 and await r.getdel(context):
-                        return None
+                        break
                     answer = await r.getdel(context + ":answer")
                     if answer:
                         text = unseal(answer, context + ":answer").strip()
-                        return (
-                            text
-                            if text and len(text) <= 12000 and chr(0) not in text
-                            else None
-                        )
+                        if text and len(text) <= 12000 and chr(0) not in text:
+                            result = text
+                        break
             finally:
                 await r.delete(context, context + ":answer")
                 await r.eval(
@@ -81,6 +80,7 @@ async def generate(worker, model, prompt):
                     key,
                     job,
                 )
+        return result
     except (TimeoutError, RedisError, ValueError, InvalidTag):
         return None
 
@@ -99,6 +99,7 @@ async def take(node):
             box = await r.getdel(context)
             if box:
                 return {"id": job, "prompt": unseal(box, context)}
+    return None
 
 
 async def reply(node, job, text):

@@ -100,6 +100,7 @@ def metrics():
                 gpu_count=len(values), gpu_percent=sum(map(int, values)) / len(values)
             )
     except (OSError, ValueError, subprocess.SubprocessError):
+        # GPU probes are optional; missing nvidia-smi must not stop heartbeats.
         pass
     if os.getenv("ANCAP_QWEN") == "1" and data["catalog_v2"]:
         try:
@@ -272,6 +273,7 @@ def serve(client):
                         KeyError,
                         subprocess.SubprocessError,
                     ):
+                        # Heartbeats can fail while a job is still running.
                         pass
                 job.result()
             except httpx.HTTPStatusError as exc:

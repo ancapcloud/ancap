@@ -17,6 +17,11 @@ const tools = [
   "ancap.redeem_claim_code",
   "ancap.quote_smart_pay",
   "ancap.run_workflow",
+  "ancap.list_models",
+  "ancap.quote_model",
+  "ancap.ask_model",
+  "ancap.list_orders",
+  "ancap.get_order",
 ];
 
 const CHATGPT_URL = "https://ancap.cloud/api/v1/mcp";

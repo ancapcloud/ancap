@@ -31,7 +31,7 @@ def test_starlink_catalog(client):
     assert "de" in regions
 
     standard = next(s for s in body["services"] if s["id"] == "starlink-standard")
-    assert standard["price_eur"] == "150"
+    assert standard["price_eur"] == "105.00"
     assert standard["workflow_slug"] == "starlink-standard"
     assert "de-nrw" in standard["regions"]
 
@@ -43,10 +43,10 @@ def test_starlink_quote_standard(client):
     )
     assert r.status_code == 200, r.text
     body = r.json()
-    assert Decimal(body["installation_fee_eur"]) == Decimal("150")
+    assert Decimal(body["installation_fee_eur"]) == Decimal("105.00")
     assert Decimal(body["service_fee_eur"]) == Decimal("3")
-    assert Decimal(body["total_eur"]) == Decimal("153")
-    assert Decimal(body["total_usdt"]) == Decimal("153")
+    assert Decimal(body["total_eur"]) == Decimal("108.00")
+    assert Decimal(body["total_usdt"]) == Decimal("108.00")
     assert body["payment_currency"] == "ACP"
     assert Decimal(body["amount_acp"]) > 0
     assert Decimal(body["amount_wacp"]) == Decimal(body["amount_acp"]) * 10
@@ -77,9 +77,9 @@ def test_starlink_workflow_templates_catalogued():
     star = [t for t in WORKFLOW_TEMPLATES if t.category == "StarlinkInstall"]
     assert len(star) >= 7
     prices = {t.slug: t.price.amount for t in star}
-    assert prices["starlink-install-intake"] == "153"
-    assert prices["starlink-standard"] == "153"
-    assert prices["starlink-network"] == "53"
+    assert prices["starlink-install-intake"] == "108.00"
+    assert prices["starlink-standard"] == "108.00"
+    assert prices["starlink-network"] == "38.00"
     for t in star:
         assert "ACP" in t.accepted_currencies
         assert "wACP" in t.accepted_currencies

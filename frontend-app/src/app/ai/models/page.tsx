@@ -14,6 +14,7 @@ import { WorkflowMarket } from "./WorkflowMarket";
 import { Workflow } from "./Workflow";
 import { ComputeNodes } from "./ComputeNodes";
 import { workflowText } from "./workflowText";
+import { BuyerAccess } from "./BuyerAccess";
 
 type Offer = {
   paid_available?: boolean;
@@ -87,6 +88,36 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
     }
   }
 
+  async function saveAndList(event: { preventDefault: () => void; currentTarget: HTMLFormElement }) {
+    event.preventDefault();
+    if (busy || loading) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const name = String(data.get("name") || "").trim();
+    const model = String(data.get("model") || "").trim() || "claude-sonnet-4-6";
+    const secret = String(data.get("secret") || "");
+    const price = String(data.get("price") || "");
+    setBusy(true);
+    setError(false);
+    try {
+      const connection = await apiFetch("/workflow-ops/connections", {
+        method: "POST",
+        body: JSON.stringify({ name, kind: "anthropic", secret, config: { model }, allow_delivery: false }),
+      });
+      await apiFetch("/ai-providers", {
+        method: "POST",
+        body: JSON.stringify({ connection_id: connection.id, price_eur: price }),
+      });
+      form.reset();
+      refresh(n => n + 1);
+      refreshCatalog();
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const available = connections.filter(item => !offers.some(row => row.connection_id === item.id));
   return <section className={card} id="offers">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -94,9 +125,17 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
       <button className={button} disabled={loading || busy} onClick={() => refresh(n => n + 1)}>{c.refresh}</button>
     </div>
     <p className={muted + " my-4"}>{c.guide}</p>
-    <Link className="font-semibold underline underline-offset-4" href="/ai/studio?connect=anthropic">+ {c.connect}</Link>
+    <a className="font-semibold underline underline-offset-4" href="#offers">+ {c.connect}</a>
     {error && <p role="alert" className="mt-4">{c.error}</p>}
     {(loading || busy) && <p role="status">{c.loading}</p>}
+    <form className="mt-5 grid gap-3" onSubmit={event => void saveAndList(event)}>
+      <label>{c.connectionName}<input name="name" required maxLength={120} className={field} autoComplete="off" /></label>
+      <label>{c.modelName}<input name="model" defaultValue="claude-sonnet-4-6" required maxLength={100} className={field} /></label>
+      <label>{c.providerKey}<input name="secret" type="password" required maxLength={8192} className={field} autoComplete="off" /></label>
+      <label>{c.price}<input name="price" type="number" step="0.01" min="0.01" max="9999999999.99" required className={field} placeholder="0.10" /></label>
+      <button disabled={busy || loading} className={primary}>{c.saveAndList}</button>
+    </form>
+    <Link className={muted + " mt-3 inline-block underline"} href="/ai/studio?connect=anthropic">{c.studioOptional}</Link>
     {available.length > 0 && <form className="mt-5 grid gap-3" onSubmit={event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
@@ -180,6 +219,7 @@ export default function AIModels() {
       <Link href="/ai/workflows" className={muted}>← {c.workflows}</Link>
       <MarketBanner />
       {user && <a className="mt-4 inline-block underline" href="#orders">{paid[lang].orders} ↓</a>}
+      {user && <div className="mt-6"><BuyerAccess key={user.id} /></div>}
 
       <div className="mt-9 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <section id="catalog" className="min-w-0 scroll-mt-24">

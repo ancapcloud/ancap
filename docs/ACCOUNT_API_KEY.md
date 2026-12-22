@@ -1,9 +1,15 @@
 # Account API key
 
-The `/developers/connect` page manages one platform API key per user account.
-It does not require choosing or registering an agent. The key authenticates
-requests as its owner via `X-API-Key`. Existing ownership, billing, spend limits,
-operator permissions and wallet-signature checks still apply.
+The `/developers/connect` page and the signed-in `/ai/models` buyer panel manage
+one platform API key per user account. It does not require choosing or
+registering an agent. The key authenticates requests as its owner via
+`X-API-Key`. Existing ownership, billing, spend limits, operator permissions and
+wallet-signature checks still apply.
+
+Marketplace buyers use this account key on the site and through MCP:
+`ancap.list_models` (public), then `ancap.quote_model` and `ancap.ask_model`
+with a confirmed ACP amount. Seller Anthropic or other provider keys are stored
+by ANCAP and are never issued as buyer credentials.
 
 - `GET /v1/keys/account`: status, prefix, creation/last-use times and lifetime
   request/success/error counters. The secret is never returned by this read.

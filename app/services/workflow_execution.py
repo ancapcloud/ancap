@@ -1039,14 +1039,14 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="starlink-install-intake",
         title="Starlink Installation — Standard Intake (NRW / DE)",
         category="StarlinkInstall",
-        summary="Pay for real-world Starlink installation coordination — €153 catalog face (live ACP).",
+        summary="Pay for real-world Starlink installation coordination — €108.00 catalog face (live ACP).",
         description=(
             "Settles ACP/wACP for a Starlink installation intake on ancap.cloud (Germany / NRW first). "
-            "Catalog face €153 = €150 install + €3 platform fee (EUR≈USD sticker → live ACP via oracle). "
+            "Catalog face €108.00 = €105.00 install + €3 platform fee. "
             "ANCAP is not an official Starlink reseller or Telekom. Mounting is performed by an "
             "independently qualified partner. Not a Jobcenter / AVGS funding guarantee."
         ),
-        price=Money(amount="153", currency="ACP"),
+        price=Money(amount="108.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=90,
         preview_items=["Site / region intake", "Partner match (NRW / DE)", "Escrow reserve"],
@@ -1063,12 +1063,12 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="starlink-standard",
         title="Starlink Installation — Standard",
         category="StarlinkInstall",
-        summary="Residential Starlink install coordination — €153 catalog face.",
+        summary="Residential Starlink install coordination — €108.00 catalog face.",
         description=(
             "Residential kit mount intake with ACP/wACP escrow. Hardware sold separately by Starlink. "
             "Partner performs the mount; ANCAP coordinates payment."
         ),
-        price=Money(amount="153", currency="ACP"),
+        price=Money(amount="108.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=90,
         preview_items=["Residential site intake", "Partner schedule", "Escrow reserve"],
@@ -1080,9 +1080,9 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="starlink-roof",
         title="Starlink Installation — Roof / Wall Mount",
         category="StarlinkInstall",
-        summary="Roof or facade mount coordination — €203 catalog face.",
+        summary="Roof or facade mount coordination — €143.00 catalog face.",
         description="Elevated mount intake. Building permits and roof safety remain with customer/partner.",
-        price=Money(amount="203", currency="ACP"),
+        price=Money(amount="143.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=120,
         preview_items=["Mount type intake", "Safety protocol note", "Escrow reserve"],
@@ -1094,9 +1094,9 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="starlink-business",
         title="Starlink Installation — Business",
         category="StarlinkInstall",
-        summary="SME / site install coordination — €303 catalog face.",
+        summary="SME / site install coordination — €213.00 catalog face.",
         description="Business-site install intake with documented partner handoff. Complex sites may need follow-on quote.",
-        price=Money(amount="303", currency="ACP"),
+        price=Money(amount="213.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=150,
         preview_items=["Business site intake", "Partner match", "Escrow reserve"],
@@ -1108,9 +1108,9 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="starlink-network",
         title="Starlink Installation — Network / Wi-Fi",
         category="StarlinkInstall",
-        summary="Network and Wi-Fi configuration visit — €53 catalog face.",
+        summary="Network and Wi-Fi configuration visit — €38.00 catalog face.",
         description="Router / Wi-Fi setup after the dish is online. Not an ISP contract sold by ANCAP.",
-        price=Money(amount="53", currency="ACP"),
+        price=Money(amount="38.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=45,
         preview_items=["LAN / Wi-Fi intake", "Partner visit", "Escrow reserve"],
@@ -1122,9 +1122,9 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="starlink-mobile",
         title="Starlink Installation — Mobile / RV",
         category="StarlinkInstall",
-        summary="Mobile / RV mount coordination — €183 catalog face.",
+        summary="Mobile / RV mount coordination — €129.00 catalog face.",
         description="Vehicle / RV mount intake where local rules allow.",
-        price=Money(amount="183", currency="ACP"),
+        price=Money(amount="129.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=100,
         preview_items=["Vehicle type intake", "Partner match", "Escrow reserve"],
@@ -1136,9 +1136,9 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="starlink-relocate",
         title="Starlink Installation — Relocation",
         category="StarlinkInstall",
-        summary="Relocation / reinstallation — €178 catalog face.",
+        summary="Relocation / reinstallation — €125.50 catalog face.",
         description="Move an existing kit and re-aim at a new site.",
-        price=Money(amount="178", currency="ACP"),
+        price=Money(amount="125.50", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=100,
         preview_items=["Old / new site intake", "Partner schedule", "Escrow reserve"],
@@ -1150,9 +1150,9 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="starlink-troubleshoot",
         title="Starlink Installation — Troubleshooting",
         category="StarlinkInstall",
-        summary="Troubleshooting & optimization visit — €83 catalog face.",
+        summary="Troubleshooting & optimization visit — €58.30 catalog face.",
         description="Obstruction, cable, and performance troubleshooting visit.",
-        price=Money(amount="83", currency="ACP"),
+        price=Money(amount="58.30", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=60,
         preview_items=["Issue intake", "Partner visit", "Escrow reserve"],
@@ -1164,13 +1164,13 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="it-pc-setup",
         title="Field services — PC / laptop setup",
         category="FieldServices",
-        summary="OS install, transfer, and basic device setup — €123 catalog face.",
+        summary="OS install, transfer, and basic device setup — €87.00 catalog face.",
         description=(
             "Settles ACP/wACP for PC / laptop setup coordination (Germany / NRW first). "
-            "Catalog face €123 = €120 labor + €3 platform fee. ANCAP is not an equipment reseller; "
+            "Catalog face €87.00 = €84.00 labor + €3 platform fee. ANCAP is not an equipment reseller; "
             "partner performs the visit. Not a Jobcenter / AVGS funding guarantee."
         ),
-        price=Money(amount="123", currency="ACP"),
+        price=Money(amount="87.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=90,
         preview_items=["Device intake", "Partner match (NRW / DE)", "Escrow reserve"],
@@ -1182,12 +1182,12 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="it-device-repair",
         title="Field services — Device upgrade / repair visit",
         category="FieldServices",
-        summary="Hardware upgrade or repair coordination — €93 catalog face.",
+        summary="Hardware upgrade or repair coordination — €55.30 catalog face.",
         description=(
             "Parts are not included unless quoted separately. Partner performs the visit; "
-            "ANCAP coordinates payment. Catalog face €93 = €90 + €3 fee."
+            "ANCAP coordinates payment. Catalog face €55.30 = €52.30 + €3 fee."
         ),
-        price=Money(amount="93", currency="ACP"),
+        price=Money(amount="55.30", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=75,
         preview_items=["Fault / upgrade intake", "Partner visit", "Escrow reserve"],
@@ -1199,9 +1199,9 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="it-network-home",
         title="Field services — Home / small-office network",
         category="FieldServices",
-        summary="Router / Wi-Fi / LAN setup visit — €83 catalog face.",
-        description="Not an ISP contract sold by ANCAP. Catalog face €83 = €80 + €3 fee.",
-        price=Money(amount="83", currency="ACP"),
+        summary="Router / Wi-Fi / LAN setup visit — €48.30 catalog face.",
+        description="Not an ISP contract sold by ANCAP. Catalog face €48.30 = €45.30 + €3 fee.",
+        price=Money(amount="48.30", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=60,
         preview_items=["LAN / Wi-Fi intake", "Partner visit", "Escrow reserve"],
@@ -1213,9 +1213,9 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="it-maintenance-visit",
         title="Field services — IT maintenance visit",
         category="FieldServices",
-        summary="On-site IT maintenance / cleanup — €73 catalog face.",
-        description="Catalog face €73 = €70 + €3 fee. Partner performs the visit.",
-        price=Money(amount="73", currency="ACP"),
+        summary="On-site IT maintenance / cleanup — €44.80 catalog face.",
+        description="Catalog face €44.80 = €41.80 + €3 fee. Partner performs the visit.",
+        price=Money(amount="44.80", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=50,
         preview_items=["Maintenance intake", "Partner visit", "Escrow reserve"],
@@ -1227,12 +1227,12 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="cam-cctv-install",
         title="Field services — CCTV camera install",
         category="FieldServices",
-        summary="Camera mounting and basic wiring coordination — €183 catalog face.",
+        summary="Camera mounting and basic wiring coordination — €129.00 catalog face.",
         description=(
             "Hardware sold separately. Electrical / height work remains with customer and partner. "
-            "Catalog face €183 = €180 + €3 fee. Not an equipment reseller claim."
+            "Catalog face €129.00 = €126.00 + €3 fee. Not an equipment reseller claim."
         ),
-        price=Money(amount="183", currency="ACP"),
+        price=Money(amount="129.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=120,
         preview_items=["Site / camera count intake", "Partner match", "Escrow reserve"],
@@ -1244,9 +1244,9 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="cam-nvr-config",
         title="Field services — NVR / recorder configuration",
         category="FieldServices",
-        summary="NVR setup, remote access, retention basics — €103 catalog face.",
-        description="Catalog face €103 = €100 + €3 fee. Not a surveillance monitoring subscription.",
-        price=Money(amount="103", currency="ACP"),
+        summary="NVR setup, remote access, retention basics — €63.00 catalog face.",
+        description="Catalog face €63.00 = €60.00 + €3 fee. Not a surveillance monitoring subscription.",
+        price=Money(amount="63.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=70,
         preview_items=["NVR brand / channel intake", "Partner visit", "Escrow reserve"],
@@ -1258,9 +1258,9 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="cam-maintenance",
         title="Field services — CCTV maintenance",
         category="FieldServices",
-        summary="Camera system check and cleaning visit — €78 catalog face.",
-        description="Catalog face €78 = €75 + €3 fee.",
-        price=Money(amount="78", currency="ACP"),
+        summary="Camera system check and cleaning visit — €55.30 catalog face.",
+        description="Catalog face €55.30 = €52.30 + €3 fee.",
+        price=Money(amount="55.30", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=55,
         preview_items=["Issue intake", "Partner visit", "Escrow reserve"],
@@ -1272,13 +1272,13 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="solar-balcony-install",
         title="Field services — Balcony PV mount coordination",
         category="FieldServices",
-        summary="Balcony solar panel mount literacy + partner coordination — €253 catalog face.",
+        summary="Balcony solar panel mount literacy + partner coordination — €125.30 catalog face.",
         description=(
-            "Catalog face €253 = €250 + €3 fee. ANCAP does not sell PV hardware and is not a "
+            "Catalog face €125.30 = €122.30 + €3 fee. ANCAP does not sell PV hardware and is not a "
             "grid-operator. Electrical connection and permits remain with licensed partners / customer. "
             "Partner literacy / install coordination only — not a yield guarantee."
         ),
-        price=Money(amount="253", currency="ACP"),
+        price=Money(amount="125.30", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=150,
         preview_items=["Balcony / kit intake", "Partner match", "Escrow reserve"],
@@ -1290,9 +1290,9 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="solar-panel-service",
         title="Field services — Solar panel service visit",
         category="FieldServices",
-        summary="PV inspection / cleaning / troubleshooting coordination — €123 catalog face.",
-        description="Catalog face €123 = €120 + €3 fee. Roof / height safety remains with partner.",
-        price=Money(amount="123", currency="ACP"),
+        summary="PV inspection / cleaning / troubleshooting coordination — €87.00 catalog face.",
+        description="Catalog face €87.00 = €84.00 + €3 fee. Roof / height safety remains with partner.",
+        price=Money(amount="87.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=90,
         preview_items=["Service intake", "Partner visit", "Escrow reserve"],
@@ -1304,12 +1304,12 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="panel-other-mount",
         title="Field services — Other panel mount coordination",
         category="FieldServices",
-        summary="Non-PV / specialty panel mount literacy + partner — €153 catalog face.",
+        summary="Non-PV / specialty panel mount literacy + partner — €108.00 catalog face.",
         description=(
-            "Catalog face €153 = €150 + €3 fee. Covers coordination literacy for other panel types "
+            "Catalog face €108.00 = €105.00 + €3 fee. Covers coordination literacy for other panel types "
             "(e.g. thermal, specialty mounts) via partner — not equipment sales by ANCAP."
         ),
-        price=Money(amount="153", currency="ACP"),
+        price=Money(amount="108.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=100,
         preview_items=["Panel type intake", "Partner match", "Escrow reserve"],
@@ -1321,14 +1321,14 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="space-ai-orbit-intake",
         title="Field services — Orbital AI data-center placement (LEO / MEO)",
         category="FieldServices",
-        summary="Orbit AI data-center placement coordination literacy — €12,003 catalog face.",
+        summary="Orbit AI data-center placement coordination literacy — €8403.00 catalog face.",
         description=(
             "Settles ACP/wACP for LEO / MEO AI compute / data-center placement coordination "
-            "(catalog face €12,003 = €12,000 + €3 platform fee). ANCAP is not a launch provider, "
+            "(catalog face €8403.00 = €8400.00 + €3 platform fee). ANCAP is not a launch provider, "
             "not SpaceX, and does not grant orbital slots or spectrum. Licensed partners perform "
             "any physical / regulatory work. Not an AGI/ASI-in-space claim."
         ),
-        price=Money(amount="12003", currency="ACP"),
+        price=Money(amount="8403.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=180,
         preview_items=["Orbit class intake (LEO/MEO)", "Partner match", "Escrow reserve"],
@@ -1345,13 +1345,13 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="space-ai-beyond-orbit",
         title="Field services — Beyond-orbit AI data-center placement",
         category="FieldServices",
-        summary="GEO / cislunar / deep-space AI DC coordination literacy — €28,003 catalog face.",
+        summary="GEO / cislunar / deep-space AI DC coordination literacy — €19603.00 catalog face.",
         description=(
-            "Catalog face €28,003 = €28,000 + €3 fee. Partner literacy for beyond-LEO AI data-center "
+            "Catalog face €19603.00 = €19600.00 + €3 fee. Partner literacy for beyond-LEO AI data-center "
             "concepts. Export controls, spectrum, and launch manifests remain with licensed partners "
             "and the customer. Not a lunar land deed or Outer Space Treaty sovereignty claim."
         ),
-        price=Money(amount="28003", currency="ACP"),
+        price=Money(amount="19603.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=210,
         preview_items=["Beyond-orbit class intake", "Partner match", "Escrow reserve"],
@@ -1363,13 +1363,13 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="space-ai-superintel-architecture",
         title="Field services — Orbital superintelligence architecture brief",
         category="FieldServices",
-        summary="Sealed orbital / beyond-orbit superintelligence architecture literacy — €48,003 catalog face.",
+        summary="Sealed orbital / beyond-orbit superintelligence architecture literacy — €33603.00 catalog face.",
         description=(
-            "Catalog face €48,003 = €48,000 + €3 fee. High-assurance partner brief for sealed orbital "
+            "Catalog face €33603.00 = €33600.00 + €3 fee. High-assurance partner brief for sealed orbital "
             "edge / HSM control-plane themes framed as 'superintelligence' hosting literacy. "
             "ANCAP does not claim to operate AGI or ASI in space today."
         ),
-        price=Money(amount="48003", currency="ACP"),
+        price=Money(amount="33603.00", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=240,
         preview_items=["Threat / assurance intake", "Partner match", "Escrow reserve"],

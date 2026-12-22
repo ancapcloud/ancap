@@ -1,3 +1,7 @@
+## Competitor retail pricing — 2026-12-22
+
+[x] Live EUR catalogue, field-service desk faces, and pricing-page tiers are at least 30% below the matched published competitor. Rule and sources: [competitor pricing](docs/COMPETITOR_PRICING_2026-12-22.md).
+
 ## Marketplace P1 server failover and sales reporting - 2026-12-21
 
 [x] Two-step catalog with pinned local Qwen pair, explicit backup display, equal prices, input templates, offline promotion and post-claim fallback. Seller earnings include an independent sales breakdown. The flagged commissioning order remains in the ledger. Repeat counts use buyer and recipe per recipient, based on paid orders only.
@@ -43,6 +47,8 @@ Deploy the API before updating the standalone Home agent. Run Qwen 2.5 1.5B on a
 [x] Studio versions support per-step owned AI offers. Third-party listings can be compared in drafts only.
 
 [x] /ai/models catalog and seller controls in five languages, linked from Studio and Workflows. Private checks and public listing are distinct actions.
+
+[x] Marketplace buyer account key on `/ai/models` plus MCP `list_models` / `quote_model` / `ask_model` / `list_orders` / `get_order`. Seller Anthropic keys are saved in the marketplace cabinet and are not buyer credentials.
 
 [x] P1 AI provider API, synthetic Anthropic connection checks, opt-in public offers and indicative per-request fee split (migration 107).
 

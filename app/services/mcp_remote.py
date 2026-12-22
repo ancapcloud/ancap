@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import json
 import re
+from decimal import Decimal, InvalidOperation
 from typing import Any
+from uuid import uuid4
 
 import httpx
 from fastapi import FastAPI
 from pydantic import ValidationError
 
+from app.schemas.ai_providers import PaidRequest, QuoteRequest
 from app.schemas.claim_codes import ClaimCodeCreateRequest, ClaimCodeRedeemRequest
 from app.schemas.merchant import InvoiceCreateRequest, PaymentLinkCreateRequest
 from app.schemas.payment_scanner import PaymentScannerParseRequest
@@ -16,12 +19,16 @@ from app.schemas.workflow_store import WorkflowRunCreateRequest
 
 PROTOCOL_VERSION = "2025-03-26"
 SUPPORTED_PROTOCOL_VERSIONS = {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
-SERVER_INFO = {"name": "ancap-mcp", "version": "0.2.0"}
+SERVER_INFO = {"name": "ancap-mcp", "version": "0.3.0"}
+_UUID = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
 
 # Tools that may run without an API key (public read / free preview).
 PUBLIC_TOOLS = frozenset(
     {
         "ancap.check_payment_status",
+        "ancap.list_models",
     }
 )
 
@@ -192,6 +199,106 @@ TOOL_DEFS: dict[str, dict[str, Any]] = {
         "method": "POST",
         "build": lambda args: {k: v for k, v in args.items() if k != "api_key"},
     },
+    "ancap.list_models": {
+        "description": (
+            "List published AI Marketplace models and per-request ACP prices. "
+            "No API key required. Use this before quoting or buying a seller model."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "offset": {"type": "integer", "description": "Catalog offset, default 0"},
+                "limit": {"type": "integer", "description": "Page size 1-100, default 25"},
+            },
+        },
+        "path": "/ai-models",
+        "method": "GET",
+        "build": None,
+    },
+    "ancap.quote_model": {
+        "description": (
+            "Save a 15-minute ACP quote for one published marketplace model. "
+            "Requires the buyer account API key. Does not charge. Confirm the amount "
+            "with the user before ancap.ask_model."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "offer_id": {"type": "string", "description": "Published listing UUID from list_models"},
+                "request_id": {"type": "string", "description": "Optional idempotency UUID"},
+                "api_key": {"type": "string", "description": "Buyer ANCAP API key (ancap_…)"},
+            },
+            "required": ["offer_id"],
+        },
+        "path": "/ai-models/quotes",
+        "method": "POST",
+        "build": None,
+    },
+    "ancap.ask_model": {
+        "description": (
+            "Buy one marketplace model answer for ACP. Requires the buyer account API key. "
+            "First call ancap.quote_model, show charge_acp to the user, then call this with "
+            "the same offer_id, the quoted confirmed_acp, confirm_charge=true and "
+            "confirm_external_review_48h=true. The prompt is sent to the seller provider. "
+            "Do not send secrets. Seller Anthropic keys are never accepted here."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "offer_id": {"type": "string"},
+                "quote_id": {"type": "string", "description": "Optional saved quote UUID"},
+                "prompt": {"type": "string", "description": "Buyer question, 1-2000 characters"},
+                "confirmed_acp": {"type": "string", "description": "Exact ACP amount from the quote"},
+                "confirm_charge": {
+                    "type": "boolean",
+                    "description": "Must be true after the user confirms the ACP hold",
+                },
+                "confirm_external_review_48h": {
+                    "type": "boolean",
+                    "description": "Must be true: the prompt is processed by the seller provider",
+                },
+                "api_key": {"type": "string", "description": "Buyer ANCAP API key (ancap_…)"},
+            },
+            "required": [
+                "offer_id",
+                "prompt",
+                "confirmed_acp",
+                "confirm_charge",
+                "confirm_external_review_48h",
+            ],
+        },
+        "path": None,
+        "method": "POST",
+        "build": None,
+    },
+    "ancap.list_orders": {
+        "description": "List the authenticated buyer's marketplace orders. Requires the account API key.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "offset": {"type": "integer"},
+                "limit": {"type": "integer"},
+                "api_key": {"type": "string", "description": "Buyer ANCAP API key (ancap_…)"},
+            },
+        },
+        "path": "/ai-models/orders",
+        "method": "GET",
+        "build": None,
+    },
+    "ancap.get_order": {
+        "description": "Read one marketplace order and its answer. Requires the buyer account API key.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "quote_id": {"type": "string", "description": "Quote/order UUID"},
+                "api_key": {"type": "string", "description": "Buyer ANCAP API key (ancap_…)"},
+            },
+            "required": ["quote_id"],
+        },
+        "path": None,
+        "method": "GET",
+        "build": None,
+    },
 }
 
 
@@ -241,6 +348,134 @@ def extract_api_key(header_auth: str | None, header_x_api_key: str | None, argum
     return ""
 
 
+def _require_uuid(value: Any, field: str) -> str:
+    text = str(value or "").strip()
+    if not _UUID.fullmatch(text):
+        raise ValueError(f"{field} must be a UUID")
+    return text
+
+
+def _page_args(arguments: dict[str, Any], default_limit: int) -> dict[str, int]:
+    try:
+        offset = int(arguments.get("offset", 0))
+        limit = int(arguments.get("limit", default_limit))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("offset and limit must be integers") from exc
+    if offset < 0 or not 1 <= limit <= 100:
+        raise ValueError("offset must be >= 0 and limit must be 1-100")
+    return {"offset": offset, "limit": limit}
+
+
+def _decimal_amount(value: Any, field: str) -> Decimal:
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError(f"{field} must be a decimal ACP amount") from exc
+    if amount <= 0:
+        raise ValueError(f"{field} must be greater than 0")
+    return amount
+
+
+async def _api_call(
+    *,
+    app: FastAPI,
+    method: str,
+    path: str,
+    api_key: str,
+    payload: dict[str, Any] | None = None,
+    query: dict[str, Any] | None = None,
+    timeout: float = 60.0,
+) -> Any:
+    headers: dict[str, str] = {"Accept": "application/json"}
+    if api_key:
+        headers["X-API-Key"] = api_key
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://ancap.internal", timeout=timeout) as client:
+        target = httpx.URL("http://ancap.internal").copy_with(path=f"/v1{path}")
+        if query:
+            target = target.copy_with(params=query)
+        if method == "GET":
+            response = await client.get(target, headers=headers, timeout=timeout)
+        else:
+            headers["Content-Type"] = "application/json"
+            response = await client.request(
+                method,
+                target,
+                headers=headers,
+                content=json.dumps(payload or {}).encode("utf-8"),
+                timeout=timeout,
+            )
+
+    body_text = response.text
+    try:
+        body: Any = response.json() if body_text else {}
+    except Exception:
+        body = {"raw": body_text}
+
+    if response.status_code >= 400:
+        detail = body.get("detail") if isinstance(body, dict) else body
+        raise RuntimeError(f"HTTP {response.status_code}: {detail}")
+    return body if isinstance(body, dict) else {"result": body}
+
+
+async def _quote_model(app: FastAPI, arguments: dict[str, Any], api_key: str) -> dict[str, Any]:
+    offer_id = _require_uuid(arguments.get("offer_id"), "offer_id")
+    request_id = arguments.get("request_id") or str(uuid4())
+    request_id = _require_uuid(request_id, "request_id")
+    payload = QuoteRequest.model_validate(
+        {"request_id": request_id, "offer_ids": [offer_id], "rows": 1}
+    ).model_dump(mode="json")
+    return await _api_call(
+        app=app, method="POST", path="/ai-models/quotes", api_key=api_key, payload=payload
+    )
+
+
+async def _ask_model(app: FastAPI, arguments: dict[str, Any], api_key: str) -> dict[str, Any]:
+    if arguments.get("confirm_charge") is not True:
+        raise ValueError("confirm_charge must be true after the user confirms the ACP amount")
+    if arguments.get("confirm_external_review_48h") is not True:
+        raise ValueError("confirm_external_review_48h must be true before sending the prompt")
+    offer_id = _require_uuid(arguments.get("offer_id"), "offer_id")
+    prompt = str(arguments.get("prompt") or "").strip()
+    confirmed = _decimal_amount(arguments.get("confirmed_acp"), "confirmed_acp")
+    quote_id = arguments.get("quote_id")
+    if quote_id:
+        quote = await _api_call(
+            app=app,
+            method="GET",
+            path=f"/ai-models/quotes/{_require_uuid(quote_id, 'quote_id')}",
+            api_key=api_key,
+        )
+    else:
+        quote = await _quote_model(app, arguments, api_key)
+    if quote.get("status") != "current":
+        raise ValueError(f"Quote is not current: {quote.get('status')}")
+    offer_ids = [str(item) for item in quote.get("offer_ids") or []]
+    if offer_ids != [offer_id]:
+        raise ValueError("offer_id does not match the saved quote")
+    quoted = _decimal_amount((quote.get("estimate") or {}).get("charge_acp"), "quote.charge_acp")
+    if quoted != confirmed:
+        raise ValueError(f"confirmed_acp must equal the quoted amount {quoted}")
+    payload = PaidRequest.model_validate(
+        {
+            "offer_id": offer_id,
+            "confirmed_acp": str(confirmed),
+            "prompt": prompt,
+            "confirm_external_review_48h": True,
+        }
+    ).model_dump(mode="json")
+    return await _api_call(
+        app=app,
+        method="POST",
+        path=f"/ai-models/quotes/{quote['id']}/execute",
+        api_key=api_key,
+        payload=payload,
+        timeout=120.0,
+    )
+
+
 async def dispatch_tool(
     *,
     app: FastAPI,
@@ -254,7 +489,8 @@ async def dispatch_tool(
     if name not in PUBLIC_TOOLS and not api_key:
         raise PermissionError(
             "ANCAP API key required. Create one at https://ancap.cloud/developers/connect "
-            "and pass it as tool argument api_key, or send Authorization: Bearer ancap_… / X-API-Key."
+            "or on https://ancap.cloud/ai/models and pass it as tool argument api_key, "
+            "or send Authorization: Bearer ancap_… / X-API-Key."
         )
 
     if name == "ancap.check_payment_status":
@@ -263,48 +499,46 @@ async def dispatch_tool(
             raise ValueError("code is required")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", code):
             raise ValueError("Invalid payment link code")
-        path = f"/pay/{code}"
-        method = "GET"
-        payload = None
-    else:
-        path = meta["path"]
-        method = meta["method"]
-        builder = meta["build"]
-        payload = builder(arguments) if builder else None
-        model = REQUEST_MODELS.get(name)
-        if model:
-            payload = model.model_validate(payload).model_dump(mode="json")
+        return await _api_call(app=app, method="GET", path=f"/pay/{code}", api_key=api_key)
 
-    headers: dict[str, str] = {"Accept": "application/json"}
-    if api_key:
-        headers["X-API-Key"] = api_key
-        headers["Authorization"] = f"Bearer {api_key}"
+    if name == "ancap.list_models":
+        return await _api_call(
+            app=app,
+            method="GET",
+            path="/ai-models",
+            api_key=api_key,
+            query=_page_args(arguments, 25),
+        )
 
-    # Nested ASGI call — avoids self-HTTP deadlock on a single uvicorn worker.
-    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
-    async with httpx.AsyncClient(transport=transport, base_url="http://ancap.internal", timeout=60.0) as client:
-        if method == "GET":
-            response = await client.get(httpx.URL("http://ancap.internal").copy_with(path=f"/v1{path}"), headers=headers, timeout=60.0)
-        else:
-            headers["Content-Type"] = "application/json"
-            response = await client.request(
-                method,
-                httpx.URL("http://ancap.internal").copy_with(path=f"/v1{path}"),
-                headers=headers,
-                content=json.dumps(payload or {}).encode("utf-8"),
-                timeout=60.0,
-            )
+    if name == "ancap.quote_model":
+        return await _quote_model(app, arguments, api_key)
 
-    body_text = response.text
-    try:
-        body: Any = response.json() if body_text else {}
-    except Exception:
-        body = {"raw": body_text}
+    if name == "ancap.ask_model":
+        return await _ask_model(app, arguments, api_key)
 
-    if response.status_code >= 400:
-        detail = body.get("detail") if isinstance(body, dict) else body
-        raise RuntimeError(f"HTTP {response.status_code}: {detail}")
-    return body if isinstance(body, dict) else {"result": body}
+    if name == "ancap.list_orders":
+        return await _api_call(
+            app=app,
+            method="GET",
+            path="/ai-models/orders",
+            api_key=api_key,
+            query=_page_args(arguments, 25),
+        )
+
+    if name == "ancap.get_order":
+        quote_id = _require_uuid(arguments.get("quote_id"), "quote_id")
+        return await _api_call(
+            app=app, method="GET", path=f"/ai-models/orders/{quote_id}", api_key=api_key
+        )
+
+    path = meta["path"]
+    method = meta["method"]
+    builder = meta["build"]
+    payload = builder(arguments) if builder else None
+    model = REQUEST_MODELS.get(name)
+    if model:
+        payload = model.model_validate(payload).model_dump(mode="json")
+    return await _api_call(app=app, method=method, path=path, api_key=api_key, payload=payload)
 
 
 def jsonrpc_result(msg_id: Any, result: Any) -> dict[str, Any]:
@@ -342,8 +576,10 @@ async def handle_mcp_message(
                 "instructions": (
                     "ANCAP remote MCP. ChatGPT URL: https://ancap.cloud/api/v1/mcp "
                     "(Streamable HTTP; auth: No authentication for discover, pass api_key on paid tools "
-                    "or use Authorization/X-API-Key). Create keys at https://ancap.cloud/developers/connect. "
-                    "Confirm charges before paid workflow, claim, or payment tools."
+                    "or use Authorization/X-API-Key). Create keys at https://ancap.cloud/developers/connect "
+                    "or https://ancap.cloud/ai/models. Confirm charges before paid workflow, claim, "
+                    "payment or marketplace tools. Marketplace buy: list_models, quote_model, then "
+                    "ask_model with the quoted ACP amount. Seller provider keys are never buyer credentials."
                 ),
             },
         )
