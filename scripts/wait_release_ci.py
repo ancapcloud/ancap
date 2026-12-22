@@ -135,7 +135,7 @@ def main():
             return
         if state["missing"] and time.monotonic() - start > 90:
             raise SystemExit("Required release CI did not start; refusing activation")
-        time.sleep(15)
+        time.sleep(5)
     raise SystemExit("Release CI deadline exceeded; refusing activation")
 
 

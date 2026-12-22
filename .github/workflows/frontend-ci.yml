@@ -54,6 +54,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Cache Next.js build
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: frontend-app/.next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('frontend-app/package-lock.json') }}-${{ hashFiles('frontend-app/**/*.ts', 'frontend-app/**/*.tsx', 'frontend-app/**/*.js', 'frontend-app/**/*.json') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('frontend-app/package-lock.json') }}-
+
       - name: Unit tests
         run: npm test -- --run
 
@@ -119,6 +127,19 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker
+
+      - name: Build API image
+        working-directory: .
+        run: |
+          docker buildx build --load -t ancap-e2e-api:latest \
+            --cache-from type=gha,scope=ancap-api \
+            --cache-to type=gha,mode=max,scope=ancap-api \
+            .
+
       - name: Start backend services (api + postgres + redis)
         working-directory: .
         run: PARTICIPATION_GATES_ENABLED=false docker compose up -d postgres redis api
@@ -157,6 +178,14 @@ jobs:
           docker compose logs api
           exit 1
 
+      - name: Cache Next.js build
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: frontend-app/.next/cache
+          key: nextjs-e2e-${{ runner.os }}-${{ hashFiles('frontend-app/package-lock.json') }}-${{ hashFiles('frontend-app/**/*.ts', 'frontend-app/**/*.tsx', 'frontend-app/**/*.js', 'frontend-app/**/*.json') }}
+          restore-keys: |
+            nextjs-e2e-${{ runner.os }}-${{ hashFiles('frontend-app/package-lock.json') }}-
+
       - name: Build frontend
         env:
           NEXT_PUBLIC_API_URL: http://127.0.0.1:8001/v1
@@ -186,6 +215,12 @@ jobs:
             cat ../frontend-e2e-server.log
           fi
           exit 1
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend-app/package-lock.json') }}
 
       - name: Install Playwright browsers
         run: npx playwright install chromium --with-deps

@@ -141,6 +141,10 @@ jobs:
         uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
 
       - name: Install runtime + dev dependencies
         run: |
@@ -203,11 +207,17 @@ jobs:
           path: bandit-report.txt
           retention-days: 14
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Docker build check
         run: |
           # Docker Hub occasional 502s should not fail an otherwise green backend job.
           for attempt in 1 2 3 4 5; do
-            if docker build -t ancap:build-check .; then
+            if docker buildx build --load -t ancap:build-check \
+              --cache-from type=gha,scope=ancap-api \
+              --cache-to type=gha,mode=max,scope=ancap-api \
+              .; then
               exit 0
             fi
             echo "docker build failed (attempt ${attempt}/5); retrying in $((attempt * 15))s..."
@@ -230,6 +240,10 @@ jobs:
         uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
 
       - name: Install runtime + dev dependencies
         run: |

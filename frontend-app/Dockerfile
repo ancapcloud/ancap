@@ -1,8 +1,10 @@
+# syntax=docker/dockerfile:1
 FROM node:20-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
 COPY vendor/picomatch-safe ./vendor/picomatch-safe
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci
 
 FROM node:20-alpine AS builder
 WORKDIR /app
@@ -19,7 +21,9 @@ ENV NEXT_PUBLIC_ACP_URL=$NEXT_PUBLIC_ACP_URL
 ENV NEXT_PUBLIC_TURNSTILE_SITE_KEY=$NEXT_PUBLIC_TURNSTILE_SITE_KEY
 ENV NEXT_PUBLIC_APP_BUILD_ID=$APP_BUILD_ID
 ENV NEXT_BUILD_ID=$APP_BUILD_ID
-RUN npm run build
+# APP_BUILD_ID changes every commit, so keep the Next compiler cache on the builder.
+RUN --mount=type=cache,target=/app/.next/cache \
+    npm run build
 
 FROM node:20-alpine AS runner
 WORKDIR /app
@@ -35,4 +39,3 @@ COPY --from=builder /app/next.config.ts ./next.config.ts
 
 EXPOSE 3000
 CMD ["./node_modules/.bin/next", "start", "-p", "3000"]
-
