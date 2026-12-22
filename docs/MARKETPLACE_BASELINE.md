@@ -86,3 +86,29 @@ payouts. Costs remain unknown unless reconciled additional costs for the same
 verified subset are supplied with `--costs-acp`. The output is not an audited
 income statement. Keep it separate from the workflow-store baseline above to
 avoid double-counting. Use synthetic fixtures for CI.
+
+## Offline Single AI / AI Team / synthesis evidence comparison
+
+Use `python -m scripts.ai_market_benchmark --case shop` to print the same
+synthetic prompt for each candidate. Cases: shop, shop_repeat, creator,
+developer, web3. The second shop fixture changes the price while leaving
+the delivery date unknown. All cards are invented; no customer unit,
+account credential, order or provider call is involved.
+
+Capture outputs to a local JSON file with keys `single` (one raw answer),
+`team` (two to five independent raw answers), and `synthesis` (one final
+answer). Each raw answer is either the JSON claims array as returned, or
+its raw text. Do not repair malformed model output before scoring.
+Run `python -m scripts.ai_market_benchmark --case shop --results results.json`.
+Correct values require the exact expected source IDs; missing facts,
+invalid JSON, invented fields, incorrect sources and duplicate claims fail
+the rubric. Every team branch is scored independently. Synthesis is
+scored against the same source cards, not the majority vote. A test
+passing this controlled fact rubric does not prove general factual accuracy.
+
+For an actual comparison, record separately: model/version, machine and
+runtime, repeated source prompt, wall-clock time per mode, total tokens if
+available, full quoted ACP including the synthesis step, and review time.
+Use free local inference only or separately approved paid calls. Do not
+substitute illustrative fixture scores for measured model results. Avoid
+quoting raw API prices as if they were total marketplace workflow costs.
