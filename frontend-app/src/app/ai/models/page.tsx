@@ -16,6 +16,7 @@ import { LocalComparison } from "./LocalComparison";
 import { ComputeNodes } from "./ComputeNodes";
 import { workflowText } from "./workflowText";
 import { BuyerAccess } from "./BuyerAccess";
+import { DataScopeControl, useScopeText, type DataScope } from "./DataScope";
 
 type Offer = {
   paid_available?: boolean;
@@ -213,6 +214,9 @@ export default function AIModels() {
   const { lang } = useLanguage();
   const c = aiMarket[lang];
   const { user, isLoading } = useAuth();
+  const [scope, setScope] = useState<DataScope>("public");
+  const scopeText = useScopeText();
+  const allowExternal = scope === "public";
   const [updates, updateOrders] = useState(0);
   const [owned, setOwned] = useState<string[]>([]);
   const [offset, setOffset] = useState(0);
@@ -235,9 +239,10 @@ export default function AIModels() {
     <main className="mx-auto max-w-6xl px-4 py-10 sm:py-14">
       <Link href="/ai/workflows" className={muted}>← {c.workflows}</Link>
       <MarketBanner />
-      {user && <ComputeNodes key={user.id} />}
+      <DataScopeControl value={scope} change={setScope} />
+      {allowExternal && user && <ComputeNodes key={user.id} />}
       {user && <a className="mt-4 inline-block underline" href="#orders">{paid[lang].orders} ↓</a>}
-      {user && <div className="mt-6"><BuyerAccess key={user.id} /></div>}
+      {allowExternal && user && <div className="mt-6"><BuyerAccess key={user.id} /></div>}
 
       <div className="mt-9 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <section id="catalog" className="min-w-0 scroll-mt-24">
@@ -245,7 +250,7 @@ export default function AIModels() {
             <h2 className="text-xl font-semibold">{c.public}</h2>
             <button className={button} onClick={() => refresh(n => n + 1)}>{c.refresh}</button>
           </div>
-          {user && rows && <Workflow key={user.id} offers={rows.slice(0,size).filter(row => row.paid_available && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
+          {allowExternal && user && rows && <Workflow key={user.id} offers={rows.slice(0,size).filter(row => row.paid_available && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
           <LocalComparison key={user?.id || "guest"} />
           {error ? <p role="alert">{c.error}</p> : !rows ? <p role="status">{c.loading}</p> :
             !rows.length ? <p className={card}>{c.empty}</p> :
@@ -254,8 +259,8 @@ export default function AIModels() {
                 const cost = row.per_request;
                 return <article className={card} key={row.id}>
                   <h3 className="break-all text-lg font-semibold">{row.model}</h3>
-                  <span className={row.paid_available ? "text-sm text-teal-500" : muted}>
-                    {row.paid_available ? (lang==="ru"?"Доступна для заказа":"Available to order") : (lang==="ru"?"Только оценка цены":"Estimate only")}
+                  <span className={allowExternal && row.paid_available ? "text-sm text-teal-500" : muted}>
+                    {!allowExternal ? scopeText.unavailable : row.paid_available ? (lang==="ru"?"Доступна для заказа":"Available to order") : (lang==="ru"?"Только оценка цены":"Estimate only")}
                   </span>
                   <p className="mt-4 text-3xl font-semibold tabular-nums">€{row.price_eur}</p>
                   <p className={muted}>{c.price} · {cost.charge_acp} ACP</p>
@@ -268,7 +273,7 @@ export default function AIModels() {
                     <div className="flex flex-wrap justify-between gap-1"><dt>{c.share}</dt><dd>{cost.provider_acp} ACP</dd></div>
                   </dl>
                   <p className={muted}>{c.checked} · {row.latency_ms} {c.ms}<br />{new Date(row.checked_at).toLocaleString(lang)}</p>
-                  {user && row.paid_available && !owned.includes(row.id) && <Ask key={user.id} id={row.id} amount={cost.charge_acp} done={() => updateOrders(n => n + 1)} />}
+                  {allowExternal && user && row.paid_available && !owned.includes(row.id) && <Ask key={user.id} id={row.id} amount={cost.charge_acp} done={() => updateOrders(n => n + 1)} />}
                 </article>;
               })}
             </div>}
@@ -277,13 +282,13 @@ export default function AIModels() {
             {rows && rows.length > size && <button className={button} onClick={() => setOffset(offset + size)}>{c.next}</button>}
           </div>
         </section>
-        {user ? <Seller key={user.id} onOwned={setOwned} refreshCatalog={() => { setOffset(0); refresh(n => n + 1); }} /> :
-          !isLoading && <Link className={primary} href="/login?next=%2Fai%2Fmodels">{c.login}</Link>}
+        {allowExternal && (user ? <Seller key={user.id} onOwned={setOwned} refreshCatalog={() => { setOffset(0); refresh(n => n + 1); }} /> :
+          !isLoading && <Link className={primary} href="/login?next=%2Fai%2Fmodels">{c.login}</Link>)}
       </div>
-      <SellerGuide signed={!!user} />
+      {allowExternal && <><SellerGuide signed={!!user} />
       <div id="recipes" className="scroll-mt-24">
         <WorkflowMarket key={user?.id||"guest"} signed={!!user} revision={updates} changed={()=>updateOrders(n=>n+1)}/>
-      </div>
+      </div></>}
       {user && <PaidOrders key={user.id} revision={updates} />}
     </main>
   </div>;
