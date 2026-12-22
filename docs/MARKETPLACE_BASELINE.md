@@ -62,3 +62,27 @@ The isolated calculator in app/services/marketplace_quote.py accepts amounts in 
 ## Remaining release gates
 
 Measure a sanitized live baseline, verify the sample outputs against real providers, exercise two independent nodes and validate provider permissions. Compare new quotes against historical receipts before enabling payouts. Keep legacy obligations unchanged. Validate acceptance, retries, disputes and refunds in both store and Studio before introducing paid third-party routing.
+
+## AI Marketplace settlement baseline (separate from workflow store captures)
+
+On an authorized read-only PostgreSQL analytics replica, run
+`python -m scripts.ai_market_baseline --until 2026-12-22T00:00:00Z`.
+The report counts **settlements**, not request creation times, using a trailing
+30-day UTC window. It reconciles the ACP reserve with provider payouts and fees
+(or the complete refund), once per order even when several providers are paid.
+Incomplete or inconsistent amounts are excluded from the reconciled total.
+
+A stored operator order marker is excluded automatically. Use repeatable
+`--exclude-buyer UUID` and `--exclude-order UUID` options for other known test
+identities; never publish those identifiers. Remaining buyers are *unflagged*,
+not necessarily independent paying customers. The output shows direct buyer
+repeats and same-recipe repeats separately and reports schedule orders as their
+own subset. Missing settlement timestamps are a snapshot-wide data quality
+warning for terminal orders created before the cutoff, not a 30-day count.
+No prompts, keys, or result payloads are exported.
+
+Gross ACP is not fiat revenue. The platform fee is distinct from provider
+payouts. Costs remain unknown unless reconciled additional costs for the same
+verified subset are supplied with `--costs-acp`. The output is not an audited
+income statement. Keep it separate from the workflow-store baseline above to
+avoid double-counting. Use synthetic fixtures for CI.
