@@ -34,21 +34,26 @@ export function Ask({ id, amount, done }: { id: string; amount: string; done: ()
   const [failed, setFailed] = useState(false);
   const [complete, setComplete] = useState(false);
   const [compute,attach]=useState("");
+  const [prompt, setPrompt] = useState("");
+  const [consentKey, setConsentKey] = useState<string | null>(null);
+  // Approval belongs to these exact inputs and the displayed price.
+  const currentKey = JSON.stringify([id, amount, prompt, compute]);
+  const confirmed = consentKey === currentKey;
+  useEffect(() => { setConsentKey(null); }, [id, amount]);
 
   if (complete) return <a className="underline" href="#orders">{t.open}</a>;
   return <details className="mt-4">
     <summary className="cursor-pointer font-semibold">{t.ask}</summary>
     <form className="mt-3 grid gap-3 text-sm" onSubmit={async event => {
       event.preventDefault();
-      if (busy) return;
-      const prompt = String(new FormData(event.currentTarget).get("prompt")).trim();
-      if (!prompt) return;
+      if (busy || failed || !confirmed || !prompt.trim()) return;
+      const submittedPrompt = prompt.trim();
       setBusy(true);
       try {
         const quote = await post("/ai-models/quotes", { request_id: crypto.randomUUID(), offer_ids: [id] });
         if (quote.status !== "current" || Number(quote.estimate.charge_acp) !== Number(amount)) throw Error();
         await post("/ai-models/quotes/" + quote.id + "/execute", {
-          offer_id: id, confirmed_acp: amount, prompt, confirm_external_review_48h: true,
+          offer_id: id, confirmed_acp: amount, prompt: submittedPrompt, confirm_external_review_48h: true,
           compute_order_id:compute || undefined,
         });
         setComplete(true);
@@ -60,10 +65,10 @@ export function Ask({ id, amount, done }: { id: string; amount: string; done: ()
         done();
       }
     }}>
-      <label>{t.question}<textarea className={field} name="prompt" required maxLength={2000} disabled={busy}/></label>
-      <Attachment id={compute} change={attach} disabled={busy}/>
-      <label key={compute}><input type="checkbox" required disabled={busy}/> {t.confirm}</label>
-      <button className={primary} disabled={busy || failed}>{busy ? aiMarket[lang].loading : t.reserve + " " + amount + " ACP"}</button>
+      <label>{t.question}<textarea className={field} name="prompt" required maxLength={2000} disabled={busy} value={prompt} onChange={event => { setPrompt(event.target.value); setConsentKey(null); }}/></label>
+      <Attachment id={compute} change={value => { attach(value); setConsentKey(null); }} disabled={busy}/>
+      <label><input type="checkbox" required disabled={busy} checked={confirmed} onChange={event => setConsentKey(event.target.checked ? currentKey : null)}/> {t.confirm}</label>
+      <button className={primary} disabled={busy || failed || !confirmed || !prompt.trim()}>{busy ? aiMarket[lang].loading : t.reserve + " " + amount + " ACP"}</button>
       {failed && <a role="alert" href="#orders">{aiMarket[lang].error} {t.retry}</a>}
     </form>
   </details>;
