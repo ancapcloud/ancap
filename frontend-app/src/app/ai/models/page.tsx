@@ -12,6 +12,7 @@ import { Ask, PaidOrders } from "./PaidOrders";
 import { paid } from "./paid";
 import { WorkflowMarket } from "./WorkflowMarket";
 import { Workflow } from "./Workflow";
+import { LocalComparison } from "./LocalComparison";
 import { ComputeNodes } from "./ComputeNodes";
 import { workflowText } from "./workflowText";
 
@@ -188,6 +189,7 @@ export default function AIModels() {
             <button className={button} onClick={() => refresh(n => n + 1)}>{c.refresh}</button>
           </div>
           {user && rows && <Workflow key={user.id} offers={rows.slice(0,size).filter(row => row.paid_available && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
+          <LocalComparison key={user?.id || "guest"} />
           {error ? <p role="alert">{c.error}</p> : !rows ? <p role="status">{c.loading}</p> :
             !rows.length ? <p className={card}>{c.empty}</p> :
             <div className="grid gap-4 sm:grid-cols-2">
