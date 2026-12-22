@@ -240,7 +240,7 @@ export default function AIModels() {
       <Link href="/ai/workflows" className={muted}>← {c.workflows}</Link>
       <MarketBanner />
       <DataScopeControl value={scope} change={setScope} />
-      {allowExternal && user && <ComputeNodes key={user.id} />}
+      {allowExternal && user && <ComputeNodes key={"compute:" + user.id} />}
       {user && <a className="mt-4 inline-block underline" href="#orders">{paid[lang].orders} ↓</a>}
       {allowExternal && user && <div className="mt-6"><BuyerAccess key={user.id} /></div>}
 
@@ -250,8 +250,8 @@ export default function AIModels() {
             <h2 className="text-xl font-semibold">{c.public}</h2>
             <button className={button} onClick={() => refresh(n => n + 1)}>{c.refresh}</button>
           </div>
-          {allowExternal && user && rows && <Workflow key={user.id} offers={rows.slice(0,size).filter(row => row.paid_available && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
-          <LocalComparison key={user?.id || "guest"} />
+          {allowExternal && user && rows && <Workflow key={"workflow:" + user.id} offers={rows.slice(0,size).filter(row => row.paid_available && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
+          <LocalComparison key={"comparison:" + (user?.id || "guest")} />
           {error ? <p role="alert">{c.error}</p> : !rows ? <p role="status">{c.loading}</p> :
             !rows.length ? <p className={card}>{c.empty}</p> :
             <div className="grid gap-4 sm:grid-cols-2">
@@ -289,7 +289,7 @@ export default function AIModels() {
       <div id="recipes" className="scroll-mt-24">
         <WorkflowMarket key={user?.id||"guest"} signed={!!user} revision={updates} changed={()=>updateOrders(n=>n+1)}/>
       </div></>}
-      {user && <PaidOrders key={user.id} revision={updates} />}
+      {user && <PaidOrders key={"orders:" + user.id} revision={updates} />}
     </main>
   </div>;
 }
