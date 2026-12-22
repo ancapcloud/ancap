@@ -9,7 +9,6 @@ from sqlalchemy import or_, select, update
 from app.db.models import ComputeNode as Node
 from app.db.models import ComputeTrial as Trial
 from app.services.compute_clock import now
-from app.services.compute_trial_state import active
 
 
 def reference():
