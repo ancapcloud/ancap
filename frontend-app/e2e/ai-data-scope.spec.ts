@@ -21,8 +21,10 @@ test("restricted page modes remove external order forms and discard approval", a
     return ok([]);
   });
   await page.goto("/ai/models");
-  const control = page.getByLabel("Data handling on this page");
+  const control = page.getByLabel("Data handling for marketplace orders");
   await expect(control).toHaveValue("public");
+  await expect(page.getByText("Workflow · 2–5", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My compute nodes" })).toBeVisible();
   await page.getByText("Ask this model", { exact: true }).click();
   await page.getByLabel("Your question").fill("Draft only");
   await page.locator("article").getByLabel(/Send this text/).check();
@@ -32,6 +34,8 @@ test("restricted page modes remove external order forms and discard approval", a
     await expect(page.locator("#model-data-scope")).toContainText("Private and Local model execution are not available here yet");
     await expect(page.getByText("Ask this model", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Workflow · 2–5", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "My compute nodes" })).toHaveCount(0);
+    await expect(page.locator("#offers")).toHaveCount(0);
     await expect(page.locator("#recipes")).toHaveCount(0);
     await expect(page.locator("#buyer-key")).toHaveCount(0);
     await expect(page.locator("#local-claim-comparison")).toBeVisible();
