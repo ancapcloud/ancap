@@ -41,7 +41,7 @@ class AutomationWrite(BaseModel):
 
 class ConnectionWrite(BaseModel):
     name: str = Field(min_length=1, max_length=120)
-    kind: Literal["webhook", "telegram", "google_sheets", "hubspot", "anthropic"]
+    kind: Literal["webhook", "telegram", "google_sheets", "hubspot", "anthropic", "openai", "perplexity"]
     config: dict[str, str] = Field(default_factory=dict)
     secret: str = Field(default="", max_length=8192)
     allow_delivery: bool = False

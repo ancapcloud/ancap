@@ -36,6 +36,12 @@ type Listing = Pick<Offer, "id" | "model" | "price_eur"> & {
   status: "pending" | "published" | "verified" | "failed" | "expired";
 };
 type Connection = { id: string; name: string; kind: string; credential_stored: boolean };
+const HOSTED = ["anthropic", "openai", "perplexity"] as const;
+const DEFAULT_MODELS: Record<(typeof HOSTED)[number], string> = {
+  anthropic: "claude-sonnet-4-6",
+  openai: "gpt-4o-mini",
+  perplexity: "sonar",
+};
 const button = "rounded-xl border border-[var(--border)] px-4 py-2 text-sm font-semibold hover:border-emerald-500 disabled:opacity-50";
 const primary = "rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-300 disabled:opacity-50";
 const card = "min-w-0 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5";
@@ -53,6 +59,7 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [provider, setProvider] = useState<(typeof HOSTED)[number]>("anthropic");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -65,7 +72,7 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
         setOffers(list);
         onOwned(list.map((item: Listing) => item.id));
         setConnections(workspace.connections.filter((item: Connection) =>
-          item.kind === "anthropic" && item.credential_stored));
+          HOSTED.includes(item.kind as (typeof HOSTED)[number]) && item.credential_stored));
       })
       .catch(() => { if (!controller.signal.aborted) setError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -95,7 +102,9 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
     const form = event.currentTarget;
     const data = new FormData(form);
     const name = String(data.get("name") || "").trim();
-    const model = String(data.get("model") || "").trim() || "claude-sonnet-4-6";
+    const kind = String(data.get("kind") || "anthropic");
+    const hosted = HOSTED.includes(kind as (typeof HOSTED)[number]) ? kind as (typeof HOSTED)[number] : "anthropic";
+    const model = String(data.get("model") || "").trim() || DEFAULT_MODELS[hosted];
     const secret = String(data.get("secret") || "");
     const price = String(data.get("price") || "");
     setBusy(true);
@@ -103,7 +112,7 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
     try {
       const connection = await apiFetch("/workflow-ops/connections", {
         method: "POST",
-        body: JSON.stringify({ name, kind: "anthropic", secret, config: { model }, allow_delivery: false }),
+        body: JSON.stringify({ name, kind: hosted, secret, config: { model }, allow_delivery: false }),
       });
       await apiFetch("/ai-providers", {
         method: "POST",
@@ -131,8 +140,15 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
     {(loading || busy) && <p role="status">{c.loading}</p>}
     <form className="mt-5 grid gap-3" onSubmit={event => void saveAndList(event)}>
       <label>{c.connectionName}<input name="name" required maxLength={120} className={field} autoComplete="off" /></label>
-      <label>{c.modelName}<input name="model" defaultValue="claude-sonnet-4-6" required maxLength={100} className={field} /></label>
-      <label>{c.providerKey}<input name="secret" type="password" required maxLength={8192} className={field} autoComplete="off" /></label>
+      <label>{c.provider}
+        <select name="kind" className={field} value={provider} onChange={event => setProvider(event.target.value as (typeof HOSTED)[number])}>
+          <option value="anthropic">Anthropic</option>
+          <option value="openai">OpenAI</option>
+          <option value="perplexity">Perplexity</option>
+        </select>
+      </label>
+      <label>{c.modelName}<input key={provider} name="model" defaultValue={DEFAULT_MODELS[provider]} required maxLength={100} className={field} /></label>
+      <label>{provider === "openai" ? c.openaiKey : provider === "perplexity" ? c.perplexityKey : c.providerKey}<input name="secret" type="password" required maxLength={8192} className={field} autoComplete="off" /></label>
       <label>{c.price}<input name="price" type="number" step="0.01" min="0.01" max="9999999999.99" required className={field} placeholder="0.10" /></label>
       <button disabled={busy || loading} className={primary}>{c.saveAndList}</button>
     </form>
@@ -219,6 +235,7 @@ export default function AIModels() {
     <main className="mx-auto max-w-6xl px-4 py-10 sm:py-14">
       <Link href="/ai/workflows" className={muted}>← {c.workflows}</Link>
       <MarketBanner />
+      {user && <ComputeNodes key={user.id} />}
       {user && <a className="mt-4 inline-block underline" href="#orders">{paid[lang].orders} ↓</a>}
       {user && <div className="mt-6"><BuyerAccess key={user.id} /></div>}
 
@@ -268,7 +285,6 @@ export default function AIModels() {
         <WorkflowMarket key={user?.id||"guest"} signed={!!user} revision={updates} changed={()=>updateOrders(n=>n+1)}/>
       </div>
       {user && <PaidOrders key={user.id} revision={updates} />}
-      {user && <ComputeNodes key={user.id} />}
     </main>
   </div>;
 }

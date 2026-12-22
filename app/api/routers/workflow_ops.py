@@ -19,7 +19,7 @@ router = APIRouter(prefix="/workflow-ops", tags=["Workflow operations"])
 async def capabilities():
     from app.config import get_settings
     from app.services.workflow_execution import find_workflow_template
-    return {"workflow_slugs": sorted(slug for slug in ops.OPS_SLUGS if find_workflow_template(slug)), "steps_limit": 5, "batch_rows_limit": 20, "schedule_min_minutes": 60, "trial": {"per_account": 1, "platform_daily_limit": 20, "transferable": False}, "connectors": ["webhook", "telegram", "google_sheets", "hubspot", "anthropic"], "private_execution": "Self-hosted deployment profile; hosting is supplied by the customer", "quality_scope": "Structure and declared tests; not independent fact verification", "worker": {"enabled": get_settings().workflow_operations_worker_enabled, **ops.WORKER_HEALTH}}
+    return {"workflow_slugs": sorted(slug for slug in ops.OPS_SLUGS if find_workflow_template(slug)), "steps_limit": 5, "batch_rows_limit": 20, "schedule_min_minutes": 60, "trial": {"per_account": 1, "platform_daily_limit": 20, "transferable": False}, "connectors": ["webhook", "telegram", "google_sheets", "hubspot", "anthropic", "openai", "perplexity"], "private_execution": "Self-hosted deployment profile; hosting is supplied by the customer", "quality_scope": "Structure and declared tests; not independent fact verification", "worker": {"enabled": get_settings().workflow_operations_worker_enabled, **ops.WORKER_HEALTH}}
 
 
 @router.get("")

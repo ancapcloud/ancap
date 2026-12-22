@@ -24,7 +24,13 @@ from app.schemas.ai_providers import (
 )
 from app.services import pc_provider
 from app.services.eur_pricing import eur_to_acp
-from app.services.llm import _call_teneta_claude, workflow_provider_credentials
+from app.services.hosted_models import (
+    HOSTED_KINDS,
+    LISTING_KINDS,
+    call_hosted,
+    default_model,
+    hosted_complete,
+)
 from app.services.marketplace_quote import QuoteLine, allocate
 from app.services.qwen_price_policy import CAP, partner_id, reciprocal_opt_in
 from app.services.racp_decimal import RACP_PER_ACP
@@ -43,8 +49,8 @@ def eligible(row, conn):
         and row.checked_at + TTL > now()
         and row.calls_left > 0
         and row.paid_consent_at
-        and conn.kind in ("anthropic", "pc_qwen")
-        and conn.config_json.get("model", "claude-sonnet-4-6") == row.model
+        and conn.kind in LISTING_KINDS
+        and default_model(conn.kind, conn.config_json) == row.model
     )
 
 
@@ -66,7 +72,7 @@ def owned(owner):
         .join(Connection)
         .where(
             Connection.owner_user_id == owner,
-            Connection.kind.in_(("anthropic", "pc_qwen")),
+            Connection.kind.in_(LISTING_KINDS),
         )
     )
 
@@ -77,7 +83,7 @@ async def register(session, owner, body):
         .where(
             Connection.id == str(body.connection_id),
             Connection.owner_user_id == owner,
-            Connection.kind.in_(("anthropic", "pc_qwen")),
+            Connection.kind.in_(LISTING_KINDS),
         )
         .with_for_update()
     )
@@ -87,7 +93,7 @@ async def register(session, owner, body):
         insert(Listing)
         .values(
             connection_id=connection.id,
-            model=connection.config_json.get("model", "claude-sonnet-4-6"),
+            model=default_model(connection.kind, connection.config_json),
             price_eur=body.price_eur,
             status="pending",
         )
@@ -134,19 +140,18 @@ async def probe(connection, model):
         )
     if not key.strip():
         return False
-    token = workflow_provider_credentials.set(
-        {"api_key": key, "model": model, "max_tokens": 40}
+    text, payload = await asyncio.wait_for(
+        call_hosted(
+            connection.kind,
+            key,
+            model,
+            f"Reply with only this exact code: {challenge}",
+            max_tokens=40,
+            timeout=10,
+        ),
+        timeout=12,
     )
-    try:
-        text, payload = await asyncio.wait_for(
-            _call_teneta_claude(
-                f"Reply with only this exact code: {challenge}", timeout=10
-            ),
-            timeout=12,
-        )
-        return text.strip() == challenge and payload.get("stop_reason") == "end_turn"
-    finally:
-        workflow_provider_credentials.reset(token)
+    return text.strip() == challenge and hosted_complete(connection.kind, payload)
 
 
 async def check(session, owner, listing_id, publish):
@@ -209,7 +214,7 @@ async def resolve_step_offer(session, owner, offer_id, *, draft=False):
                 Listing.id == offer_id,
                 Listing.status.in_(("published", "verified")),
                 Listing.checked_at > now() - TTL,
-                Connection.kind == "anthropic",
+                Connection.kind.in_(HOSTED_KINDS),
             )
         )
     ).one_or_none()
@@ -220,11 +225,11 @@ async def resolve_step_offer(session, owner, offer_id, *, draft=False):
                 select(Connection).where(
                     Connection.id == listing.connection_id,
                     Connection.owner_user_id == str(owner),
-                    Connection.kind == "anthropic",
+                    Connection.kind.in_(HOSTED_KINDS),
                 )
             )
-            if connection and listing.model == connection.config_json.get(
-                "model", "claude-sonnet-4-6"
+            if connection and listing.model == default_model(
+                connection.kind, connection.config_json
             ):
                 return connection
         elif listing.status == "published":
@@ -257,7 +262,7 @@ async def draft_terms(session, owner, body):
                 Listing.id.in_(list(counts)),
                 Listing.status == "published",
                 Listing.checked_at > now() - TTL,
-                Connection.kind.in_(("anthropic", "pc_qwen")),
+                Connection.kind.in_(LISTING_KINDS),
                 Connection.owner_user_id != str(owner),
             )
             .order_by(Listing.id)

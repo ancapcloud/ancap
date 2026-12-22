@@ -19,7 +19,7 @@ from app.db.session import SessionLocal
 from app.schemas.ai_providers import BuyerOrder, OrderView
 from app.services import ai_orders, ai_providers, pc_provider
 from app.services.compute_catalog import attach
-from app.services.llm import _call_teneta_claude, workflow_provider_credentials
+from app.services.hosted_models import call_hosted, default_model, hosted_complete
 from app.services.workflow_ops_support import seal, unseal
 
 
@@ -126,28 +126,18 @@ async def inbox(session, buyer, offset, limit):
     return [buyer_view(order, quote) for order, quote in rows]
 
 
-async def invoke(secret, model, prompt):
+async def invoke(secret, model, prompt, *, kind="anthropic"):
     if isinstance(secret, pc_provider.Worker):
         return await pc_provider.generate(secret, model, prompt)
-    token = workflow_provider_credentials.set(
-        {"api_key": secret, "model": model, "max_tokens": 512}
-    )
     try:
         text, payload = await asyncio.wait_for(
-            _call_teneta_claude(prompt, timeout=25), timeout=28
+            call_hosted(
+                kind, secret, model, prompt, max_tokens=512, timeout=25
+            ),
+            timeout=28,
         )
-        blocks = payload.get("content")
         if (
-            payload.get("stop_reason") != "end_turn"
-            or payload.get("role") != "assistant"
-            or not isinstance(blocks, list)
-            or not blocks
-            or not all(
-                isinstance(b, dict)
-                and b.get("type") == "text"
-                and isinstance(b.get("text"), str)
-                for b in blocks
-            )
+            not hosted_complete(kind, payload)
             or not text.strip()
             or len(text) > 12000
             or "\x00" in text
@@ -165,8 +155,6 @@ async def invoke(secret, model, prompt):
     ):
         # Never log provider errors containing credentials or user input.
         return None
-    finally:
-        workflow_provider_credentials.reset(token)
 
 
 async def execute(buyer, key, body):
@@ -197,7 +185,7 @@ async def execute(buyer, key, body):
             stamp
             and listing.calls_left > 0
             and stamp > ai_providers.now() - timedelta(hours=24)
-            and connection.config_json.get("model", "claude-sonnet-4-6")
+            and default_model(connection.kind, connection.config_json)
             == listing.model,
             "Consent required",
         )
@@ -232,7 +220,8 @@ async def execute(buyer, key, body):
             }
         ]
         model = listing.model
-    text = await invoke(secret, model, prompt)
+        kind = connection.kind
+    text = await invoke(secret, model, prompt, kind=kind)
     async with SessionLocal.begin() as session:
         quote, order = await ai_orders.existing(session, key, buyer)
         if order.status == "reserved":

@@ -72,6 +72,33 @@ def catalog(client):
         offset += limit
 
 
+@pytest.mark.parametrize("kind,model", [("openai", "gpt-4o-mini"), ("perplexity", "sonar")])
+def test_hosted_provider_connection_can_be_listed(client, kind, model):
+    headers = register(client)
+    response = client.post(
+        CONNECTIONS,
+        headers=headers,
+        json={
+            "name": f"{kind} seller",
+            "kind": kind,
+            "secret": SECRET,
+            "config": {"model": model},
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert SECRET not in response.text
+    listed = client.post(
+        ROOT,
+        headers=headers,
+        json={"connection_id": response.json()["id"], "price_eur": "0.13"},
+    )
+    assert listed.status_code == 201, listed.text
+    assert listed.json()["model"] == model
+    mine = client.get(ROOT, headers=headers)
+    assert mine.status_code == 200
+    assert any(row["model"] == model for row in mine.json())
+
+
 def test_saved_quote(client, offer, monkeypatch):
     owner, connection, key = offer
     buyer = register(client)
@@ -507,7 +534,7 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
     final_text = "final"
     calls = []
 
-    async def invoke(secret, model, prompt):
+    async def invoke(secret, model, prompt, kind="anthropic"):
         calls.append((secret, prompt))
         if secret == SECRET + "0" or fail_all:
             return None
@@ -1026,12 +1053,16 @@ def test_probe_publish_expiry_and_revoke(client, offer, monkeypatch):
     path = f"{ROOT}/{key}/checks"
     params = {"confirm_provider_call": True}
 
-    async def echo(prompt, timeout):
-        settings = providers.workflow_provider_credentials.get()
-        assert settings["api_key"] == SECRET and settings["model"] == "test-model"
-        return prompt.split()[-1], {"stop_reason": "end_turn"}
+    async def echo(kind, api_key, model, prompt, *, max_tokens, timeout):
+        assert api_key == SECRET and model == "test-model"
+        code = prompt.split()[-1]
+        return code, {
+            "role": "assistant",
+            "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": code}],
+        }
 
-    monkeypatch.setattr(providers, "_call_teneta_claude", echo)
+    monkeypatch.setattr(providers, "call_hosted", echo)
     assert client.post(path, headers=owner, json=params).json()["status"] == "verified"
     verified_catalog = catalog(client)
     assert key not in verified_catalog
@@ -1095,22 +1126,31 @@ def test_failed_recheck_hides_listing(client, offer, monkeypatch):
     path = f"{ROOT}/{key}/checks"
     params = {"confirm_provider_call": True, "publish_on_success": True}
 
-    async def error(prompt, timeout):
+    async def error(kind, api_key, model, prompt, *, max_tokens, timeout):
         raise TimeoutError(SECRET)
 
-    async def wrong(prompt, timeout):
-        return "incorrect", {"stop_reason": "end_turn"}
+    async def wrong(kind, api_key, model, prompt, *, max_tokens, timeout):
+        return "incorrect", {
+            "role": "assistant",
+            "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": "incorrect"}],
+        }
 
-    async def echo(prompt, timeout):
-        return prompt.split()[-1], {"stop_reason": "end_turn"}
+    async def echo(kind, api_key, model, prompt, *, max_tokens, timeout):
+        code = prompt.split()[-1]
+        return code, {
+            "role": "assistant",
+            "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": code}],
+        }
 
     for fake in (wrong, error):
-        monkeypatch.setattr(providers, "_call_teneta_claude", echo)
+        monkeypatch.setattr(providers, "call_hosted", echo)
         assert (
             client.post(path, headers=owner, json=params).json()["status"]
             == "published"
         )
-        monkeypatch.setattr(providers, "_call_teneta_claude", fake)
+        monkeypatch.setattr(providers, "call_hosted", fake)
         res = client.post(path, headers=owner, json=params)
         assert res.json()["status"] == "failed"
         failed_catalog = catalog(client)
@@ -1171,7 +1211,7 @@ def test_parallel_repeat_and_synthesis(client, offer, monkeypatch):
         gate = asyncio.Event()
         calls = []
 
-        async def invoke(secret, model, prompt, gate=gate, calls=calls, i=i):
+        async def invoke(secret, model, prompt, gate=gate, calls=calls, i=i, kind="anthropic"):
             calls.append(prompt)
             if prompt == "A":
                 await asyncio.wait_for(gate.wait(), 5)
@@ -1300,7 +1340,7 @@ def test_public_workflow_subscription(client, offer, monkeypatch):
     async def passed(*args):
         return True
 
-    async def invoke(*args):
+    async def invoke(*args, **kwargs):
         return "Delivered"
 
     monkeypatch.setattr(providers, "probe", passed)

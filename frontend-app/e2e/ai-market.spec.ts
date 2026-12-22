@@ -547,6 +547,34 @@ test("buyer creates an account API key on the marketplace", async ({ page }) => 
   await expect(page.getByText("ancap_buy••••••••")).toBeVisible();
 });
 
+test("computer connection is shown before the seller key form", async ({ page }) => {
+  await page.route("**/v1/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const ok = (json: unknown) => route.fulfill({ json });
+    if (path.endsWith("/users/me")) return ok({ id: "owner", display_name: "Seller", email: "seller@example.test" });
+    if (path.endsWith("/keys/account")) return ok(accountKey);
+    if (path.endsWith("/workflow-ops")) return ok({ connections: [] });
+    if (path.endsWith("/ai-models")) return ok([]);
+    if (path.endsWith("/ai-providers")) return ok([]);
+    if (path.endsWith("/compute/nodes")) return ok([]);
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  const compute = page.getByRole("heading", { name: "My compute nodes" });
+  const offers = page.getByRole("heading", { name: "My offers" });
+  await expect(compute).toBeVisible();
+  await expect(page.getByRole("link", { name: "Connect a computer", exact: true })).toBeVisible();
+  await expect(offers).toBeVisible();
+  const computeBox = await compute.boundingBox();
+  const offersBox = await offers.boundingBox();
+  expect(computeBox && offersBox && computeBox.y < offersBox.y).toBeTruthy();
+  await expect(page.getByLabel("Provider")).toBeVisible();
+  await page.getByLabel("Provider").selectOption("openai");
+  await expect(page.getByLabel("OpenAI API key")).toBeVisible();
+  await page.getByLabel("Provider").selectOption("perplexity");
+  await expect(page.getByLabel("Perplexity API key")).toBeVisible();
+});
+
 test("seller saves an Anthropic key on the marketplace", async ({ page }) => {
   let listed = false;
   await page.route("**/v1/**", route => {

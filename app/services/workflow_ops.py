@@ -36,7 +36,7 @@ async def validate_definition(session, owner, body: AutomationWrite, *, draft=Tr
         raise HTTPException(422, "This sensitive template is not available for unattended automation")
     for connection_id in body.connection_ids:
         connection = await owned(session, WorkflowConnection, owner, connection_id)
-        if connection.kind == "anthropic" or not connection.allow_delivery:
+        if connection.kind in ("anthropic", "openai", "perplexity") or not connection.allow_delivery:
             raise HTTPException(422, "Delivery connection needs explicit authorization")
     if body.provider_connection_id:
         connection = await owned(session, WorkflowConnection, owner, body.provider_connection_id)

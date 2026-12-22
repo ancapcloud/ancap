@@ -50,6 +50,8 @@ Deploy the API before updating the standalone Home agent. Run Qwen 2.5 1.5B on a
 
 [x] Marketplace buyer account key on `/ai/models` plus MCP `list_models` / `quote_model` / `ask_model` / `list_orders` / `get_order`. Seller Anthropic keys are saved in the marketplace cabinet and are not buyer credentials.
 
+[x] `/ai/models` puts computer connection above the hosted-model seller form and accepts Anthropic, OpenAI and Perplexity seller keys. Studio execution remains Anthropic-only.
+
 [x] P1 AI provider API, synthetic Anthropic connection checks, opt-in public offers and indicative per-request fee split (migration 107).
 
 [x] Read-only ACP baseline and repeat purchase regression on isolated PostgreSQL.
