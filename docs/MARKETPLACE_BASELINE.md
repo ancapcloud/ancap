@@ -35,9 +35,9 @@ The synchronous execution path locks the order during the provider call. Measure
 
 ## P1 AI provider catalog
 
-Apply Alembic revision 107_ai_provider_listings before enabling this API. This pilot supports existing Anthropic connections only. No inference orders, GPU access or provider transfers are enabled by publication.
+Apply Alembic revision 107_ai_provider_listings before enabling this API. Listings accept Anthropic, OpenAI and Perplexity connections. Computer nodes are registered separately on `/ai/models`. No inference orders, GPU access or provider transfers are enabled by publication.
 
-1. Create a private Anthropic connection through POST /v1/workflow-ops/connections. Reuse its ID. Keep the key and private label out of the model name because the model name becomes public.
+1. Create a private Anthropic, OpenAI or Perplexity connection through POST /v1/workflow-ops/connections. Reuse its ID. Keep the key and private label out of the model name because the model name becomes public. Studio execution stays on Anthropic connections.
 2. POST /v1/ai-providers with connection_id and price_eur per request. Prices must be positive with at most two decimal places. One pending offer is allowed per owned model connection. GET /v1/ai-providers lists only the caller's offers.
 3. POST /v1/ai-providers/{id}/checks with confirm_provider_call set to true. Each check sends a fresh synthetic challenge to the provider using that connection and may incur a provider charge. ANCAP sends no buyer content. A matching complete answer checks connectivity and response format only. It does not certify quality, licensing, or privacy. The check limit is ten requests per minute per account.
 4. Set publish_on_success to true on a check to list the offer for up to 24 hours. Omitting it makes a successful check private, including on recheck. Failure removes the offer from public results. GET /v1/ai-models lists published offers in ascending EUR price order, with offset and limit (1–100, default 25). The per_request estimates use standard AI pricing without discounts. For €0.13 the estimate is 13 ACP (130 rACP equivalent), including a 1.30 ACP fee and 11.70 ACP provider share.

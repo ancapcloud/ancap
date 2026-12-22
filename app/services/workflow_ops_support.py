@@ -64,7 +64,7 @@ def unseal(box, owner):
 
 
 async def validate_connection(body):
-    allowed = {"webhook": {"url"}, "telegram": {"chat_id"}, "google_sheets": {"spreadsheet_id", "range"}, "hubspot": set(), "anthropic": {"model"}}
+    allowed = {"webhook": {"url"}, "telegram": {"chat_id"}, "google_sheets": {"spreadsheet_id", "range"}, "hubspot": set(), "anthropic": {"model"}, "openai": {"model"}, "perplexity": {"model"}}
     if set(body.config) - allowed[body.kind]:
         raise HTTPException(422, "Unsupported connector settings")
     if body.kind == "webhook":
@@ -87,8 +87,10 @@ async def validate_connection(body):
             raise HTTPException(422, "Invalid spreadsheet ID")
         if not re.fullmatch(r"[a-zA-Z0-9_!:' -]{1,100}", body.config.get("range", "Sheet1!A:D")):
             raise HTTPException(422, "Invalid sheet range")
-    if body.kind == "anthropic" and not re.fullmatch(r"[a-zA-Z0-9_.-]{1,100}", body.config.get("model", "claude-sonnet-4-6")):
-        raise HTTPException(422, "Invalid model")
+    if body.kind in ("anthropic", "openai", "perplexity"):
+        from app.services.hosted_models import default_model
+        if not re.fullmatch(r"[a-zA-Z0-9_.:/-]{1,100}", body.config.get("model", default_model(body.kind))):
+            raise HTTPException(422, "Invalid model")
 
 
 async def post_public(url, *, content=None, payload=None, headers=None):

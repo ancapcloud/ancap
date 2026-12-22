@@ -235,7 +235,7 @@ async def claim(key, index, oid, lease):
                 {"step": index, "offer": oid, "at": ai_providers.now().isoformat()},
             ],
         }
-        return secret
+        return secret, conn.kind
 
 
 async def drain(limit=5):
@@ -270,11 +270,12 @@ async def parallel_steps(key, lease, steps, instructions, mode, cached, context)
         if len(prompt) > 2000:
             return None
         for oid in steps[i]["choices"]:
-            secret = await claim(key, i, oid, lease)
-            if not secret:
+            claimed = await claim(key, i, oid, lease)
+            if not claimed:
                 continue
+            secret, kind = claimed
             answer = await ai_execution.invoke(
-                secret, steps[i].get("models", {}).get(oid, steps[i]["model"]), prompt
+                secret, steps[i].get("models", {}).get(oid, steps[i]["model"]), prompt, kind=kind
             )
             if not answer:
                 continue
@@ -347,10 +348,11 @@ async def run(key):
         if len(prompt) > 2000:
             break
         for oid in step["choices"]:
-            secret = await claim(key, i, oid, lease)
-            if secret:
+            claimed = await claim(key, i, oid, lease)
+            if claimed:
+                secret, kind = claimed
                 text = await ai_execution.invoke(
-                    secret, step.get("models", {}).get(oid, step["model"]), prompt
+                    secret, step.get("models", {}).get(oid, step["model"]), prompt, kind=kind
                 )
                 if text:
                     executed.append(oid)

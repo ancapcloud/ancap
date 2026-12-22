@@ -1019,7 +1019,8 @@ export function WorkflowStudio() {
                     {data.connections
                       .filter(
                         (conn) =>
-                          conn.kind !== "anthropic" && conn.allow_delivery,
+                          !["anthropic", "openai", "perplexity"].includes(conn.kind) &&
+                          conn.allow_delivery,
                       )
                       .map((conn) => (
                         <label

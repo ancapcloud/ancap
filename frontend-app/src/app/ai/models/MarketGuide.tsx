@@ -41,6 +41,7 @@ export function MarketBanner({ compact = false }: { compact?: boolean }) {
         </p>
         <div className="mt-6 flex flex-wrap gap-3 text-sm font-semibold">
           <Link className="rounded-xl bg-teal-200 px-5 py-3 !text-slate-950 hover:bg-teal-100" href={path || "#catalog"}>{browse} ↗</Link>
+          <Link className="rounded-xl bg-white px-5 py-3 !text-slate-950 hover:bg-slate-100" href={path+"#compute"}>{lang==="ru"?"Подключить компьютер":lang==="de"?"Computer verbinden":lang==="uk"?"Підключити комп’ютер":lang==="zh-Hant"?"連接電腦":"Connect a computer"}</Link>
           <Link className="rounded-xl border border-slate-400 px-5 py-3 !text-white hover:bg-white/10" href={path+"#seller"}>{sell}</Link>
           {!compact && <a className="px-2 py-3 text-slate-100 underline underline-offset-4" href="#recipes">Workflow ↓</a>}
         </div>
@@ -50,14 +51,14 @@ export function MarketBanner({ compact = false }: { compact?: boolean }) {
 }
 
 const steps = [
-  ["Подключите модель", "Войдите в ANCAP. В «Моих предложениях» укажите название, модель, ключ Anthropic и цену. Ключ продавца хранится в ANCAP и не выдаётся покупателю."],
+  ["Подключите модель", "Войдите в ANCAP. В «Моих предложениях» укажите название, провайдера Anthropic, OpenAI или Perplexity, модель, ключ и цену. Ключ продавца хранится в ANCAP и не выдаётся покупателю."],
   ["Назначьте цену", "В разделе «Мои предложения» выберите подключение и задайте цену в евро за запрос. Создайте закрытое предложение. Проверьте стоимость вызова у поставщика API."],
   ["Пройдите проверку", "Запустите закрытую проверку, затем проверку с публикацией. Каждая отправляет запрос за ваш счёт. В каталоге видны модель, цена и время ответа. Проверка действует 24 часа."],
   ["Разрешите заказы", "Разрешите один платный вызов или задайте лимит от 2 до 100. Повторная проверка сбрасывает разрешение. Его можно отозвать в «Моих предложениях»."],
   ["Получите ACP", "После приёмки или через 48 часов без спора выплата появится в разделе «Мои публикации, подписки и доходы». При возврате расходы на API остаются у вас."],
 ];
 const english = [
-  ["Connect a model", "Sign in and save a connection name, model, Anthropic key and price in the seller panel. The seller key stays in ANCAP and is never shown to buyers."],
+  ["Connect a model", "Sign in and save a connection name, Anthropic, OpenAI or Perplexity provider, model, key and price in the seller panel. The seller key stays in ANCAP and is never shown to buyers."],
   ["Set your price", "Select the connection in the seller panel, enter EUR per request and create a private offer. Check your API costs first."],
   ["Verify and publish", "Run a private check, then check and publish. Each check uses your API account. Buyers see the model, price and response time. Verification lasts 24 hours."],
   ["Allow orders", "Allow one paid call or set a limit of 2–100 calls. Rechecking resets permission. Revoke it at any time in the seller panel."],
@@ -82,8 +83,9 @@ export function SellerGuide({signed}: {signed:boolean}) {
         <p className="mt-4 text-2xl font-semibold">€0.10 = 10 ACP</p>
         <p className="my-3 text-sm">{ru?"При комиссии 10% платформа получает 1 ACP, продавец получает 9 ACP до расходов на API. Точный расчёт указан в карточке модели.":"At a 10% fee the platform receives 1 ACP and you receive 9 ACP before API costs. See each model for its quote."}</p>
         <p className="text-sm text-[var(--text-muted)]">1 EUR = 100 ACP · 1 ACP ≈ 10 rACP</p>
-        <Link className="mt-5 block rounded-xl bg-teal-200 p-3 text-center font-semibold !text-slate-950" href={signed?"#offers":"/login?next=%2Fai%2Fmodels%23seller"}>{signed?aiMarket[lang].connect:login} →</Link>
-        {signed && <a className="mt-4 block text-center underline" href="#offers">{aiMarket[lang].mine}</a>}
+        <Link className="mt-5 block rounded-xl bg-teal-200 p-3 text-center font-semibold !text-slate-950" href={signed?"#compute":"/login?next=%2Fai%2Fmodels%23compute"}>{signed?(lang==="ru"?"Подключить компьютер":"Connect a computer"):login} →</Link>
+        {signed && <a className="mt-4 block text-center underline" href="#offers">{aiMarket[lang].connect}</a>}
+        {signed && <a className="mt-2 block text-center underline" href="#offers">{aiMarket[lang].mine}</a>}
       </aside>
     </div>
     <details className="mt-7 border-t border-[var(--border)] pt-5">
@@ -92,7 +94,7 @@ export function SellerGuide({signed}: {signed:boolean}) {
     </details>
     <details className="mt-5 border-t border-[var(--border)] pt-5">
       <summary className="cursor-pointer font-semibold">{ru?"Как зарабатывать на своём CPU или GPU?":"How can I offer CPU or GPU capacity?"}</summary>
-      <p className="my-3 max-w-3xl leading-7">{ru?"Войдите и откройте «Мои вычислительные узлы» ниже. Зарегистрируйте компьютер, сохраните одноразовый токен, установите агент и запустите Docker. После проверки назначьте цену за задачу и при желании разрешите Workflow. Для нового заказа потребуется повторно выставить предложение.":"Sign in, open the node panel below, register a computer and save its one-time token. Install the agent and run Docker. Once verified, set a task price and optionally allow workflows. Renew the offer after each order."}</p>
+      <p className="my-3 max-w-3xl leading-7">{ru?"Войдите и откройте «Мои вычислительные узлы» вверху страницы. Зарегистрируйте компьютер, сохраните одноразовый токен, установите агент и запустите Docker. После проверки назначьте цену за задачу и при желании разрешите Workflow. Для нового заказа потребуется повторно выставить предложение.":"Sign in, open the node panel at the top of this page, register a computer and save its one-time token. Install the agent and run Docker. Once verified, set a task price and optionally allow workflows. Renew the offer after each order."}</p>
       <a className="underline" href="https://github.com/ancapcloud/ancap/blob/master/docs/COMPUTE_PILOT_RU.md">{ru?"Установка агента и настройка узла":"Node installation guide (RU)"} ↗</a>
     </details>
   </section>;
