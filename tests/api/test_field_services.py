@@ -62,7 +62,7 @@ def test_field_services_quote_it(client):
     assert Decimal(body["total_eur"]) == Decimal("87.00")
     assert body["group_id"] == "it"
     assert body["workflow_slug"] == "it-pc-setup"
-    assert float(body["amount_wacp"]) == float(body["amount_acp"]) * 10
+    assert Decimal(body["amount_wacp"]) == Decimal(body["amount_acp"]) * 10
 
 
 def test_field_services_quote_cameras(client):
