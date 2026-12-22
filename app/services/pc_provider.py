@@ -81,6 +81,7 @@ async def generate(worker, model, prompt):
                     key,
                     job,
                 )
+        return None
     except (TimeoutError, RedisError, ValueError, InvalidTag):
         return None
 
@@ -99,6 +100,7 @@ async def take(node):
             box = await r.getdel(context)
             if box:
                 return {"id": job, "prompt": unseal(box, context)}
+    return None
 
 
 async def reply(node, job, text):

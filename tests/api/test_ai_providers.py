@@ -334,7 +334,9 @@ def test_paid_execution(client, offer, monkeypatch, outcome):
     assert denied.status_code == 404
     granted = client.post(consent, headers=owner, json=allow)
     assert granted.status_code == 200, granted.text
-    assert catalog(client)[key]["paid_available"]
+    listed_offer = catalog(client)[key]
+    paid_available = listed_offer["paid_available"]
+    assert paid_available
     q = client.post(
         "/v1/ai-models/quotes",
         headers=buyer,
@@ -368,7 +370,8 @@ def test_paid_execution(client, offer, monkeypatch, outcome):
     assert revoked.status_code == 200
     denied = client.post(url, headers=buyer, json=body)
     assert denied.status_code == 409
-    granted = client.post(consent, headers=owner, json=allow)
+    regranted = client.post(consent, headers=owner, json=allow)
+    assert regranted.status_code == 200, regranted.text
     denied = client.post(
         url, headers=buyer, json={**body, "confirm_external_review_48h": False}
     )
@@ -378,7 +381,9 @@ def test_paid_execution(client, offer, monkeypatch, outcome):
     replay = client.post(url, headers=buyer, json=body)
     assert replay.status_code == 409
     assert calls == [("Private prompt", SECRET)]
-    assert not catalog(client)[key]["paid_available"]
+    listed_offer = catalog(client)[key]
+    paid_available = listed_offer["paid_available"]
+    assert not paid_available
     orders = "/v1/ai-models/orders"
     assert client.get(orders, headers=owner).json() == []
     assert client.get(orders, headers=buyer).json() == [result.json()]
@@ -975,7 +980,8 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
 def test_listing_access(client, offer):
     owner, body, key = offer
     other = register(client)
-    assert key not in catalog(client)
+    listed = catalog(client)
+    assert key not in listed
     assert client.get(ROOT, headers=other).json() == []
     assert client.get(ROOT, headers=owner).json()[0]["id"] == key
     assert client.post(ROOT, headers=other, json=body).status_code == 404
@@ -1025,10 +1031,12 @@ def test_probe_publish_expiry_and_revoke(client, offer, monkeypatch):
 
     monkeypatch.setattr(providers, "_call_teneta_claude", echo)
     assert client.post(path, headers=owner, json=params).json()["status"] == "verified"
-    assert key not in catalog(client)
+    verified_catalog = catalog(client)
+    assert key not in verified_catalog
     params["publish_on_success"] = True
     assert client.post(path, headers=owner, json=params).json()["status"] == "published"
-    public = catalog(client)[key]
+    public_catalog = catalog(client)
+    public = public_catalog[key]
     assert public["paid_available"] is False
     assert set(public) == {
         "paid_available",
@@ -1071,11 +1079,13 @@ def test_probe_publish_expiry_and_revoke(client, offer, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(providers, "now", lambda: future)
         assert client.post(endpoint, headers=buyer, json=draft).status_code == 409
-        assert key not in catalog(client)
+        expired_catalog = catalog(client)
+        assert key not in expired_catalog
         assert client.get(ROOT, headers=owner).json()[0]["status"] == "expired"
     removed = client.delete(CONNECTIONS + "/" + body["connection_id"], headers=owner)
     assert removed.status_code == 200
-    assert key not in catalog(client)
+    revoked_catalog = catalog(client)
+    assert key not in revoked_catalog
 
 
 def test_failed_recheck_hides_listing(client, offer, monkeypatch):
@@ -1101,7 +1111,8 @@ def test_failed_recheck_hides_listing(client, offer, monkeypatch):
         monkeypatch.setattr(providers, "_call_teneta_claude", fake)
         res = client.post(path, headers=owner, json=params)
         assert res.json()["status"] == "failed"
-        assert SECRET not in res.text and key not in catalog(client)
+        failed_catalog = catalog(client)
+        assert SECRET not in res.text and key not in failed_catalog
 
 
 def test_parallel_repeat_and_synthesis(client, offer, monkeypatch):
@@ -1323,7 +1334,8 @@ def test_public_workflow_subscription(client, offer, monkeypatch):
         assert "private instruction" not in result.text
         return {r["id"]: r for r in result.json()}
 
-    assert recipe not in catalog_rows()
+    unpublished = catalog_rows()
+    assert recipe not in unpublished
     publication = {"public": True, "title": "Public workflow"}
     assert (
         client.post(path + "/publication", headers=buyer, json=publication).status_code
@@ -1332,7 +1344,8 @@ def test_public_workflow_subscription(client, offer, monkeypatch):
     pub = client.post(path + "/publication", headers=author, json=publication).json()[
         "publication"
     ]
-    assert Decimal(catalog_rows()[recipe]["total_acp"]) == 27
+    published_rows = catalog_rows()
+    assert Decimal(published_rows[recipe]["total_acp"]) == 27
     quote = client.post(
         base + "/quotes",
         headers=buyer,
@@ -1410,8 +1423,9 @@ def test_public_workflow_subscription(client, offer, monkeypatch):
         ).json()["status"]
         == "paid"
     )
-    assert catalog_rows()[recipe]["author"]["paid"] == 1
-    assert catalog_rows()[recipe]["providers"][0]["paid"] >= 1
+    paid_rows = catalog_rows()
+    assert paid_rows[recipe]["author"]["paid"] == 1
+    assert paid_rows[recipe]["providers"][0]["paid"] >= 1
     for who, amount in [(owner, "23.4"), (author, "0.85"), (buyer, "0")]:
         assert Decimal(
             client.get(base + "/earnings", headers=who).json()["total_acp"]
@@ -1430,7 +1444,8 @@ def test_public_workflow_subscription(client, offer, monkeypatch):
         ).status_code
         == 200
     )
-    assert recipe not in catalog_rows()
+    hidden_rows = catalog_rows()
+    assert recipe not in hidden_rows
 
 
 def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
