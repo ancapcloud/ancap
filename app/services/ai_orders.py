@@ -11,10 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.constants import PLATFORM_ACCOUNT_OWNER_ID
-from app.db.models import (
-    Account,
-    User,
-)
+from app.db.models import User
 from app.db.models import (
     AIModelOrder as Order,
 )
@@ -26,12 +23,9 @@ from app.db.models import (
 )
 from app.schemas.ai_providers import OpenDispute, OrderView
 from app.services import ai_providers, ai_quotes, ledger
+from app.services.ai_require import require
+from app.services.ai_spendable import spendable
 from app.services.notifications import create_notification
-
-
-def require(condition, detail):
-    if not condition:
-        raise HTTPException(409, detail)
 
 
 async def locked(session, key, buyer=None):
@@ -52,18 +46,6 @@ async def existing(session, key, buyer=None):
     if not order:
         raise HTTPException(404, "Order not found")
     return quote, order
-
-
-async def spendable(session, kind, owner):
-    if await ledger.is_ledger_invariant_halted(session):
-        raise HTTPException(503, "Ledger paused")
-    account = await ledger.get_or_create_account(session, kind, UUID(str(owner)))
-    await ledger.lock_account_for_spend(session, account.id)
-    await session.scalar(
-        select(Account.id).where(Account.id == account.id).with_for_update()
-    )
-    balance = await ledger.balance_for_account(session, account.id, "ACP")
-    return account, balance.get("ACP", Decimal(0))
 
 
 async def move(session, order, source, kind, owner, amount, event, stage, service=None):

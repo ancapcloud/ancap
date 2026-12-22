@@ -774,7 +774,8 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
             job = client.post(url + "/work", headers=h).json()
             assert job["kind"] == operation and job["text"] == final_text
             if role == "node_id" and not expire:
-                assert client.delete(url, headers=owner).status_code == 204
+                deleted = client.delete(url, headers=owner)
+                assert deleted.status_code == 204
                 asyncio.run(resume())
                 continue
             if live_coder:
@@ -959,6 +960,7 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
 
             future = compute_orders.now() + timedelta(hours=49)
             monkeypatch.setattr(compute_orders, "now", lambda: future)
+            monkeypatch.setattr("app.services.compute_clock.now", lambda: future)
 
             async def sweep():
                 async with SessionLocal.begin() as s:
@@ -1434,8 +1436,10 @@ def test_public_workflow_subscription(client, offer, monkeypatch):
     assert status()["pause_reason"] == "price"
     assert status()["status"] == "paused" and status()["remaining"] == 1
     cancel = base + "/subscriptions/" + request["request_id"]
-    assert client.delete(cancel, headers=author).status_code == 409
-    assert client.delete(cancel, headers=buyer).json()["status"] == "cancelled"
+    author_cancel = client.delete(cancel, headers=author)
+    assert author_cancel.status_code == 409
+    buyer_cancel = client.delete(cancel, headers=buyer)
+    assert buyer_cancel.json()["status"] == "cancelled"
     asyncio.run(due(request["request_id"]))
     assert status()["last_quote_id"] == key
     assert (

@@ -44,7 +44,7 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     setError(false);
     get("market?limit=7&offset="+offset).then(rows=>{if(!controller.signal.aborted&&Array.isArray(rows))setItems(rows)}).catch(fail);
     get("network-income").then(data=>{if(!controller.signal.aborted&&data?.turnover_acp!=null)setNetwork(data)}).catch(()=>{});
-    if(!signed){setIncome(null);setOwn([]);setSubs([]);show(null);setInput("")}
+    if(!signed){setIncome(null);setOwn([]);setSubs([]);show(null);setInput("");}
     if(signed)Promise.all([get("my-recipes"),get("subscriptions"),get("earnings")]).then(([recipes,schedules,wallet])=>{
       if(controller.signal.aborted)return;
       if(Array.isArray(recipes))setOwn(recipes);

@@ -133,7 +133,7 @@ export function ComputeNodes() {
             e.preventDefault();
             const price=String(new FormData(e.currentTarget).get("price"));
             const floor=String(new FormData(e.currentTarget).get("floor")||"");
-            if(floor&&Number(floor)>Number(price)){setError(true);return}
+            if(floor&&Number(floor)>Number(price)){setError(true);return;}
             const operation=String(new FormData(e.currentTarget).get("operation"));
             const daily_limit=Number(new FormData(e.currentTarget).get("daily"));
             if(daily_limit && (operation!=="stats"||floor)){window.alert(lang==="ru"?"Для автопродления выберите статистику и фиксированную цену.":"Auto-renew requires statistics and a fixed price.");return;}

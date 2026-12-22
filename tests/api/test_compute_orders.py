@@ -300,6 +300,7 @@ def test_compute_trading(client, monkeypatch):
         if timeout:
             future = orders.now() + timedelta(seconds=61)
             monkeypatch.setattr(orders, "now", lambda future=future: future)
+            monkeypatch.setattr("app.services.compute_clock.now", lambda future=future: future)
 
             async def sweep():
                 async with SessionLocal.begin() as s:
