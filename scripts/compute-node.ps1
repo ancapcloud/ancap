@@ -7,6 +7,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $root ".venv\Scripts\python.exe"
+$pythonw = Join-Path $root ".venv\Scripts\pythonw.exe"
 $folder = Join-Path $env:LOCALAPPDATA "ANCAP\Compute"
 $file = Join-Path $folder "$Profile.dpapi"
 $user = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -26,6 +27,7 @@ if ($Action -eq "Uninstall") {
 }
 if (!(Test-Path -LiteralPath $python)) { throw "Missing ANCAP virtual environment" }
 if ($Action -eq "Install") {
+    if (!(Test-Path -LiteralPath $pythonw)) { throw "Missing pythonw" }
     if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) { throw "Uninstall this profile before replacing it" }
     $id = [guid]$env:ANCAP_NODE_ID
     $url = [uri]$env:ANCAP_API
@@ -36,9 +38,7 @@ if ($Action -eq "Install") {
     $secret = ConvertTo-SecureString -String ($cfg | ConvertTo-Json -Compress) -AsPlainText -Force
     New-Item -ItemType Directory -Force -Path $folder | Out-Null
     ConvertFrom-SecureString $secret | Set-Content -LiteralPath $file -Encoding ASCII
-    $argsText = '-NoProfile -NonInteractive -WindowStyle Hidden -File "' + $PSCommandPath + '" -Action Run -Profile ' + $Profile
-    $engine = if ($PSVersionTable.PSEdition -eq "Core") { "pwsh.exe" } else { "powershell.exe" }
-    $program = New-ScheduledTaskAction -Execute (Join-Path $PSHOME $engine) -Argument $argsText -WorkingDirectory $root
+    $program = New-ScheduledTaskAction -Execute $pythonw -Argument "-m scripts.compute_node_run --profile $Profile" -WorkingDirectory $root
     $loginTrigger = New-ScheduledTaskTrigger -AtLogOn -User $user.Name
     $watchTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 2)
     $trigger = @($loginTrigger, $watchTrigger)
