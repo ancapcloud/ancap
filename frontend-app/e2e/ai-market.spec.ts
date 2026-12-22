@@ -417,3 +417,93 @@ test("optimizer previews cheaper providers without executing calls",async({page}
   await expect(page.getByText("Reserve €0.18 · 18 ACP")).toBeDisabled();
   expect(spent).toBe(false);
 });
+
+
+test("model team presets copy the task and require new approval without placing an order", async ({ page }) => {
+  const purchaseRequests: string[] = [];
+  const published: Array<{mode: string; steps: Array<{instruction: string}>}> = [];
+  await page.route("**/v1/**", route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const ok = (json: unknown) => route.fulfill({ json });
+    if (path.endsWith("/users/me")) return ok({ id: "buyer", email: "buyer@example.test", display_name: "Buyer" });
+    if (path.endsWith("/workflow-ops")) return ok({ connections: [] });
+    if (path.endsWith("/ai-models")) {
+      return ok([
+        { ...offer, id: "alpha", model: "test-alpha", paid_available: true },
+        { ...offer, id: "beta", model: "test-beta", paid_available: true },
+        { ...offer, id: "gamma", model: "test-gamma", paid_available: true },
+      ]);
+    }
+    if (request.method() === "POST" && path.endsWith("/ai-models/recipes")) {
+      published.push(request.postDataJSON());
+      return ok({ id: "mock-team-recipe" });
+    }
+    if (request.method() === "POST" && path.includes("/ai-models/quotes")) {
+      purchaseRequests.push(path);
+      return route.fulfill({ status: 409, json: { detail: "No purchase expected in this test" } });
+    }
+    return ok([]);
+  });
+
+  await page.goto("/ai/models");
+  const builder = page.locator("#catalog > details").filter({ hasText: "Workflow · 2–5" });
+  await builder.locator("summary").click();
+  const task = builder.getByLabel("Shared task for the models");
+  const compare = builder.getByRole("button", { name: "Compare answers", exact: true });
+  const combine = builder.getByRole("button", { name: "Combine answers", exact: true });
+  const question = "Identify two ways to reduce packaging waste.";
+  await expect(compare).toBeDisabled();
+  await expect(combine).toBeDisabled();
+  await task.fill(question);
+  await compare.click();
+  await expect(builder.getByLabel("Step execution")).toHaveValue("parallel");
+  await expect(builder.getByLabel("Instruction 1")).toHaveValue(question);
+  await expect(builder.getByLabel("Instruction 2")).toHaveValue(question);
+  await expect(builder.getByLabel("Step 1")).toHaveValue("");
+  await expect(builder.getByLabel("Step 2")).toHaveValue("");
+  const reserve = builder.getByRole("button", { name: /^Reserve / });
+  const compareConsent = builder.getByRole("checkbox", { name: /Send each provider only its own instruction/ });
+  await builder.getByLabel("Step 1").selectOption("alpha");
+  await builder.getByLabel("Step 2").selectOption("alpha");
+  await compareConsent.check();
+  await expect(reserve).toBeDisabled();
+  await builder.getByLabel("Step 2").selectOption("beta");
+  await expect(compareConsent).not.toBeChecked();
+  await compareConsent.check();
+  await expect(reserve).toBeEnabled();
+
+  await combine.click();
+  await expect(builder.getByLabel("Step execution")).toHaveValue("synthesis");
+  await expect(builder.getByLabel("Instruction 1")).toHaveValue(question);
+  await expect(builder.getByLabel("Instruction 2")).toHaveValue(question);
+  const synthesisModel = builder.getByLabel("Synthesis model");
+  const synthesisInstruction = builder.getByLabel("Synthesis instruction");
+  await expect(synthesisModel).toHaveValue("");
+  await expect(synthesisInstruction).toHaveValue(/Compare the answers/);
+  await synthesisModel.selectOption("gamma");
+  await synthesisInstruction.fill("Summarize agreements and report any conflicting claims.");
+  const synthesisConsent = builder.getByRole("checkbox", { name: /Forward all answers to the final provider/ });
+  await expect(synthesisConsent).not.toBeChecked();
+  await expect(reserve).toHaveText("Reserve €0.39 · 39 ACP");
+  await expect(reserve).toBeDisabled();
+  const publish = builder.getByRole("button", { name: "Publish by ID" });
+  await synthesisInstruction.fill("x".repeat(480));
+  await synthesisConsent.check();
+  await expect(builder.getByRole("status").filter({hasText: "Shorten the original task"})).toBeVisible();
+  await expect(reserve).toBeDisabled();
+  await expect(publish).toBeDisabled();
+  const verdict = "Summarize agreements and report any conflicting claims.";
+  await synthesisInstruction.fill(verdict);
+  // Editing the draft alone must not replace the previously applied task.
+  await task.fill("A new, unapplied task");
+  await expect(publish).toBeEnabled();
+  page.once("dialog", dialog => dialog.accept());
+  await publish.click();
+  await expect.poll(() => published.length).toBe(1);
+  expect(published[0].mode).toBe("synthesis");
+  expect(published[0].steps.map(step => step.instruction)).toEqual([
+    question, question, "Original task: " + question + "\n\n" + verdict,
+  ]);
+  expect(purchaseRequests).toEqual([]);
+});
