@@ -421,6 +421,7 @@ test("optimizer previews cheaper providers without executing calls",async({page}
 
 test("model team presets copy the task and require new approval without placing an order", async ({ page }) => {
   const purchaseRequests: string[] = [];
+  const published: Array<{mode: string; steps: Array<{instruction: string}>}> = [];
   await page.route("**/v1/**", route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -433,6 +434,10 @@ test("model team presets copy the task and require new approval without placing 
         { ...offer, id: "beta", model: "test-beta", paid_available: true },
         { ...offer, id: "gamma", model: "test-gamma", paid_available: true },
       ]);
+    }
+    if (request.method() === "POST" && path.endsWith("/ai-models/recipes")) {
+      published.push(request.postDataJSON());
+      return ok({ id: "mock-team-recipe" });
     }
     if (request.method() === "POST" && path.includes("/ai-models/quotes")) {
       purchaseRequests.push(path);
@@ -482,5 +487,23 @@ test("model team presets copy the task and require new approval without placing 
   await expect(synthesisConsent).not.toBeChecked();
   await expect(reserve).toHaveText("Reserve €0.39 · 39 ACP");
   await expect(reserve).toBeDisabled();
+  const publish = builder.getByRole("button", { name: "Publish by ID" });
+  await synthesisInstruction.fill("x".repeat(480));
+  await synthesisConsent.check();
+  await expect(builder.getByRole("status").filter({hasText: "Shorten the original task"})).toBeVisible();
+  await expect(reserve).toBeDisabled();
+  await expect(publish).toBeDisabled();
+  const verdict = "Summarize agreements and report any conflicting claims.";
+  await synthesisInstruction.fill(verdict);
+  // Editing the draft alone must not replace the previously applied task.
+  await task.fill("A new, unapplied task");
+  await expect(publish).toBeEnabled();
+  page.once("dialog", dialog => dialog.accept());
+  await publish.click();
+  await expect.poll(() => published.length).toBe(1);
+  expect(published[0].mode).toBe("synthesis");
+  expect(published[0].steps.map(step => step.instruction)).toEqual([
+    question, question, "Original task: " + question + "\n\n" + verdict,
+  ]);
   expect(purchaseRequests).toEqual([]);
 });
