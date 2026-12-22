@@ -95,10 +95,21 @@ developer, web3. The second shop fixture changes the price while leaving
 the delivery date unknown. All cards are invented; no customer unit,
 account credential, order or provider call is involved.
 
-Capture outputs to a local JSON file with keys `single` (one raw answer),
-`team` (two to five independent raw answers), and `synthesis` (one final
-answer). Each raw answer is either the JSON claims array as returned, or
-its raw text. Do not repair malformed model output before scoring.
+Capture outputs to a local JSON file with three keys. Each key maps to
+a list of answers: exactly one for `single`, two to five for `team`, and
+exactly one for `synthesis`. Each answer is either a JSON claims array
+(nested inside the group list) or the original raw text string. Do not
+repair malformed output before scoring. For example, this is a complete
+results file with deliberately partial/malformed answers:
+
+~~~json
+{
+  "single": [[{"field":"old_price_eur","value":"10","sources":["A"]}]],
+  "team": ["not JSON", [{"field":"delivery_date","value":null,"sources":[]}]],
+  "synthesis": ["[]"]
+}
+~~~
+
 Run `python -m scripts.ai_market_benchmark --case shop --results results.json`.
 Correct values require the exact expected source IDs; missing facts,
 invalid JSON, invented fields, incorrect sources and duplicate claims fail
