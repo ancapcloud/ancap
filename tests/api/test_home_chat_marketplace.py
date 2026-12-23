@@ -20,6 +20,7 @@ from app.services.rate_limit import clear_rate_limit_state
 
 GUEST = {"Authorization": ""}
 PAYLOAD = {"messages": [{"role": "user", "content": "What is ANCAP?"}], "lang": "en"}
+GUEST_COOKIE = "ancap_guest_chat"
 
 
 def _headers(ip: str, extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -27,6 +28,10 @@ def _headers(ip: str, extra: dict[str, str] | None = None) -> dict[str, str]:
     if extra:
         headers.update(extra)
     return headers
+
+
+def _clear_guest_cookie(client) -> None:
+    client.cookies.delete(GUEST_COOKIE)
 
 
 async def _fake_fallback(**kwargs: object) -> HomeChatResult:
@@ -38,13 +43,15 @@ async def _no_marketplace(*args: object, **kwargs: object):
 
 
 @pytest.fixture
-def fallback_chat(monkeypatch):
+def fallback_chat(client, monkeypatch):
     clear_rate_limit_state()
+    _clear_guest_cookie(client)
     monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", False)
     monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", _fake_fallback)
     monkeypatch.setattr("app.api.routers.home_chat.answer_with_marketplace", _no_marketplace)
     yield
+    _clear_guest_cookie(client)
     clear_rate_limit_state()
 
 
@@ -111,6 +118,7 @@ def test_fallback_does_not_pay_marketplace_reward(client, fallback_chat):
 
 def test_marketplace_reward_is_paid_by_platform_not_visitor(client, monkeypatch):
     clear_rate_limit_state()
+    _clear_guest_cookie(client)
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
     monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
 
@@ -228,6 +236,7 @@ def test_marketplace_reward_is_paid_by_platform_not_visitor(client, monkeypatch)
 
 def test_guest_cap_also_applies_to_marketplace_answers(client, monkeypatch):
     clear_rate_limit_state()
+    _clear_guest_cookie(client)
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
     listing_id = str(uuid4())
 
@@ -259,6 +268,7 @@ def test_guest_cap_also_applies_to_marketplace_answers(client, monkeypatch):
 
 def test_marketplace_unavailable_uses_fallback_without_reward(client, monkeypatch):
     clear_rate_limit_state()
+    _clear_guest_cookie(client)
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
     monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
     monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", _fake_fallback)
@@ -273,3 +283,178 @@ def test_marketplace_unavailable_uses_fallback_without_reward(client, monkeypatc
     assert response.json()["reply"] == "Fallback answer"
     assert response.json()["provider"] == "openrouter"
     clear_rate_limit_state()
+
+
+def _publish_chat_listing(client, prefix: str) -> str:
+    seller = _register(client, prefix)
+    connection = client.post(
+        "/v1/workflow-ops/connections",
+        headers={"Authorization": seller["Authorization"]},
+        json={
+            "name": "Chat seller model",
+            "kind": "anthropic",
+            "secret": "test-only-provider-credential",
+            "config": {"model": "qwen2.5:3b"},
+        },
+    )
+    assert connection.status_code == 201, connection.text
+    listing = client.post(
+        "/v1/ai-providers",
+        headers={"Authorization": seller["Authorization"]},
+        json={"connection_id": connection.json()["id"], "price_eur": "0.01"},
+    )
+    assert listing.status_code == 201, listing.text
+    listing_id = listing.json()["id"]
+
+    async def publish():
+        async with SessionLocal.begin() as session:
+            row = await session.get(AIProviderListing, listing_id)
+            conn = await session.get(WorkflowConnection, row.connection_id)
+            row.status = "published"
+            row.checked_at = providers.now()
+            row.paid_consent_at = providers.now()
+            row.calls_left = 8
+            row.model = "qwen2.5:3b"
+            row.latency_ms = 1
+            conn.config_json = {**(conn.config_json or {}), "model": "qwen2.5:3b"}
+            platform = await get_or_create_account(session, "system", PLATFORM_ACCOUNT_OWNER_ID)
+            current = (await balance_for_account(session, platform.id, "ACP")).get("ACP") or Decimal("0")
+            needed = Decimal("5.00") if current >= Decimal("5.00") else (Decimal("5.00") - current)
+            await append_event(
+                session,
+                LedgerEventTypeEnum.deposit,
+                "ACP",
+                needed,
+                dst_account_id=platform.id,
+                metadata={"type": "test_home_chat_fund"},
+            )
+
+    asyncio.run(publish())
+    return listing_id
+
+
+def _suspend_listing(listing_id: str) -> None:
+    async def suspend():
+        async with SessionLocal.begin() as session:
+            row = await session.get(AIProviderListing, listing_id)
+            row.status = "suspended"
+
+    asyncio.run(suspend())
+
+
+def test_marketplace_tool_json_is_resolved_to_a_visitor_answer(client, monkeypatch):
+    clear_rate_limit_state()
+    _clear_guest_cookie(client)
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+    listing_id = _publish_chat_listing(client, "chat-lookup")
+    calls: list[str] = []
+
+    async def fake_invoke(secret, model, prompt, *, kind="anthropic"):
+        calls.append(prompt)
+        if len(calls) == 1:
+            return '{"tool":"platform_guide"}'
+        return "ANCAP lets visitors buy defined workflow outputs."
+
+    monkeypatch.setattr("app.services.home_chat_marketplace.invoke", fake_invoke)
+    ip = f"lookup-{uuid4().hex}"
+    response = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
+    _suspend_listing(listing_id)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["provider"] == "marketplace"
+    assert body["reply"] == "ANCAP lets visitors buy defined workflow outputs."
+    assert '{"tool"' not in body["reply"]
+    assert len(calls) == 2
+    assert "Read-only lookup results" in calls[1]
+    clear_rate_limit_state()
+
+
+def test_marketplace_repeated_tool_json_falls_back_without_reward(client, monkeypatch):
+    clear_rate_limit_state()
+    _clear_guest_cookie(client)
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+    monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", _fake_fallback)
+    listing_id = _publish_chat_listing(client, "chat-tool-fallback")
+
+    async def fake_invoke(secret, model, prompt, *, kind="anthropic"):
+        return '{"tool":"search_workflows","query":"short terms"}'
+
+    async def reward_count() -> int:
+        async with SessionLocal() as session:
+            rows = (
+                await session.execute(
+                    select(LedgerEvent).where(LedgerEvent.metadata_["type"].astext == "home_chat_marketplace_reward")
+                )
+            ).scalars().all()
+            return len(rows)
+
+    before = asyncio.run(reward_count())
+    monkeypatch.setattr("app.services.home_chat_marketplace.invoke", fake_invoke)
+    ip = f"tool-fallback-{uuid4().hex}"
+    response = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
+    _suspend_listing(listing_id)
+    assert response.status_code == 200, response.text
+    assert response.json()["provider"] == "openrouter"
+    assert response.json()["reply"] == "Fallback answer"
+    assert asyncio.run(reward_count()) == before
+    clear_rate_limit_state()
+
+
+def test_guest_cap_holds_when_the_client_ip_changes(client, fallback_chat):
+    guest_id = None
+    for _ in range(5):
+        extra = {"Cookie": f"{GUEST_COOKIE}={guest_id}"} if guest_id else None
+        response = client.post(
+            "/v1/home-chat/messages",
+            headers=_headers(f"rotate-{uuid4().hex}", extra),
+            json=PAYLOAD,
+        )
+        assert response.status_code == 200, response.text
+        guest_id = response.cookies.get(GUEST_COOKIE) or guest_id
+        assert guest_id
+    sixth = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(f"rotate-{uuid4().hex}", {"Cookie": f"{GUEST_COOKIE}={guest_id}"}),
+        json=PAYLOAD,
+    )
+    assert sixth.status_code == 403, sixth.text
+    assert sixth.json()["detail"]["code"] == "SIGN_IN_REQUIRED"
+
+
+def test_guest_cap_prefers_cloudflare_ip_over_rotating_forwarded_for(client, fallback_chat):
+    cf_ip = f"cf-{uuid4().hex}"
+    for _ in range(5):
+        response = client.post(
+            "/v1/home-chat/messages",
+            headers=_headers(f"xff-{uuid4().hex}", {"CF-Connecting-IP": cf_ip}),
+            json=PAYLOAD,
+        )
+        assert response.status_code == 200, response.text
+        _clear_guest_cookie(client)
+    sixth = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(f"xff-{uuid4().hex}", {"CF-Connecting-IP": cf_ip}),
+        json=PAYLOAD,
+    )
+    assert sixth.status_code == 403
+    assert sixth.json()["detail"]["code"] == "SIGN_IN_REQUIRED"
+
+
+def test_signed_in_user_is_not_blocked_by_guest_cookie_cap(client, fallback_chat):
+    for _ in range(5):
+        response = client.post(
+            "/v1/home-chat/messages",
+            headers=_headers(f"prelogin-{uuid4().hex}"),
+            json=PAYLOAD,
+        )
+        assert response.status_code == 200, response.text
+    user = _register(client, "chat-after-guest")
+    signed = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(f"signed-{uuid4().hex}", {"Authorization": user["Authorization"]}),
+        json=PAYLOAD,
+    )
+    assert signed.status_code == 200, signed.text
+    assert signed.json()["reply"] == "Fallback answer"

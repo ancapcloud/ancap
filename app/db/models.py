@@ -3879,7 +3879,7 @@ class HomeChatQuota(Base):
     updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
     __table_args__ = (
         CheckConstraint("answer_count >= 0", name="ck_home_chat_quota_count"),
-        CheckConstraint("subject_kind IN ('guest_ip', 'user')", name="ck_home_chat_quota_kind"),
+        CheckConstraint("subject_kind IN ('guest_ip', 'guest_id', 'user')", name="ck_home_chat_quota_kind"),
         UniqueConstraint("subject_kind", "subject_key", "window_key", name="uq_home_chat_quota_subject"),
     )
 

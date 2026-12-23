@@ -12,6 +12,7 @@ from app.db.models import HomeChatQuota
 from app.services.home_chat import HomeChatError
 
 GUEST_KIND = "guest_ip"
+GUEST_ID_KIND = "guest_id"
 USER_KIND = "user"
 GUEST_WINDOW = "lifetime"
 
@@ -29,10 +30,23 @@ def signed_in_limit() -> int:
     return max(0, int(get_settings().home_chat_signed_in_daily_limit or 30))
 
 
-def quota_subject(*, user_id: str | None, ip: str) -> tuple[str, str, str, int]:
+def quota_subjects(
+    *,
+    user_id: str | None,
+    ip: str,
+    guest_id: str | None = None,
+) -> list[tuple[str, str, str, int]]:
     if user_id:
-        return USER_KIND, str(user_id), signed_in_window(), signed_in_limit()
-    return GUEST_KIND, (ip or "unknown").strip().lower()[:80], GUEST_WINDOW, guest_limit()
+        return [(USER_KIND, str(user_id), signed_in_window(), signed_in_limit())]
+    subjects = [(GUEST_KIND, (ip or "unknown").strip().lower()[:80], GUEST_WINDOW, guest_limit())]
+    cookie_key = (guest_id or "").strip().lower()[:80]
+    if cookie_key:
+        subjects.append((GUEST_ID_KIND, cookie_key, GUEST_WINDOW, guest_limit()))
+    return subjects
+
+
+def quota_subject(*, user_id: str | None, ip: str) -> tuple[str, str, str, int]:
+    return quota_subjects(user_id=user_id, ip=ip)[0]
 
 
 async def _lock_subject(session: AsyncSession, kind: str, key: str, window: str) -> None:
@@ -42,13 +56,12 @@ async def _lock_subject(session: AsyncSession, kind: str, key: str, window: str)
     )
 
 
-async def reserve_home_chat_answer(
+async def _load_subject(
     session: AsyncSession,
-    *,
-    user_id: str | None,
-    ip: str,
+    kind: str,
+    key: str,
+    window: str,
 ) -> HomeChatQuota:
-    kind, key, window, limit = quota_subject(user_id=user_id, ip=ip)
     await _lock_subject(session, kind, key, window)
     row = (
         await session.execute(
@@ -71,26 +84,52 @@ async def reserve_home_chat_answer(
         )
         session.add(row)
         await session.flush()
-    if limit <= 0 or row.answer_count >= limit:
-        if user_id:
-            raise HomeChatError(
-                "SIGNED_IN_LIMIT",
-                429,
-                f"You have reached today's chat limit of {limit} answers. Try again tomorrow.",
-            )
-        raise HomeChatError(
-            "SIGN_IN_REQUIRED",
-            403,
-            f"You have used the {limit} guest answers. Sign in to continue.",
-        )
-    row.answer_count += 1
-    await session.flush()
     return row
 
 
-async def release_home_chat_answer(session: AsyncSession, row: HomeChatQuota | None) -> None:
-    if row is None:
+def _limit_error(*, user_id: str | None, limit: int) -> HomeChatError:
+    if user_id:
+        return HomeChatError(
+            "SIGNED_IN_LIMIT",
+            429,
+            f"You have reached today's chat limit of {limit} answers. Try again tomorrow.",
+        )
+    return HomeChatError(
+        "SIGN_IN_REQUIRED",
+        403,
+        f"You have used the {limit} guest answers. Sign in to continue.",
+    )
+
+
+async def reserve_home_chat_answer(
+    session: AsyncSession,
+    *,
+    user_id: str | None,
+    ip: str,
+    guest_id: str | None = None,
+) -> list[HomeChatQuota]:
+    subjects = quota_subjects(user_id=user_id, ip=ip, guest_id=guest_id)
+    rows: list[HomeChatQuota] = []
+    for kind, key, window, limit in sorted(subjects, key=lambda item: (item[0], item[1], item[2])):
+        row = await _load_subject(session, kind, key, window)
+        if limit <= 0 or row.answer_count >= limit:
+            raise _limit_error(user_id=user_id, limit=limit)
+        rows.append(row)
+    for row in rows:
+        row.answer_count += 1
+    await session.flush()
+    return rows
+
+
+async def release_home_chat_answer(
+    session: AsyncSession,
+    rows: HomeChatQuota | list[HomeChatQuota] | None,
+) -> None:
+    if rows is None:
         return
-    if row.answer_count > 0:
-        row.answer_count -= 1
+    pending = rows if isinstance(rows, list) else [rows]
+    for row in pending:
+        if row.answer_count > 0:
+            row.answer_count -= 1
+    if pending:
         await session.flush()
