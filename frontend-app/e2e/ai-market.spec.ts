@@ -423,6 +423,46 @@ test("market quotes a bounded subscription, shows earnings and cancels",async({p
   expect(active).toBe(false);
 });
 
+test("subscription polling reports automatic pauses and final queued run without a purchase",async({page})=>{
+  let phase=0,reads=0,mutations=0;
+  await page.clock.install();
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(req.method()!=="GET" && /\/ai-models\/(?:.*subscriptions|quotes|orders)/.test(path))mutations++;
+    if(path.endsWith("/users/me"))return ok({id:"buyer",email:"sample@example.test"});
+    if(path.endsWith("/keys/account"))return ok(accountKey);
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/subscriptions")){
+      reads++;
+      return ok([{id:"s1",recipe_id:"draft",status:phase?"paused":"active",remaining:1,
+        used_acp:"27",cap_acp:"54",next_at:"2027-01-01",pause_reason:phase?"price":null},
+        {id:"s2",recipe_id:"last-run",status:phase===2?"completed":"active",remaining:phase===2?0:1,
+          used_acp:phase===2?"54":"27",cap_acp:"54",next_at:"2027-01-01"}]);
+    }
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("My publications, subscriptions and earnings").click();
+  await expect(page.getByText("draft · Active")).toBeVisible();
+  await expect(page.getByText("Order budget used / cap · 27.00 / 54.00 ACP")).toHaveCount(2);
+  await expect(page.getByText(/Counts queued orders, not settled payments/)).toHaveCount(2);
+  await expect(page.getByText("Cancel subscription")).toHaveCount(2);
+  phase=1;
+  await page.clock.fastForward(61_000);
+  await expect(page.getByText("draft · Paused")).toBeVisible();
+  await expect(page.getByText("Price changed",{exact:true})).toBeVisible();
+  await expect(page.getByText("Cancel subscription")).toHaveCount(1);
+  phase=2;
+  await page.clock.fastForward(61_000);
+  await expect(page.getByText("last-run · All runs scheduled")).toBeVisible();
+  await expect(page.getByText("Cancel subscription")).toHaveCount(0);
+  await expect(page.getByText("Order budget used / cap · 54.00 / 54.00 ACP")).toBeVisible();
+  await expect(page.getByText("Remaining 0",{exact:true})).toBeVisible();
+  expect(reads).toBeGreaterThanOrEqual(3);
+  expect(mutations).toBe(0);
+});
+
 for (const stale of [false,true]) test("optimizer previews cheaper providers without executing calls" + (stale ? " with stale catalogue" : ""),async({page})=>{
   let spent=false;
   await page.route("**/v1/**",route=>{
