@@ -116,8 +116,17 @@ def test_install_report_is_distinct_from_registered_node(client):
     installed = [row for row in listed["devices"] if row["kind"] == "installed_computer"]
     assert len(installed) == 1
     assert installed[0]["name"] == "WIN-DESK"
+    assert installed[0]["hostname"] == "WIN-DESK"
     assert installed[0]["status"] == "installed_unregistered"
     assert installed[0]["os_name"] == "windows"
+    assert installed[0]["disk_free_gb"] == 40
+    assert installed[0]["memory_mb"] == 16384
+    assert installed[0]["latency_ms"] is None
+    assert installed[0]["earned_acp"] is None
+    assert installed[0]["estimated_acp"] is None
+    assert "register" in installed[0]["actions"]
+    assert "copy_start" in installed[0]["actions"]
+    assert "start-agent.ps1" in installed[0]["start_command"]
     assert installed[0]["last_seen_at"]
     assert not any(row["kind"] == "installer_activity" for row in listed["devices"])
     assert not any(row["kind"] == "compute_node" for row in listed["devices"])
@@ -133,6 +142,14 @@ def test_install_report_is_distinct_from_registered_node(client):
     assert nodes[0]["id"] == node.json()["id"]
     assert nodes[0]["status"] == "registered_never_seen"
     assert nodes[0]["last_seen_at"] is None
+    assert nodes[0]["hostname"] is None
+    assert nodes[0]["latency_ms"] is None
+    assert nodes[0]["disk_free_gb"] is None
+    assert nodes[0]["memory_mb"] is None
+    assert nodes[0]["earned_acp"] == "0.00"
+    assert nodes[0]["estimated_acp"] == "0.00"
+    assert "revoke" in nodes[0]["actions"]
+    assert node.json()["id"] in nodes[0]["start_command"]
     assert len(installed) == 1
     assert installed[0]["name"] == "WIN-DESK"
     assert node.json()["token"] not in str(after)
@@ -183,6 +200,11 @@ def test_registered_node_heartbeat_and_ai_connection(client):
     assert len(nodes) == 1
     assert nodes[0]["status"] == "online"
     assert nodes[0]["last_seen_at"]
+    assert nodes[0]["memory_mb"] == 8192
+    assert nodes[0]["memory_used_mb"] == 2048
+    assert nodes[0]["disk_free_gb"] is None
+    assert nodes[0]["latency_ms"] is None
+    assert any(model["name"] == "Qwen 2.5 3B" for model in nodes[0]["models"])
     kinds = {row["kind"] for row in body["ai"]}
     assert "local_model" in kinds
     assert "ai_connection" in kinds
@@ -200,3 +222,10 @@ def test_registered_node_heartbeat_and_ai_connection(client):
     assert node.json()["token"] not in dumped
     assert body["empty"] is False
     assert body["accounting_rate"] == "1 EUR = 100 ACP"
+
+    revoked = client.delete(f"/v1/compute/nodes/{node_id}", headers=headers)
+    assert revoked.status_code == 204, revoked.text
+    after = client.get("/v1/cabinet/connections", headers=headers).json()
+    revoked_nodes = [row for row in after["devices"] if row["kind"] == "compute_node"]
+    assert revoked_nodes[0]["status"] == "revoked"
+    assert "revoke" not in revoked_nodes[0]["actions"]

@@ -1,6 +1,6 @@
 ## Cabinet devices and AI — 2026-12-23
 
-[x] Signed-in `/dashboard` and `/dashboard/devices` list stored computers, compute nodes, mobile apps, and connected AI from `GET /v1/cabinet/connections`. An installer report is distinct from a registered node. Paid flags stay off. Accounting remains 1 EUR = 100 ACP.
+[x] Signed-in `/dashboard` and `/dashboard/devices` list stored computers, compute nodes, mobile apps, and connected AI from `GET /v1/cabinet/connections`. An installer report is distinct from a registered node. Computer cards show stored hostname, OS, status, last seen, latency, disk, memory, models, and earnings, or unknown when the backend has no signal. Paid flags were not changed. Accounting remains 1 EUR = 100 ACP.
 
 ## Ask ANCAP marketplace chat — 2026-12-23
 

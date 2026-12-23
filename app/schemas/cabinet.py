@@ -16,6 +16,13 @@ CabinetDeviceKind = Literal[
 CabinetAiKind = Literal["ai_connection", "marketplace_model", "local_model"]
 
 
+class CabinetModelPublic(BaseModel):
+    id: str
+    name: str
+    source: str | None = None
+    status: str | None = None
+
+
 class CabinetItemPublic(BaseModel):
     id: str
     name: str
@@ -24,6 +31,18 @@ class CabinetItemPublic(BaseModel):
     last_seen_at: datetime | None = None
     os_name: str | None = None
     detail: str | None = None
+    hostname: str | None = None
+    latency_ms: int | None = None
+    disk_free_gb: float | None = None
+    memory_mb: int | None = None
+    memory_used_mb: int | None = None
+    models: list[CabinetModelPublic] = Field(default_factory=list)
+    earned_acp: str | None = None
+    estimated_acp: str | None = None
+    verified_jobs: int | None = None
+    start_command: str | None = None
+    details_href: str | None = None
+    actions: list[str] = Field(default_factory=list)
 
 
 class CabinetConnectionsPublic(BaseModel):

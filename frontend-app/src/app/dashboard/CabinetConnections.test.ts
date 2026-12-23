@@ -14,6 +14,10 @@ describe("cabinet connections view", () => {
     expect(source).toContain("1 EUR = 100 ACP");
     expect(source).toContain("Установлен, узел не зарегистрирован");
     expect(source).toContain("Зарегистрированный вычислительный узел");
+    expect(source).toContain("unknown");
+    expect(source).toContain("неизвестно");
+    expect(source).toContain("/compute/nodes/");
+    expect(source).toContain("Copy start command");
     expect(page).toContain("CabinetConnections");
     expect(dashboard).toContain("CabinetConnections");
   });

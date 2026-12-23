@@ -35,6 +35,12 @@ An installer report with a hostname is listed as an installed computer that is
 not a registered node. A node is listed only after `POST /v1/compute/nodes`.
 Installer file downloads without a report have no hostname.
 
+Each computer card shows hostname, OS, status, last seen, latency, disk, memory,
+models, and earnings when those values are stored. Missing ping or earnings are
+shown as unknown. The owner can open details, copy a start command without the
+node token, register an unregistered computer at `/ai/models`, and revoke a
+registered node with the existing owner-only `DELETE /v1/compute/nodes/{id}`.
+
 ## API
 
 - `GET /v1/computer-help/catalog` — free catalog plus live earn flags

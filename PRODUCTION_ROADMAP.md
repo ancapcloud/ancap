@@ -1,6 +1,6 @@
 ## Cabinet devices and AI — 2026-12-23
 
-[~] After merge, deploy API and frontend together. Confirm a signed-in cabinet shows stored devices and AI from existing records only. Do not enable `FF_COMPUTE_ORDERS`, `FF_AI_PAID_CALLS`, or `FF_EMBODIED_ADAPTER`. Keep 1 EUR = 100 ACP.
+[~] After merge, deploy API and frontend together. Confirm a signed-in cabinet shows stored devices and AI, including unknown ping or earnings when no signal exists. Do not change `FF_COMPUTE_ORDERS`, `FF_AI_PAID_CALLS`, or `FF_EMBODIED_ADAPTER`. Keep 1 EUR = 100 ACP.
 
 ## Ask ANCAP marketplace model replies — 2026-12-23
 
