@@ -145,3 +145,12 @@ class ComputerHelpManifestPublic(BaseModel):
     files: list[dict[str, str]]
     sources: list[str]
     nodes: list[str]
+
+
+class ComputerHelpNodeRegister(BaseModel):
+    name: str = Field(default="ancap-computer", min_length=1, max_length=64)
+
+
+class ComputerHelpNodeRegistered(BaseModel):
+    id: str
+    token: str

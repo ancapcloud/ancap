@@ -1,3 +1,7 @@
+## Computer-help one command — 2026-12-23
+
+[~] Signed-in `/computer-help` shows one pasteable command per OS. The command downloads ANCAP files, creates the Python environment, installs compute-agent packages, pulls `python:3.12-slim` when Docker is already present, registers the computer, and starts the agent. The node token stays on the computer and is not shown on the page. Python, Docker Engine/Desktop, and optional Ollama are not installed by the command. Computer help stays free. `1 EUR = 100 ACP`. `FF_EMBODIED_ADAPTER` stays off. Do not merge or deploy until asked.
+
 ## Cabinet devices and AI — 2026-12-23
 
 [x] Signed-in `/dashboard` and `/dashboard/devices` list stored computers, compute nodes, mobile apps, and connected AI from `GET /v1/cabinet/connections`. An installer report is distinct from a registered node. Computer cards show stored hostname, OS, status, last seen, latency, disk, memory, models, and earnings, or unknown when the backend has no signal. Paid flags were not changed. Accounting remains 1 EUR = 100 ACP.

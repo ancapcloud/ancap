@@ -42,7 +42,28 @@ fail() {
 }
 
 progress() {
-  echo "[$1/7] $2"
+  echo "[$1/8] $2"
+}
+
+agent_api() {
+  case "$API" in
+    *127.0.0.1*|*localhost*|*\[::1\]*)
+      printf '%s\n' "${API%/v1}"
+      ;;
+    *)
+      printf '%s\n' "https://ancap.cloud"
+      ;;
+  esac
+}
+
+node_name() {
+  local raw
+  raw="$(hostname 2>/dev/null || echo ancap-computer)"
+  raw="$(printf '%s' "$raw" | tr -cd 'A-Za-z0-9._-' | cut -c1-64)"
+  if [[ -z "$raw" ]]; then
+    raw="ancap-computer"
+  fi
+  printf '%s\n' "$raw"
 }
 
 sha256_file() {
@@ -92,17 +113,19 @@ Will install:
   - Python virtual environment in ${DEST}/.venv
   - Compute-agent packages from requirements-compute-agent.txt
   - Computer-help check, cleanup, and report helpers
-  - Start scripts that wait for ANCAP_NODE_ID and ANCAP_NODE_TOKEN from the site
+  - python:3.12-slim when Docker is already installed
+  - Compute-node registration for the signed-in account
+  - Agent start using the node token stored only in ${DEST}
   - uninstall.sh so you can remove this install later
 Will not:
   - Read wallet seeds, SSH keys, browser passwords, or other credentials
   - Add autostart unless you later pass --enable-autostart YES
   - Add hidden services or remote control
-  - Register a compute node until you sign in and paste the one-time token
-Still needed from you:
-  - Python 3.12 if it is missing
-  - Docker, only if this computer will run compute jobs
-  - Sign in at https://ancap.cloud/ai/models and register this computer
+  - Print or publish the node token
+Cannot do automatically:
+  - Install Python if no Python 3 is present
+  - Install Docker Desktop or Docker Engine
+  - Install optional Ollama or download a local model
 EOF
 )
 printf '%s\n' "$PLAN"
@@ -144,7 +167,7 @@ if ! command -v curl >/dev/null 2>&1; then
   fail "curl is required to download ANCAP files."
 fi
 if ! command -v docker >/dev/null 2>&1; then
-  echo "Docker is not installed. The ANCAP client files will still be installed. Install Docker later if this computer will run compute jobs."
+  echo "Docker is not installed. The ANCAP client and agent will still start. Isolated compute jobs need Docker later."
 fi
 
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/ancap-install-${CODE}.XXXXXX")"
@@ -235,11 +258,9 @@ progress 6 "Creating the Python environment and installing packages"
 "$DEST/.venv/bin/python" -m pip install -r "$DEST/requirements-compute-agent.txt"
 
 cat >"$DEST/ancap-env.example" <<EOF
-# Copy values from https://ancap.cloud/ai/models after you register this computer.
-# Do not paste these values into chats or commit them.
-export ANCAP_API="https://ancap.cloud"
-export ANCAP_NODE_ID="ID"
-export ANCAP_NODE_TOKEN="TOKEN"
+# The install command writes node credentials to node.env on this computer.
+# Do not paste those values into chats or commit them.
+export ANCAP_API="$(agent_api)"
 export ANCAP_ISOLATED=1
 EOF
 
@@ -247,8 +268,14 @@ cat >"$DEST/start-agent.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
+if [[ -f "$ROOT/node.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  . "$ROOT/node.env"
+  set +a
+fi
 if [[ -z "${ANCAP_NODE_ID:-}" || -z "${ANCAP_NODE_TOKEN:-}" ]]; then
-  echo "Set ANCAP_NODE_ID and ANCAP_NODE_TOKEN from https://ancap.cloud/ai/models first." >&2
+  echo "This install has no local node credentials yet. Re-run the personal install command." >&2
   exit 2
 fi
 export ANCAP_API="${ANCAP_API:-https://ancap.cloud}"
@@ -284,7 +311,61 @@ echo "ANCAP uninstall finished successfully."
 EOF
 chmod +x "$DEST/uninstall.sh"
 
-progress 7 "Finishing"
+progress 7 "Preparing Docker, registering this computer, and starting the agent"
+if command -v docker >/dev/null 2>&1; then
+  if docker pull python:3.12-slim; then
+    echo "Pulled python:3.12-slim."
+  else
+    echo "Docker is installed, but python:3.12-slim could not be pulled. Isolated compute jobs need that image."
+  fi
+else
+  echo "Docker is not installed. The ANCAP client and agent will still start. Isolated compute jobs need Docker later."
+fi
+
+AGENT_API="$(agent_api)"
+NODE_FILE="$DEST/node.env"
+if [[ -f "$NODE_FILE" ]] && grep -q '^ANCAP_NODE_ID=' "$NODE_FILE" && grep -q '^ANCAP_NODE_TOKEN=' "$NODE_FILE"; then
+  echo "Reusing the compute node already registered on this computer."
+else
+  NODE_JSON="$WORKDIR/node.json"
+  if ! curl -fsSL -X POST "$API/computer-help/nodes" \
+    -H "Content-Type: application/json" \
+    -H "X-Computer-Help-Code: $CODE" \
+    -H "X-Computer-Help-Token: $TOKEN" \
+    -d "{\"name\":\"$(node_name)\"}" \
+    -o "$NODE_JSON"; then
+    fail "Could not register this computer with the personal install command."
+  fi
+  "$PYTHON" - "$NODE_JSON" "$NODE_FILE" "$AGENT_API" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+node_id = str(payload.get("id") or "").strip()
+token = str(payload.get("token") or "").strip()
+if not node_id or not token:
+    raise SystemExit("Node registration did not return credentials")
+path = Path(sys.argv[2])
+path.write_text(
+    "\n".join(
+        [
+            f'ANCAP_API="{sys.argv[3]}"',
+            f'ANCAP_NODE_ID="{node_id}"',
+            f'ANCAP_NODE_TOKEN="{token}"',
+            "ANCAP_ISOLATED=1",
+            "",
+        ]
+    ),
+    encoding="utf-8",
+)
+os.chmod(path, 0o600)
+print(f"Registered compute node {node_id}")
+PY
+fi
+
+progress 8 "Finishing"
 if [[ "$ENABLE_AUTOSTART" == "YES" ]]; then
   if [[ "$OS_NAME" == "macos" ]]; then
     mkdir -p "${HOME}/Library/LaunchAgents"
@@ -318,6 +399,8 @@ fi
 
 echo "ANCAP install finished successfully."
 echo "Installed in $DEST"
-echo "Next: sign in, register this computer, then run $DEST/start-agent.sh"
+echo "The node token stays in $DEST/node.env and is not printed."
 echo "To uninstall later: bash $DEST/uninstall.sh --confirm YES"
 bash "$DEST/helper.sh" --api "$API" --code "$CODE" --token "$TOKEN" --os "$OS_NAME" --target computer
+echo "Starting the ANCAP agent. Keep this window open."
+exec bash "$DEST/start-agent.sh"

@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy import desc, select
 
-from app.api.deps import DbSession, get_current_user_id, require_auth
+from app.api.deps import CommittedDbSession, DbSession, get_current_user_id, require_auth
 from app.db.models import ComputerHelpCommand, ComputerHelpReport, ComputerHelpUsage
 from app.schemas.computer_help import (
     ComputerHelpCatalogPublic,
@@ -16,12 +16,15 @@ from app.schemas.computer_help import (
     ComputerHelpCleanupPreviewRequest,
     ComputerHelpManifestPublic,
     ComputerHelpMePublic,
+    ComputerHelpNodeRegister,
+    ComputerHelpNodeRegistered,
     ComputerHelpOrderCreate,
     ComputerHelpOrderPublic,
     ComputerHelpReportCreate,
     ComputerHelpReportPublic,
     ComputerHelpUsagePublic,
 )
+from app.services.rate_limit import enforce_rate_limit
 from app.services import computer_help as svc
 
 router = APIRouter(prefix="/computer-help", tags=["Computer Help"])
@@ -261,6 +264,21 @@ async def computer_help_file(
         details={"file": name},
     )
     return Response(content=payload, media_type=media)
+
+
+@router.post("/nodes", response_model=ComputerHelpNodeRegistered, status_code=201)
+async def computer_help_register_node(
+    body: ComputerHelpNodeRegister,
+    session: CommittedDbSession,
+    response: Response,
+    command: ComputerHelpCommand = Depends(require_computer_help_token),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    await enforce_rate_limit(
+        key=f"computer-help-node:{command.user_id}", limit=10, window_seconds=60
+    )
+    registered = await svc.register_node_for_command(session, command, body.name)
+    return ComputerHelpNodeRegistered(**registered)
 
 
 @router.get("/manifest", response_model=ComputerHelpManifestPublic)

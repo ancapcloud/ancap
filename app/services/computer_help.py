@@ -65,18 +65,14 @@ INSTALL_README = """ANCAP client install
 This folder was created by a personal ANCAP install command.
 It contains the compute-agent files needed to connect this computer to ANCAP.
 
-Next steps:
-1. Install Python 3.12 if it is missing.
-2. Install Docker only if this computer will run compute jobs.
-3. Sign in at https://ancap.cloud/ai/models and register this computer.
-4. Set ANCAP_NODE_ID and ANCAP_NODE_TOKEN from that page.
-5. Run start-agent.sh on Linux/macOS or start-agent.ps1 on Windows.
+The install command downloads these files, creates the Python environment,
+installs compute-agent packages, pulls python:3.12-slim when Docker is already
+available, registers this computer for the signed-in account, and starts the
+agent. Keep that window open. The node token is stored only in this folder.
 
-Connecting unused capacity uses that same existing node flow. Paid compute
-orders stay behind FF_COMPUTE_ORDERS. This install does not invent payouts.
-
-The install does not store node tokens, wallet seeds, or other credentials.
-It does not add autostart or remote control.
+Paid compute orders stay behind FF_COMPUTE_ORDERS. This install does not
+invent payouts. Wallet seeds and other credentials are not collected.
+Autostart and remote control are not added.
 """
 FORBIDDEN_PATH_MARKERS = (
     "documents",
@@ -143,7 +139,7 @@ def earning_status() -> dict[str, Any]:
         "paid_compute_orders_available": compute_orders,
         "blockers": blockers,
         "note": (
-            "Connect the computer through the existing ANCAP node flow. "
+            "The install command registers this computer and starts the agent. "
             "This page does not invent payouts. Earnings appear only after the "
             "existing compute marketplace records verified work."
         ),
@@ -178,13 +174,15 @@ def catalog() -> dict[str, Any]:
         "charge_acp": str(charge_acp()),
         "accounting_rate": "1 EUR = 100 ACP",
         "includes": [
-            "A unique install command and installer file for Windows, Linux, or macOS",
+            "One unique install command for Windows, Linux, or macOS",
             "ANCAP client files downloaded from the ANCAP server and nodes",
             "Python virtual environment and compute-agent packages in the ANCAP folder",
+            "Docker image pull when Docker is already installed",
+            "Compute-node registration for the signed-in account, with the token kept only on this computer",
+            "Agent start after install",
             "Check of what is needed for normal operation",
             "Cleanup preview with explicit confirmation",
             "Short status report",
-            "The existing ANCAP node flow to connect this computer and offer unused capacity",
         ],
         "safety": [
             "The install command and installer file print what will be installed before writing files",
@@ -194,14 +192,16 @@ def catalog() -> dict[str, Any]:
             "The helper runs only when the owner starts the command",
             "No remote takeover, hidden persistence, or credential harvesting",
         ],
-        "commands_note": "Each signed-in user receives a unique command so usage can be analyzed. Computer help itself is free.",
+        "commands_note": "Each signed-in user receives one unique command so usage can be analyzed. Paste it once. Computer help itself is free.",
         "earn": earning_status(),
         "installs": [
             "ANCAP compute-agent client files",
             "Python virtual environment in ~/.ancap or %LOCALAPPDATA%\\ANCAP",
             "Compute-agent Python packages",
+            "python:3.12-slim when Docker is already installed",
+            "Compute-node registration for the signed-in account",
             "Computer-help check, cleanup, and report helpers",
-            "Start scripts that wait for the owner to paste node ID and token from the site",
+            "Agent start using the local node token",
         ],
     }
 
@@ -346,7 +346,8 @@ Write-Host 'ANCAP full install for Windows'
 Write-Host 'This command downloads ANCAP client files from the ANCAP server and nodes.'
 Write-Host 'Destination: %LOCALAPPDATA%\\ANCAP'
 Write-Host 'Will install: compute-agent files, a Python virtual environment, compute-agent packages, and computer-help helpers.'
-Write-Host 'Will not: harvest credentials, add autostart, or enable remote control.'
+Write-Host 'Will also: pull python:3.12-slim if Docker is present, register this computer, and start the agent.'
+Write-Host 'Will not: harvest credentials, add autostart, enable remote control, or print the node token.'
 $Work = Join-Path $env:TEMP ("ancap-install-" + $Code)
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 function Get-AncapFile([string]$Name, [string]$OutFile) {{
@@ -372,7 +373,8 @@ echo "ANCAP full install for $OS_NAME"
 echo "This command downloads ANCAP client files from the ANCAP server and nodes."
 echo "Destination: $HOME/.ancap"
 echo "Will install: compute-agent files, a Python virtual environment, compute-agent packages, and computer-help helpers."
-echo "Will not: harvest credentials, add autostart, or enable remote control."
+echo "Will also: pull python:3.12-slim if Docker is present, register this computer, and start the agent."
+echo "Will not: harvest credentials, add autostart, enable remote control, or print the node token."
 WORKDIR="${{TMPDIR:-/tmp}}/ancap-install-$CODE"
 mkdir -p "$WORKDIR"
 download() {{
@@ -667,6 +669,26 @@ async def save_report(
         details={"report_id": str(row.id), "summary": evaluated["summary"]},
     )
     return row
+
+
+async def register_node_for_command(
+    session: AsyncSession,
+    command: ComputerHelpCommand,
+    name: str,
+) -> dict[str, str]:
+    from app.services import compute_queue as queue
+
+    cleaned = (name or "").strip()[:64] or "ancap-computer"
+    registered = await queue.register(session, str(command.user_id), cleaned)
+    await record_usage(
+        session,
+        user_id=str(command.user_id),
+        action="node_registered",
+        source="command",
+        command=command,
+        details={"node_id": str(registered["id"]), "name": cleaned},
+    )
+    return {"id": str(registered["id"]), "token": str(registered["token"])}
 
 
 async def require_access(session: AsyncSession, user_id: str, *, api_base: str = "") -> ComputerHelpOrder:

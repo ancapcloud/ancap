@@ -67,6 +67,7 @@ def test_computer_help_routes_registered():
     assert "/v1/computer-help/installer/{os_name}" in paths
     assert "/v1/computer-help/files/{name}" in paths
     assert "/v1/computer-help/reports" in paths
+    assert "/v1/computer-help/nodes" in paths
 
 
 def test_catalog_is_free_and_reports_earn_blockers(client):
@@ -145,6 +146,9 @@ def test_free_access_issues_unique_commands_without_charge(client):
     assert "computer-help/install/windows" in body_a["commands"]["windows"]
     assert "computer-help/install/linux" in body_a["commands"]["linux"]
     assert "computer-help/install/macos" in body_a["commands"]["macos"]
+    for os_name in ("windows", "linux", "macos"):
+        assert "ANCAP_NODE_TOKEN" not in body_a["commands"][os_name]
+        assert "ancap-master.zip" not in body_a["commands"][os_name]
     assert _user_balance(client, user_a["id"], headers_a) == Decimal("0")
     assert _user_balance(client, user_b["id"], headers_b) == Decimal("0")
 
@@ -155,6 +159,8 @@ def test_free_access_issues_unique_commands_without_charge(client):
     assert "install_client.sh" in install.text
     assert "$HOME/.ancap" in install.text
     assert "Will install:" in install.text
+    assert "register this computer" in install.text
+    assert "print the node token" in install.text
     assert '"$@"' in install.text
     assert "computer-help/files/" in install.text
     assert "api.ancap.cloud" in install.text or "computer-help/files/" in install.text
@@ -367,7 +373,8 @@ def test_extracted_bundle_can_import_compute_agent_modules(tmp_path):
             "from scripts.compute_models import discover",
             "from scripts.compute_tasks import COUNT_PROGRAM",
             "from scripts.compute_agent import MODELS",
-            "assert SAMPLE and COUNT_PROGRAM and MODELS and discover and word_counts('ANCAP')",
+            "assert SAMPLE and COUNT_PROGRAM and MODELS and word_counts('ANCAP')",
+            "assert isinstance(discover(), list)",
         ]
     )
     result = subprocess.run(
@@ -403,6 +410,9 @@ def test_linux_install_dry_run_shows_plan_and_writes_nothing(tmp_path):
     assert "ANCAP install plan" in result.stdout
     assert "Will install:" in result.stdout
     assert "Will not:" in result.stdout
+    assert "Compute-node registration" in result.stdout
+    assert "Cannot do automatically:" in result.stdout
+    assert "ancap-master.zip" not in result.stdout
     assert "uninstall.sh" in result.stdout
     assert "Dry run only" in result.stdout
     assert not (tmp_path / ".ancap").exists()
@@ -463,6 +473,8 @@ def test_generated_linux_installer_is_self_contained_and_dry_runs(client, tmp_pa
     assert result.returncode == 0, result.stderr
     assert body["commands"]["command_code"] in result.stdout
     assert "ANCAP install plan" in result.stdout
+    assert "computer-help/nodes" in path.read_text(encoding="utf-8")
+    assert "ANCAP_NODE_TOKEN" not in body["commands"]["linux"]
     assert "Dry run only" in result.stdout
     windows = client.get("/v1/computer-help/installer/windows", headers=headers)
     assert windows.status_code == 200, windows.text
@@ -503,3 +515,55 @@ def test_linux_uninstall_requires_yes_and_keeps_documents(tmp_path):
     assert "ANCAP uninstall finished successfully." in ok.stdout
     assert not dest.exists()
     assert keep.read_text(encoding="utf-8") == "keep me"
+
+
+def test_command_registers_node_without_publishing_token(client):
+    user, headers = _register_user(client)
+    order = client.post(
+        "/v1/computer-help/orders",
+        json={"target": "computer"},
+        headers=headers,
+    )
+    assert order.status_code == 201, order.text
+    body = order.json()
+    linux = body["commands"]["linux"]
+    query = linux.split("install/linux?", 1)[1].split("'", 1)[0]
+    code = body["commands"]["command_code"]
+    token = query.split("token=", 1)[1]
+
+    guest = client.post(
+        "/v1/computer-help/nodes",
+        json={"name": "office-pc"},
+        headers={"Authorization": ""},
+    )
+    assert guest.status_code == 401, guest.text
+
+    registered = client.post(
+        "/v1/computer-help/nodes",
+        json={"name": "office-pc"},
+        headers={
+            "Authorization": "",
+            "X-Computer-Help-Code": code,
+            "X-Computer-Help-Token": token,
+        },
+    )
+    assert registered.status_code == 201, registered.text
+    node = registered.json()
+    assert node["id"]
+    assert node["token"]
+    assert node["token"] not in linux
+    assert node["token"] not in body["commands"]["windows"]
+    assert node["token"] not in body["commands"]["macos"]
+
+    mine = client.get("/v1/compute/nodes", headers=headers)
+    assert mine.status_code == 200, mine.text
+    assert any(item["id"] == node["id"] for item in mine.json())
+
+    me = client.get("/v1/computer-help/me", headers=headers)
+    assert me.status_code == 200, me.text
+    payload = me.json()
+    dumped = str(payload)
+    assert node["token"] not in dumped
+    actions = {row["action"] for row in payload["usage"]}
+    assert "node_registered" in actions
+    assert _user_balance(client, user["id"], headers) == Decimal("0")

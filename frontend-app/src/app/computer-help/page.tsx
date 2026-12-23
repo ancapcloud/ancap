@@ -11,26 +11,25 @@ const copy = {
   ru: {
     title: "Помощь с компьютером и сервером",
     lead: "Бесплатно: полная установка ANCAP на компьютер или сервер, проверка того, что нужно для нормальной работы, очистка и краткий отчёт. На остальной платформе по-прежнему 1 EUR = 100 ACP.",
-    start: "Получить бесплатные команды",
-    starting: "Выдаём команды…",
-    signIn: "Войти, чтобы получить команды",
+    start: "Получить бесплатную команду",
+    starting: "Выдаём команду…",
+    signIn: "Войти, чтобы получить команду",
     computer: "Компьютер",
     server: "Сервер",
-    commands: "Ваши команды и установщики",
-    commandsLead: "Команда и файл установщика уникальны для вашего аккаунта. Скачайте файл и запустите его сами. Установщик показывает план, проверяет SHA-256 и скачивает файлы ANCAP с сервера или зеркала в ~/.ancap или %LOCALAPPDATA%\\ANCAP.",
-    download: "Скачать установщик",
-    runFile: "Запуск",
+    commands: "Одна команда для этой машины",
+    commandsLead: "Вставьте команду своего аккаунта один раз. Она скачивает файлы ANCAP, создаёт окружение Python, ставит пакеты, при наличии Docker скачивает python:3.12-slim, регистрирует компьютер и запускает агента. Токен узла остаётся только на этом компьютере и на странице не показывается.",
     windows: "Windows",
     linux: "Linux",
     macos: "macOS",
+    cannot: "Команда не ставит Python, Docker Desktop или Docker Engine, если их нет, и не ставит необязательную Ollama.",
+    keepOpen: "Окно не закрывайте, пока агент работает.",
     check: "Проверить требования",
     cleanup: "Показать безопасную очистку",
     report: "Последний отчёт",
     usage: "Использование",
     safety: "Установка сначала показывает, что будет установлено. Очистка сначала показывает список и ждёт YES. Документы и учётные данные не читаются и не удаляются. Автозапуск и удалённое управление не добавляются.",
     earn: "Подключить этот компьютер и получать доход с неиспользуемой мощности",
-    earnLead: "После установки откройте существующий путь ANCAP для вычислительных узлов. Страница не обещает выплат: доход появляется только если существующий рынок запишет проверенную работу.",
-    earnOpen: "Открыть подключение компьютера",
+    earnLead: "Команда регистрирует компьютер и запускает агента. Страница не обещает выплат: доход появляется только если существующий рынок запишет проверенную работу.",
     flags: "Текущие флаги",
     computeOn: "Платные вычислительные заказы включены.",
     computeOff: "Платные вычислительные заказы выключены: FF_COMPUTE_ORDERS = false.",
@@ -42,26 +41,25 @@ const copy = {
   en: {
     title: "Computer and server help",
     lead: "Free: a full ANCAP install on a computer or server, a check of what normal operation needs, cleanup, and a short status report. The rest of the platform still uses 1 EUR = 100 ACP.",
-    start: "Get free install commands",
-    starting: "Issuing commands…",
-    signIn: "Sign in to get commands",
+    start: "Get the free install command",
+    starting: "Issuing command…",
+    signIn: "Sign in to get the command",
     computer: "Computer",
     server: "Server",
-    commands: "Your commands and installers",
-    commandsLead: "The command and installer file are unique to your account. Download the file and run it yourself. The installer shows the plan, checks SHA-256, and downloads ANCAP files from the server or a listed mirror into ~/.ancap or %LOCALAPPDATA%\\ANCAP.",
-    download: "Download installer",
-    runFile: "Run",
+    commands: "One command for this machine",
+    commandsLead: "Paste your account command once. It downloads ANCAP files, creates the Python environment, installs packages, pulls python:3.12-slim when Docker is already present, registers this computer, and starts the agent. The node token stays only on this computer and is not shown on this page.",
     windows: "Windows",
     linux: "Linux",
     macos: "macOS",
+    cannot: "The command does not install Python, Docker Desktop, or Docker Engine when they are missing, and it does not install optional Ollama.",
+    keepOpen: "Keep the window open while the agent is running.",
     check: "Check requirements",
     cleanup: "Show safe cleanup",
     report: "Latest report",
     usage: "Usage",
     safety: "The install prints what will be installed first. Cleanup shows the list first and waits for YES. Documents and credentials are not read or deleted. Autostart and remote takeover are not added.",
     earn: "Connect this computer and earn from unused capacity",
-    earnLead: "After install, open the existing ANCAP compute-node flow. This page does not promise payouts. Earnings appear only if the existing marketplace records verified work.",
-    earnOpen: "Open computer connection",
+    earnLead: "The command registers this computer and starts the agent. This page does not promise payouts. Earnings appear only if the existing marketplace records verified work.",
     flags: "Current flags",
     computeOn: "Paid compute orders are on.",
     computeOff: "Paid compute orders are off: FF_COMPUTE_ORDERS = false.",
@@ -110,23 +108,7 @@ export default function ComputerHelpPage() {
   }
 
   const commands = me?.latest_order?.commands;
-  const installers = me?.latest_order?.installers;
   const earn = me?.earn || catalog?.earn;
-
-  async function downloadInstaller(os: "windows" | "linux" | "macos") {
-    setError("");
-    try {
-      const file = await computerHelp.downloadInstaller(os);
-      const url = URL.createObjectURL(file.blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = file.filename;
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Installer download failed");
-    }
-  }
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
@@ -161,19 +143,12 @@ export default function ComputerHelpPage() {
           <section className="mt-8 space-y-4">
             <h2 className="text-xl font-semibold">{text.commands}</h2>
             <p className="text-sm text-white/65">{text.commandsLead}</p>
+            <p className="text-sm text-white/65">{text.cannot}</p>
+            <p className="text-sm text-white/65">{text.keepOpen}</p>
             <p className="font-mono text-xs text-white/50">{commands.command_code}</p>
             {(["windows", "linux", "macos"] as const).map((os) => (
               <article key={os} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                 <div className="text-sm font-semibold">{text[os]}</div>
-                {installers?.[os] ? (
-                  <div className="mt-3 space-y-2">
-                    <p className="font-mono text-xs text-white/70">{installers[os].filename}</p>
-                    <button type="button" className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950" onClick={() => void downloadInstaller(os)}>
-                      {text.download}
-                    </button>
-                    <p className="text-xs text-white/55">{text.runFile}: <span className="font-mono">{installers[os].run}</span></p>
-                  </div>
-                ) : null}
                 <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs text-white/80">{commands[os]}</pre>
               </article>
             ))}
@@ -217,9 +192,6 @@ export default function ComputerHelpPage() {
           ) : (
             <p className="mt-3 text-sm text-white/65">{text.noPayout}</p>
           )}
-          <Link href="/ai/models" className="mt-4 inline-flex rounded-full border border-white/15 px-4 py-2 text-sm">
-            {text.earnOpen}
-          </Link>
         </section>
 
         {check ? (

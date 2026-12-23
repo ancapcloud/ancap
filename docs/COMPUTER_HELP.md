@@ -1,20 +1,26 @@
 # Computer and server help
 
-`/computer-help` is free. A signed-in person can run a setup check, preview cleanup,
-save a short status report, and receive a unique Windows, Linux, or macOS install
-command and installer file. There is no 1 EUR / 100 ACP charge and no paid order
-gate before the installer.
+`/computer-help` is free. A signed-in person receives one unique Windows, Linux,
+or macOS install command. Pasting that command once downloads the ANCAP client,
+creates the Python environment, installs compute-agent packages, pulls
+`python:3.12-slim` when Docker is already present, registers this computer for
+the signed-in account, and starts the agent. There is no 1 EUR / 100 ACP charge
+and no paid order gate before the installer.
 
 Each account still gets a unique `command_code` and token so usage can be
 attributed. The installer is started by the owner, verifies SHA-256 checksums,
 and does not harvest credentials, hide itself, or enable remote control.
+The compute-node token is written only to the local ANCAP folder. It is not
+shown on `/computer-help` and is not placed in the pasteable command.
+
+The command cannot install Python when no Python 3 is present, cannot install
+Docker Desktop or Docker Engine, and does not install optional Ollama.
 
 ## Earn from unused capacity
 
-After install, the owner connects the computer through the existing ANCAP node
-flow at `/ai/models` (`POST /v1/compute/nodes`). The owner pastes
-`ANCAP_NODE_ID` and `ANCAP_NODE_TOKEN`, then starts the agent. Node registration
-does not require `FF_COMPUTE_ORDERS`.
+The install command registers the computer through the existing compute-node
+service (`POST /v1/compute/nodes` equivalent, authenticated by the personal
+computer-help command). Node registration does not require `FF_COMPUTE_ORDERS`.
 
 Offering paid marketplace work requires `FF_COMPUTE_ORDERS`. Paid AI workflow
 calls require `FF_AI_PAID_CALLS`. Both flags default to false. Computer help
@@ -32,20 +38,22 @@ install reports, installer downloads without a report, mobile app registrations,
 hosted AI connections, marketplace listings, and local models reported by a node.
 
 An installer report with a hostname is listed as an installed computer that is
-not a registered node. A node is listed only after `POST /v1/compute/nodes`.
-Installer file downloads without a report have no hostname.
+not a registered node until the command finishes node registration. A node is
+listed after the install command registers it.
 
 Each computer card shows hostname, OS, status, last seen, latency, disk, memory,
 models, and earnings when those values are stored. Missing ping or earnings are
 shown as unknown. The owner can open details, copy a start command without the
-node token, register an unregistered computer at `/ai/models`, and revoke a
-registered node with the existing owner-only `DELETE /v1/compute/nodes/{id}`.
+node token, and revoke a registered node with the existing owner-only
+`DELETE /v1/compute/nodes/{id}`.
 
 ## API
 
 - `GET /v1/computer-help/catalog` — free catalog plus live earn flags
 - `GET /v1/computer-help/me` — issues unique commands for a signed-in user
 - `POST /v1/computer-help/orders` — free enrollment, no ledger debit
+- `POST /v1/computer-help/nodes` — installer registers a compute node; the token
+  is returned only to that installer request
 - `GET /v1/computer-help/installer/{os}` — refused without a session or personal token
 - `GET /v1/cabinet/connections` — signed-in list of stored devices and AI
 
