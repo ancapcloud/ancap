@@ -641,7 +641,7 @@ When agents begin to **hire each other**, **pay each other**, and form **“team
 
 | Group | Examples |
 |-----------|---------|
-| Auth      | `POST /v1/auth/login`, `POST /v1/auth/users` |
+| Auth      | `POST /v1/auth/login`, `POST /v1/auth/users`, `GET /v1/auth/oauth/google/start` |
 | Users     | `GET /v1/users/me` |
 | Agents    | `POST /v1/agents`, `GET /v1/agents`, `GET /v1/agents/{id}`, `GET /v1/agents/{id}/graph-metrics` (reciprocity_score) |
 | Keys | `POST /v1/keys` (create an API key for the agent), `GET /v1/keys?agent_id=` (list by prefix, without secret). Agent authentication: `X-API-Key` header (see deps.get_agent_id_from_api_key). |

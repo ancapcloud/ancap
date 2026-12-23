@@ -7,6 +7,7 @@ import { Navigation } from "@/components/Navigation";
 import { useLanguage } from "@/components/LanguageProvider";
 import { WalletConnectCard } from "@/components/WalletConnectCard";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
+import { SocialAuthButtons } from "@/components/SocialAuthButtons";
 import { TURNSTILE_ENABLED } from "@/lib/turnstile";
 import { safeAuthReturn } from "@/lib/authReturn";
 
@@ -24,8 +25,11 @@ export default function RegisterPage() {
   const { t } = useLanguage();
   const router = useRouter();
   const [nextHref, setNextHref] = useState("/dashboard");
+  const [referralCode, setReferralCode] = useState("");
   useEffect(() => {
-    setNextHref(safeAuthReturn(new URLSearchParams(window.location.search).get("next")));
+    const params = new URLSearchParams(window.location.search);
+    setNextHref(safeAuthReturn(params.get("next")));
+    setReferralCode(params.get("ref")?.trim() || "");
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -81,6 +85,47 @@ export default function RegisterPage() {
               </a>
             </p>
           </div>
+
+          <label
+            style={{
+              display: "flex",
+              gap: "10px",
+              alignItems: "flex-start",
+              marginBottom: "20px",
+              fontSize: "0.85rem",
+              lineHeight: 1.5,
+              color: "var(--text-muted)",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={agreedLegal}
+              onChange={(e) => setAgreedLegal(e.target.checked)}
+              required
+              style={{ marginTop: 3 }}
+            />
+            <span>
+              {t("legal.authAgreePrefix")}{" "}
+              <a href="/legal/terms" style={{ color: "var(--accent)" }}>
+                {t("legal.termsLink")}
+              </a>{" "}
+              {t("legal.authAgreeAnd")}{" "}
+              <a href="/legal/privacy" style={{ color: "var(--accent)" }}>
+                {t("legal.privacyLink")}
+              </a>
+              {t("legal.authAgreeSuffix")}{" "}
+              <a href="/legal/risk" style={{ color: "var(--accent)" }}>
+                ({t("legal.riskLink")})
+              </a>
+            </span>
+          </label>
+
+          <SocialAuthButtons
+            nextHref={nextHref}
+            referralCode={referralCode || undefined}
+            disabled={!agreedLegal}
+            disabledReason={t("auth.oauthAcceptLegal")}
+          />
 
           <form onSubmit={handleSubmit}>
             <div style={{ marginBottom: "20px" }}>
@@ -171,40 +216,6 @@ export default function RegisterPage() {
               onTokenChange={setTurnstileToken}
               resetSignal={turnstileResetKey}
             />
-
-            <label
-              style={{
-                display: "flex",
-                gap: "10px",
-                alignItems: "flex-start",
-                marginBottom: "20px",
-                fontSize: "0.85rem",
-                lineHeight: 1.5,
-                color: "var(--text-muted)",
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={agreedLegal}
-                onChange={(e) => setAgreedLegal(e.target.checked)}
-                required
-                style={{ marginTop: 3 }}
-              />
-              <span>
-                {t("legal.authAgreePrefix")}{" "}
-                <a href="/legal/terms" style={{ color: "var(--accent)" }}>
-                  {t("legal.termsLink")}
-                </a>{" "}
-                {t("legal.authAgreeAnd")}{" "}
-                <a href="/legal/privacy" style={{ color: "var(--accent)" }}>
-                  {t("legal.privacyLink")}
-                </a>
-                {t("legal.authAgreeSuffix")}{" "}
-                <a href="/legal/risk" style={{ color: "var(--accent)" }}>
-                  ({t("legal.riskLink")})
-                </a>
-              </span>
-            </label>
 
             {error && (
               <div style={{

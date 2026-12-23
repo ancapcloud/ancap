@@ -8,8 +8,10 @@ import { Navigation } from "@/components/Navigation";
 import { useLanguage } from "@/components/LanguageProvider";
 import { WalletConnectCard } from "@/components/WalletConnectCard";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
+import { SocialAuthButtons } from "@/components/SocialAuthButtons";
 import { TURNSTILE_ENABLED } from "@/lib/turnstile";
 import { safeAuthReturn } from "@/lib/authReturn";
+import { oauthErrorMessage } from "@/lib/oauthLogin";
 
 export function LoginForm() {
   const [email, setEmail] = useState("");
@@ -33,6 +35,10 @@ export function LoginForm() {
   const recoveryTarget = useMemo(
     () => nextHref.startsWith("/wallet/acp") && nextHref.includes("#password-security"),
     [nextHref],
+  );
+  const oauthError = useMemo(
+    () => oauthErrorMessage(searchParams?.get("oauth_error"), searchParams?.get("provider")),
+    [searchParams],
   );
   const submitLabel = recoveryTarget ? t("auth.continueToWalletRecovery") : t("nav.login");
   const submitLoadingLabel = recoveryTarget ? t("auth.openingWalletRecovery") : t("auth.loggingIn");
@@ -108,6 +114,23 @@ export function LoginForm() {
             </Link>
             <h1 style={{ fontSize: "1.5rem", fontWeight: 600, marginTop: "16px", color: "var(--text)" }}>{t("nav.login")}</h1>
           </div>
+
+          {oauthError && (
+            <div
+              style={{
+                padding: "12px",
+                borderRadius: "8px",
+                background: "rgba(239, 68, 68, 0.1)",
+                color: "#ef4444",
+                fontSize: "0.9rem",
+                marginBottom: "20px",
+              }}
+            >
+              {oauthError}
+            </div>
+          )}
+
+          <SocialAuthButtons nextHref={nextHref} />
 
           <form onSubmit={handleSubmit}>
             <div style={{ marginBottom: "20px" }}>
