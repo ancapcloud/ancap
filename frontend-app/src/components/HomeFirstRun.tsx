@@ -6,15 +6,27 @@ import { useLanguage } from "./LanguageProvider";
 import { NetworkBackground } from "./NetworkBackground";
 import { homeFirstRunByLang } from "@/locales/homeFirstRun";
 import { positioningByLang } from "@/locales/positioning";
+import { aiMarket } from "@/locales/aiMarket";
 import { trackEvent } from "@/lib/analytics";
 import h from "./HomeFirstRun.module.css";
 
 const recommendedHref = "/ai/run/token-risk-report";
 
 export function HomeFirstRun({ afterHero }: { afterHero?: ReactNode }) {
-  const { lang } = useLanguage();
+  const { lang, t } = useLanguage();
   const c = homeFirstRunByLang[lang];
   const p = positioningByLang[lang];
+  const buyerLinks = [
+    { href: "/dashboard", label: t("workflowsPage.openDashboard") },
+    { href: "/pricing", label: t("workflowsPage.pricing") },
+    { href: "/sample-reports/token-risk-report-pro", label: t("workflowsPage.sampleReport") },
+  ];
+  const creatorLinks = [
+    { href: "/ai/studio", label: p.studio },
+    { href: "/ai/models", label: aiMarket[lang].title },
+    { href: "/dashboard/seller", label: t("workflowsPage.publishWorkflow") },
+    { href: "/api/docs", label: t("workflowsPage.apiDocs"), external: true },
+  ];
   const steps = [
     [c.input, c.inputBody], [c.review, c.reviewBody],
     [c.run, c.runBody], [c.result, c.resultBody],
@@ -38,6 +50,22 @@ export function HomeFirstRun({ afterHero }: { afterHero?: ReactNode }) {
         <div className={h.actions}>
           <Link href={recommendedHref} className={h.primary} onClick={() => start("hero")}>{c.start}<span aria-hidden="true">↗</span></Link>
           <Link href="/ai/workflows" className={h.secondary}>{c.browse}<span aria-hidden="true">→</span></Link>
+        </div>
+        <div className={h.destinations}>
+          <div>
+            <p className={h.destLabel}>{c.destBuyers}</p>
+            <div className={h.destRow}>
+              {buyerLinks.map(item => <Link key={item.href} href={item.href} className={h.destLink}>{item.label}</Link>)}
+            </div>
+          </div>
+          <div>
+            <p className={h.destLabel}>{c.destCreators}</p>
+            <div className={h.destRow}>
+              {creatorLinks.map(item => item.external
+                ? <a key={item.href} href={item.href} className={h.destLink}>{item.label}</a>
+                : <Link key={item.href} href={item.href} className={h.destLink}>{item.label}</Link>)}
+            </div>
+          </div>
         </div>
         <ul className={h.capabilities}>
           {[c.research, c.launch, c.growth].map(label => <li key={label}>{label}</li>)}

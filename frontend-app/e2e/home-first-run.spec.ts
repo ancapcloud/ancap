@@ -16,6 +16,13 @@ for (const width of [1920, 1440, 768, 390]) {
     const primary = hero.getByRole("link", { name: "Start your first workflow" });
     await expect(primary).toHaveAttribute("href", "/ai/run/token-risk-report");
     await expect(hero.getByRole("link", { name: "Explore workflows", exact: true })).toHaveAttribute("href", "/ai/workflows");
+    await expect(hero.getByRole("link", { name: "Open dashboard", exact: true })).toHaveAttribute("href", "/dashboard");
+    await expect(hero.getByRole("link", { name: "Pricing", exact: true })).toHaveAttribute("href", "/pricing");
+    await expect(hero.getByRole("link", { name: "Sample report", exact: true })).toHaveAttribute("href", "/sample-reports/token-risk-report-pro");
+    await expect(hero.getByRole("link", { name: "Studio", exact: true })).toHaveAttribute("href", "/ai/studio");
+    await expect(hero.getByRole("link", { name: "AI Marketplace", exact: true })).toHaveAttribute("href", "/ai/models");
+    await expect(hero.getByRole("link", { name: "Publish workflow", exact: true })).toHaveAttribute("href", "/dashboard/seller");
+    await expect(hero.getByRole("link", { name: "API docs", exact: true })).toHaveAttribute("href", "/api/docs");
     await expect(hero.locator("figure")).toHaveCount(0);
     await expect(page.locator("#workflow-discovery article")).toHaveCount(3);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);

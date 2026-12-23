@@ -1,0 +1,26 @@
+.heroActions { display: grid; gap: 18px; margin-top: 28px; }
+.groupLabel { margin: 0 0 10px; font-size: 11px; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: #8bead5; }
+.primaryRow, .secondaryRow { display: flex; flex-wrap: wrap; gap: 10px; }
+.primary, .secondarySoft, .quiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 11px 18px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.primary { background: #80ebc4; color: #03251c; }
+.primary:hover { background: #a7f3d0; }
+.secondarySoft { border: 1px solid #80ebc466; background: #34d39914; color: #d9fff1; }
+.secondarySoft:hover { border-color: #80ebc4; background: #34d39922; }
+.quiet { border: 1px solid #ffffff1c; background: #ffffff05; color: #e2e8f0; font-weight: 550; }
+.quiet:hover { border-color: #ffffff38; color: #fff; background: #ffffff0a; }
+.primary:focus-visible, .secondarySoft:focus-visible, .quiet:focus-visible { outline: 2px solid #6ee7c4; outline-offset: 4px; }
+@media (max-width: 640px) {
+  .primaryRow, .secondaryRow { display: grid; grid-template-columns: 1fr; }
+  .primary, .secondarySoft, .quiet { width: 100%; }
+}

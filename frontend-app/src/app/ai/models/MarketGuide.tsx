@@ -56,12 +56,12 @@ export function MarketBanner({ compact = false }: { compact?: boolean }) {
         <p className="mt-4 max-w-md text-base leading-7 text-slate-200 md:w-1/2">
           {bannerIntro[lang]}
         </p>
-        <div className="mt-6 flex flex-wrap gap-3 text-sm font-semibold">
-          {compact ? <Link className="rounded-xl bg-teal-200 px-5 py-3 !text-slate-950 hover:bg-teal-100" href="/ai/models#catalog">{browse} ↗</Link>
+        <div className={`mt-6 flex flex-wrap gap-3 text-sm font-semibold ${compact ? "max-sm:flex-col" : ""}`}>
+          {compact ? <Link className="inline-flex min-h-12 items-center justify-center rounded-xl bg-teal-200 px-5 py-3 !text-slate-950 hover:bg-teal-100 max-sm:w-full" href="/ai/models#catalog">{browse} ↗</Link>
             : <a className="rounded-xl bg-teal-200 px-5 py-3 !text-slate-950 hover:bg-teal-100" href="#catalog">{browse} ↗</a>}
-          {compact ? <Link className="rounded-xl bg-white px-5 py-3 !text-slate-950 hover:bg-slate-100" href="/ai/models#compute">{connectLabel[lang]}</Link>
-            : <a className="rounded-xl bg-white px-5 py-3 !text-slate-950 hover:bg-slate-100" href="#compute">{connectLabel[lang]}</a>}
-          {compact ? <Link className="rounded-xl border border-slate-400 px-5 py-3 !text-white hover:bg-white/10" href="/ai/models#seller">{sell}</Link>
+          {compact ? <Link className="inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-400 px-5 py-3 !text-white hover:bg-white/10 max-sm:w-full" href="/ai/models#compute">{connectLabel[lang]}</Link>
+            : <a className="rounded-xl border border-slate-400 px-5 py-3 !text-white hover:bg-white/10" href="#compute">{connectLabel[lang]}</a>}
+          {compact ? <Link className="inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-500/70 px-5 py-3 !text-slate-200 hover:bg-white/10 max-sm:w-full" href="/ai/models#seller">{sell}</Link>
             : <a className="rounded-xl border border-slate-400 px-5 py-3 !text-white hover:bg-white/10" href="#seller">{sell}</a>}
           {!compact && <a className="px-2 py-3 text-slate-100 underline underline-offset-4" href="#recipes">Workflow ↓</a>}
         </div>

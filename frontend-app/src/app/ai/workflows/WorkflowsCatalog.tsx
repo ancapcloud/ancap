@@ -10,6 +10,7 @@ import { Navigation } from "@/components/Navigation";
 import { useLanguage } from "@/components/LanguageProvider";
 import { catalogPriceLabel, type WorkflowBundle, type WorkflowTemplate } from "@/lib/workflowStore";
 import { WorkflowChoiceButtons, WorkflowDiscoveryPanel, useWorkflowShortlist } from "@/components/workflow/WorkflowDiscoveryPanel";
+import w from "./WorkflowsCatalog.module.css";
 
 const PREMIUM_SLUGS = [
   "token-launch-audit-pack",
@@ -73,24 +74,24 @@ export function WorkflowsCatalog({
           <p className="mt-4 max-w-3xl text-sm leading-7 text-white/70 sm:text-base">
             {t("workflowsPage.lead")}
           </p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link href="/ai/studio" className="rounded-full bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950">{t("positioning.studio")}</Link>
-            <Link href="/ai/models" className="rounded-full border border-emerald-500 px-5 py-2.5 text-sm font-semibold">{aiMarket[lang].title}</Link>
-            <Link href="/dashboard" className="rounded-full bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:opacity-90">
-              {t("workflowsPage.openDashboard")}
-            </Link>
-            <Link href="/pricing" className="rounded-full border border-emerald-400/25 px-5 py-2.5 text-sm font-semibold text-emerald-200 transition hover:border-emerald-300/50 hover:text-emerald-100">
-              {t("workflowsPage.pricing")}
-            </Link>
-            <Link href="/sample-reports/token-risk-report-pro" className="rounded-full border border-white/15 px-5 py-2.5 text-sm font-semibold text-white/85 transition hover:border-white/30 hover:text-white">
-              {t("workflowsPage.sampleReport")}
-            </Link>
-            <Link href="/dashboard/seller" className="rounded-full border border-sky-300/25 bg-sky-400/[0.08] px-5 py-2.5 text-sm font-semibold text-sky-100 transition hover:border-sky-200/45 hover:text-white">
-              {t("workflowsPage.publishWorkflow")}
-            </Link>
-            <a href="/api/docs" className="rounded-full border border-white/15 px-5 py-2.5 text-sm font-semibold text-white/85 transition hover:border-white/30 hover:text-white">
-              {t("workflowsPage.apiDocs")}
-            </a>
+          <div className={w.heroActions}>
+            <div>
+              <p className={w.groupLabel}>{t("workflowsPage.actionPrimary")}</p>
+              <div className={w.primaryRow}>
+                <Link href="/dashboard" className={w.primary}>{t("workflowsPage.openDashboard")}</Link>
+                <Link href="/dashboard/seller" className={w.secondarySoft}>{t("workflowsPage.publishWorkflow")}</Link>
+              </div>
+            </div>
+            <div>
+              <p className={w.groupLabel}>{t("workflowsPage.actionMore")}</p>
+              <div className={w.secondaryRow}>
+                <Link href="/ai/studio" className={w.quiet}>{t("positioning.studio")}</Link>
+                <Link href="/ai/models" className={w.quiet}>{aiMarket[lang].title}</Link>
+                <Link href="/pricing" className={w.quiet}>{t("workflowsPage.pricing")}</Link>
+                <Link href="/sample-reports/token-risk-report-pro" className={w.quiet}>{t("workflowsPage.sampleReport")}</Link>
+                <a href="/api/docs" className={w.quiet}>{t("workflowsPage.apiDocs")}</a>
+              </div>
+            </div>
           </div>
         </section>
 
