@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { aiMarket } from "@/locales/aiMarket";
 import { ComputeOrders, computeLabels } from "./ComputeOrders";
 import {Operation,Reliability,TrialPanel,useTools,kinds,type Rating} from "./ComputeTools";
+import { ConnectComputer } from "./ConnectComputer";
 
 const labels = {
   en: ["My compute nodes","Node name","Register","Revoke access","Online","Offline","Revoked","Copy the secret now. It is shown only once.","Hide","Queue public sample","Verified","Estimated reward","Pilot only. No payouts. Nodes report their own metrics.","Queued","No signal"],
@@ -17,10 +18,11 @@ const labels = {
 };
 type NodeRow = Rating & {
   daily_limit?:number|null;remaining_today?:number|null;
-  floor_eur?:string;current_eur?:string;operation?:string;
+  floor_eur?:string;current_eur?:string;operation?:string;model?:string|null;
+  loads?:{id:string;source:string;model:string;status:string;detail?:string|null}[];
   trading_enabled?: boolean; latency_ms?:number; valid_until?:string; price_eur?:string; earned_acp?:string;
   id:string; name:string; enabled:boolean; online:boolean; seen_at:string|null;
-  metrics:null|{coder?:boolean;qwen?:boolean;catalog_v2?:boolean;cpu_percent:number;cpu_count:number;gpu_percent:number|null;gpu_count:number|null;ram_total_mb:number;ram_used_mb:number};
+  metrics:null|{coder?:boolean;qwen?:boolean;catalog_v2?:boolean;models?:{id:string;source:string;name:string}[];cpu_percent:number;cpu_count:number;gpu_percent:number|null;gpu_count:number|null;ram_total_mb:number;ram_used_mb:number};
   verified_jobs:number; estimated_acp:string;
 };
 const button="rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-semibold disabled:opacity-50";
@@ -89,6 +91,7 @@ export function ComputeNodes() {
     <h2 className="text-2xl font-semibold tracking-tight">{t[0]}</h2>
     <p className="mt-2 text-sm text-[var(--text-muted)]">{lang==="ru"?"Подключите компьютер, запустите агент и продавайте CPU, GPU или локальную модель. Это основной способ предложить мощности на этой странице.":lang==="de"?"Computer verbinden, Agent starten und CPU, GPU oder ein lokales Modell anbieten. Das ist der Hauptweg, Kapazität auf dieser Seite anzubieten.":lang==="uk"?"Підключіть комп’ютер, запустіть агент і продавайте CPU, GPU або локальну модель. Це основний спосіб запропонувати потужності на цій сторінці.":lang==="zh-Hant"?"連接電腦、啟動代理程式，並出售 CPU、GPU 或本機模型。這是本頁提供算力的主要方式。":"Connect a computer, start the agent, and sell CPU, GPU or a local model. This is the primary way to offer capacity on this page."}</p>
     <p className="my-3 text-sm text-[var(--text-muted)]">{trading[9]}</p>
+    <ConnectComputer/>
     {opened&&network&&<NetworkPanel data={network} ru={lang==="ru"}/>}
     {opened && <><ComputeOrders/><TrialPanel/></>}
     <form className="flex flex-wrap gap-2" onSubmit={e=>{
@@ -126,7 +129,24 @@ export function ComputeNodes() {
         {n.earned_acp && <p>{trading[7]} · {n.earned_acp} ACP</p>}
         <Reliability node={n}/>
         {n.floor_eur&&<p>{lang==="ru"?"Сейчас":"Current"} €{n.current_eur} · €{n.floor_eur} – €{n.price_eur}</p>}
-        {n.price_eur && <p>{models[n.operation||""]||tools[kinds.indexOf(n.operation || "count")]}</p>}
+        {n.price_eur && <p>{n.operation==="local"?(n.model||models.local):models[n.operation||""]||tools[kinds.indexOf(n.operation || "count")]}</p>}
+        {!!n.metrics?.models?.length && <p className="break-words text-sm">{lang==="ru"?"Локальные модели":"Local models"} · {n.metrics.models.map(row=>row.name||row.id).join(", ")}</p>}
+        {!!n.loads?.length && <p className="break-words text-sm">{n.loads.map(row=>row.model+" · "+row.status+(row.detail?" · "+row.detail:"")).join("; ")}</p>}
+        {n.enabled && <form className="my-3 flex flex-wrap items-end gap-2" onSubmit={e=>{
+          e.preventDefault();
+          const form=new FormData(e.currentTarget);
+          const source=String(form.get("source"));
+          const model=String(form.get("model")||"").trim();
+          if(model){ e.currentTarget.reset(); void send("nodes/"+n.id+"/models",{source,model}); }
+        }}>
+          <label>{lang==="ru"?"Источник":"Source"} <select name="source" className="rounded-lg border bg-[var(--bg)] p-2">
+            <option value="huggingface">Hugging Face</option>
+            <option value="ollama">Ollama</option>
+            <option value="openai">{lang==="ru"?"LM Studio / llama.cpp / vLLM":"LM Studio / llama.cpp / vLLM"}</option>
+          </select></label>
+          <label>{lang==="ru"?"Модель":"Model"} <input className="min-w-0 rounded-xl border bg-[var(--bg)] p-2" name="model" required maxLength={128} placeholder="org/name or qwen2.5:3b"/></label>
+          <button className={button} disabled={busy}>{lang==="ru"?"Загрузить на этот компьютер":"Load on this computer"}</button>
+        </form>}
         {n.daily_limit && <p>{lang==="ru"?"Ежедневно · осталось заданий":"Daily · jobs remaining"} {n.remaining_today} / {n.daily_limit} · UTC</p>}
         {n.enabled && n.daily_limit ? <button type="button" className={button} disabled={busy} onClick={()=>void send("nodes/"+n.id+"/offer",{price_eur:null})}>{lang==="ru"?"Остановить продажи и продление":"Stop sales and renewal"}</button> : n.enabled && n.price_eur ? <button className={button} disabled={busy} onClick={()=>void send("nodes/"+n.id+"/offer",{price_eur:null})}>{trading[6]} · €{n.price_eur}</button> :
           n.trading_enabled && n.online && n.valid_until && Date.parse(n.valid_until)>Date.now() &&
@@ -136,13 +156,20 @@ export function ComputeNodes() {
             const floor=String(new FormData(e.currentTarget).get("floor")||"");
             if(floor&&Number(floor)>Number(price)){setError(true);return;}
             const operation=String(new FormData(e.currentTarget).get("operation"));
+            const model=String(new FormData(e.currentTarget).get("model")||"");
             const daily_limit=Number(new FormData(e.currentTarget).get("daily"));
+            if(operation==="local"&&!model){setError(true);return;}
             if(daily_limit && (operation!=="stats"||floor)){window.alert(lang==="ru"?"Для автопродления выберите статистику и фиксированную цену.":"Auto-renew requires statistics and a fixed price.");return;}
             if(daily_limit&&!window.confirm((lang==="ru"?"Ежедневно до отзыва, 00:00 UTC. Заданий в сутки: ":"Daily until revoked, 00:00 UTC. Jobs per day: ")+daily_limit))return;
-            const allow_bundle=(operation==="stats"||!!models[operation]) && new FormData(e.currentTarget).has("bundle");
-            if(window.confirm((allow_bundle?(lang==="ru"?"Workflow · приёмка или спор в течение 48 ч":"Workflow · 48h review or dispute"):!!models[operation]?(lang==="ru"?"Qwen · выплата после приёмки, возврат через 48 ч":"Qwen · paid on acceptance, refund after 48h"):tools[kinds.indexOf(operation)])+" · €"+(floor?floor+" – €":"")+price+" · "+trading[10])) void send("nodes/"+n.id+"/offer",{price_eur:price,operation,...(daily_limit?{daily_limit}:{}),...(floor?{floor_eur:floor}:{}),...(allow_bundle?{allow_bundle:true}:{})});
+            const localOffer=operation==="local"||!!models[operation];
+            const allow_bundle=(operation==="stats"||localOffer) && new FormData(e.currentTarget).has("bundle");
+            if(window.confirm((allow_bundle?(lang==="ru"?"Workflow · приёмка или спор в течение 48 ч":"Workflow · 48h review or dispute"):localOffer?(lang==="ru"?"Локальная модель · выплата после приёмки, возврат через 48 ч":"Local model · paid on acceptance, refund after 48h"):tools[kinds.indexOf(operation)])+" · €"+(floor?floor+" – €":"")+price+" · "+trading[10])) void send("nodes/"+n.id+"/offer",{price_eur:price,operation,...(operation==="local"?{model}:{}),...(daily_limit?{daily_limit}:{}),...(floor?{floor_eur:floor}:{}),...(allow_bundle?{allow_bundle:true}:{})});
           }}>
-            <Operation coder={!!n.metrics?.coder} qwen={!!n.metrics?.qwen} extended={!!n.metrics?.catalog_v2}/>
+            <Operation coder={!!n.metrics?.coder} qwen={!!n.metrics?.qwen} local={!!n.metrics?.models?.length} extended={!!n.metrics?.catalog_v2}/>
+            {!!n.metrics?.models?.length && <label>{lang==="ru"?"Локальная модель":"Local model"} <select name="model" className="rounded-lg border bg-[var(--bg)] p-2">
+              <option value="">{lang==="ru"?"Выберите модель":"Choose a model"}</option>
+              {n.metrics.models.map(row=><option key={row.id} value={row.id}>{row.name||row.id}</option>)}
+            </select></label>}
             {n.metrics?.catalog_v2&&<label><input type="checkbox" name="bundle"/> {lang==="ru"?"Разрешить Workflow с приёмкой и спорами. Автовыплата через 48 ч без спора.":"Allow Workflow review and disputes. Auto-payment after 48h without dispute."}</label>}
             <label>{lang==="ru"?"Минимум EUR по нагрузке (необязательно)":"Load-based floor EUR (optional)"} <input className="w-24 rounded border bg-transparent p-2" name="floor" type="number" step="0.01" min="0.01" max="10"/></label>
             <label>{trading[10]} <input className="max-w-full rounded-xl border bg-[var(--bg)] p-2" name="price" type="number" step="0.01" min="0.01" max="10" required/></label>

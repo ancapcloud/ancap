@@ -582,6 +582,7 @@ test("computer connection is shown before the seller key form", async ({ page })
   const offers = page.getByRole("heading", { name: "My offers" });
   await expect(compute).toBeVisible();
   await expect(page.getByRole("link", { name: "Connect a computer", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download ancap-master.zip" }).first()).toBeVisible();
   await expect(offers).toBeVisible();
   const computeBox = await compute.boundingBox();
   const offersBox = await offers.boundingBox();

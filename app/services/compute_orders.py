@@ -32,6 +32,7 @@ from app.services import compute_trials, ledger
 from app.services.ai_require import require
 from app.services.ai_spendable import spendable
 from app.services.compute_clock import now
+from app.services.compute_models import canonical, known, same_model, valid_model_id
 from app.services.compute_pilot import word_counts
 from app.services.compute_status import (
     ACTIVE,
@@ -94,6 +95,7 @@ async def offer(
     allow_bundle=False,
     floor=None,
     daily_limit=None,
+    model=None,
 ):
     node = await s.scalar(
         select(Node)
@@ -126,12 +128,18 @@ async def offer(
             operation == "count" or node.metrics.get("catalog_v2"),
             "Upgrade the node agent",
         )
+        if operation == "local":
+            require(valid_model_id(model or ""), "Choose a loaded local model")
+            require(known(node.metrics, model), "Local model unavailable")
+            model = canonical(node.metrics, model)
+            node.benchmark = {**(node.benchmark or {}), "model": model}
         require(
             operation not in LOCAL or device(node, operation), "Local model unavailable"
         )
         node.benchmark = {
             **node.benchmark,
             "operation": operation,
+            "model": model if operation == "local" else None,
             "allow_bundle": allow_bundle,
             "floor": str(floor) if floor else None,
             "grant": str(uuid4()),
@@ -163,8 +171,11 @@ async def match(
     min_threads=1,
     min_ram_mb=0,
     gpu_only=False,
+    model=None,
 ):
     if not get_settings().ff_compute_orders:
+        return None
+    if operation == "local" and not model:
         return None
     rows = await s.scalars(
         select(Node).where(
@@ -186,6 +197,7 @@ async def match(
         and (not bundle or n.benchmark.get("allow_bundle"))
         and (operation not in LOCAL or device(n, operation))
         and n.benchmark.get("operation", "count") == operation
+        and (operation != "local" or same_model(n.benchmark.get("model"), model))
         and (operation == "count" or n.metrics.get("catalog_v2"))
     ]
     if not candidates:
@@ -212,7 +224,7 @@ async def match(
     )
     return {
         **catalog.summary(scores, n),
-        "device": device(n, operation) if operation in LOCAL else "cpu",
+        "device": device(n, operation, model) if operation in LOCAL else "cpu",
         "cpu_threads": n.metrics["cpu_count"],
         "free_ram_mb": n.metrics["ram_total_mb"] - n.metrics["ram_used_mb"],
         "backup_id": next(
@@ -226,6 +238,7 @@ async def match(
             None,
         ),
         "node_id": n.id,
+        "model": n.benchmark.get("model") if operation == "local" else None,
         "price_eur": price_for(n),
         "charge_acp": eur_to_acp(price_for(n)),
         "latency_ms": n.benchmark["latency_ms"],
@@ -295,6 +308,8 @@ async def buy(s, user, body):
         )
     if "\x00" in body.public_text:
         raise HTTPException(422, "Invalid text")
+    if body.operation == "local":
+        require(body.model, "Choose a loaded local model")
     if not local:
         counts = catalog.evaluate(body.operation, body.public_text)
         if not counts or len(counts) > 32:
@@ -313,16 +328,24 @@ async def buy(s, user, body):
             "Request ID conflict",
         )
         require(
-            old.workflow_id == source and old.operation == body.operation,
+            old.workflow_id == source
+            and old.operation == body.operation
+            and (
+                body.operation != "local" or same_model(old.model, body.model)
+            ),
             "Operation mismatch",
         )
         return old
     require(
         node
         and ready(node)
-        and (not local or device(node, body.operation))
+        and (not local or device(node, body.operation, body.model))
         and node.price_eur
         and node.benchmark.get("operation", "count") == body.operation
+        and (
+            body.operation != "local"
+            or same_model(node.benchmark.get("model"), body.model)
+        )
         and (body.operation == "count" or node.metrics.get("catalog_v2"))
         and str(node.owner_id) != str(user)
         and eur_to_acp(price_for(node)) == body.confirmed_acp,
@@ -349,8 +372,21 @@ async def buy(s, user, body):
             payload=body.public_text,
             terms={
                 "operation": body.operation,
+                "model": node.benchmark.get("model")
+                if body.operation == "local"
+                else None,
+                "source": next(
+                    (
+                        row.get("source")
+                        for row in (node.metrics.get("models") or [])
+                        if same_model(row.get("id"), body.model)
+                    ),
+                    None,
+                )
+                if body.operation == "local"
+                else None,
                 "workflow_id": source,
-                "device": device(node, body.operation) if local else None,
+                "device": device(node, body.operation, body.model) if local else None,
                 "gross": share.charge,
                 "net": share.payout,
                 "fee": share.platform_fee,
@@ -481,13 +517,19 @@ async def work(s, node):
             if (
                 not get_settings().ff_compute_orders
                 or not current(node)
-                or (order.operation in LOCAL and not device(node, order.operation))
+                or (
+                    order.operation in LOCAL
+                    and not device(node, order.operation, order.model)
+                )
                 or (order.operation != "count" and not node.metrics.get("catalog_v2"))
             ):
                 await finish(s, order)
                 return None
             if order.operation in LOCAL:
-                order.terms = {**order.terms, "device": device(node, order.operation)}
+                order.terms = {
+                    **order.terms,
+                    "device": device(node, order.operation, order.model),
+                }
             order.status = "running"
             order.lease_id = str(uuid4())
             order.deadline = min(
@@ -497,6 +539,8 @@ async def work(s, node):
             return {
                 "kind": order.operation,
                 "device": order.device,
+                "model": order.model,
+                "source": order.terms.get("source"),
                 "id": order.id,
                 "lease_id": order.lease_id,
                 "lease_until": order.deadline,
@@ -519,6 +563,7 @@ async def work(s, node):
     node.price_eur = None
     node.benchmark = {
         **({"renewal": previous["renewal"]} if previous.get("renewal") else {}),
+        **({"loads": previous["loads"]} if previous.get("loads") else {}),
         "challenge": key,
         "start": stamp.isoformat(),
         "until": until.isoformat(),
@@ -552,6 +597,7 @@ async def prove(s, node, key, body):
         node.benchmark = (
             {
                 **({"renewal": proof["renewal"]} if proof.get("renewal") else {}),
+                **({"loads": proof["loads"]} if proof.get("loads") else {}),
                 "cores": proof["cores"],
                 "ram": proof["ram"],
                 "gpus": proof["gpus"],
@@ -559,7 +605,13 @@ async def prove(s, node, key, body):
                 "until": (stamp + timedelta(hours=1)).isoformat(),
             }
             if passed
-            else ({"renewal": proof["renewal"]} if proof.get("renewal") else None)
+            else (
+                {
+                    **({"renewal": proof["renewal"]} if proof.get("renewal") else {}),
+                    **({"loads": proof["loads"]} if proof.get("loads") else {}),
+                }
+                or None
+            )
         )
         if passed:
             renew(node, stamp)

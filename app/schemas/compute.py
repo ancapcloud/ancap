@@ -3,14 +3,42 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-Operation = Literal["count", "stats", "lengths", "qwen", "coder"]
+Operation = Literal["count", "stats", "lengths", "qwen", "coder", "local"]
+ModelSource = Literal["huggingface", "ollama", "openai"]
 
 
 class Registration(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=64)
+
+
+class LocalModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    id: str = Field(min_length=1, max_length=128)
+    source: ModelSource
+    name: str = Field(min_length=1, max_length=160)
+
+
+class ModelLoad(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    source: ModelSource
+    model: str = Field(min_length=1, max_length=128)
+
+
+class ModelLoadView(BaseModel):
+    id: UUID
+    source: ModelSource
+    model: str
+    status: Literal["queued", "running", "ready", "failed"]
+    detail: str | None = None
+
+
+class ModelLoadResult(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    status: Literal["ready", "failed"]
+    detail: str | None = Field(default=None, max_length=180)
 
 
 class Metrics(BaseModel):
@@ -19,6 +47,7 @@ class Metrics(BaseModel):
     qwen: bool = False
     qwen_cpu: bool = False
     ai_trial: bool = False
+    models: list[LocalModel] = Field(default_factory=list, max_length=32)
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     cpu_percent: float = Field(ge=0, le=100)
     cpu_count: int = Field(ge=1, le=65536)
@@ -26,6 +55,25 @@ class Metrics(BaseModel):
     ram_used_mb: int = Field(ge=0)
     gpu_percent: float | None = Field(default=None, ge=0, le=100)
     gpu_count: int | None = Field(default=None, ge=0, le=1024)
+
+    @field_validator("models", mode="before")
+    @classmethod
+    def drop_invalid_models(cls, value):
+        from app.services.compute_models import SOURCES, valid_model_id
+
+        kept = []
+        for row in value or []:
+            if not isinstance(row, dict):
+                continue
+            model_id = str(row.get("id") or "")
+            name = str(row.get("name") or model_id)
+            if valid_model_id(model_id) and row.get("source") in SOURCES and name:
+                kept.append(
+                    {"id": model_id, "source": row["source"], "name": name[:160]}
+                )
+            if len(kept) >= 32:
+                break
+        return kept
 
     @model_validator(mode="after")
     def valid(self):
@@ -45,6 +93,8 @@ class NodeView(BaseModel):
     completed: int = 0
     refunded: int = 0
     operation: Operation = "count"
+    model: str | None = None
+    loads: list[ModelLoadView] = Field(default_factory=list)
     latency_ms: int | None = None
     valid_until: datetime | None = None
     price_eur: Decimal | None = None
@@ -122,6 +172,7 @@ class Price(BaseModel):
     floor_eur: Decimal | None = Field(default=None, gt=0, le=10, decimal_places=2)
     allow_bundle: bool = Field(default=False, strict=True)
     operation: Operation = "count"
+    model: str | None = Field(default=None, max_length=128)
     model_config = ConfigDict(extra="forbid")
     price_eur: Decimal | None = Field(gt=0, le=10, decimal_places=2)
 
@@ -135,6 +186,7 @@ class Match(BaseModel):
     completed: int
     refunded: int
     operation: Operation
+    model: str | None = None
     node_id: UUID
     price_eur: Decimal
     charge_acp: Decimal
@@ -144,6 +196,7 @@ class Match(BaseModel):
 class Purchase(BaseModel):
     workflow_id: UUID | None = None
     operation: Operation = "count"
+    model: str | None = Field(default=None, max_length=128)
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     request_id: UUID
     node_id: UUID
@@ -158,6 +211,7 @@ class OrderView(BaseModel):
     device: Literal["cpu", "gpu"] | None = None
     workflow_id: UUID | None = None
     operation: Operation
+    model: str | None = None
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     status: str
@@ -173,6 +227,8 @@ class History(BaseModel):
 class Work(Assignment):
     device: Literal["cpu", "gpu"] | None = None
     kind: str
+    model: str | None = None
+    source: ModelSource | None = None
 
 
 class Inference(Result):

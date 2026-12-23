@@ -12,7 +12,7 @@ from app.services import compute_clock
 from app.services.compute_trial_state import active
 
 ACTIVE = ("queued", "running")
-LOCAL = ("qwen", "coder")
+LOCAL = ("qwen", "coder", "local")
 
 
 def current(node):
@@ -37,9 +37,15 @@ def ready(node):
     )
 
 
-def device(node, operation="qwen"):
+def device(node, operation="qwen", model=None):
     metrics = node.metrics
-    if not metrics.get(operation):
+    if operation == "local":
+        wanted = model or (getattr(node, "benchmark", None) or {}).get("model")
+        from app.services.compute_models import known
+
+        if not known(metrics, wanted):
+            return None
+    elif not metrics.get(operation):
         return None
     if (
         metrics.get("gpu_count")
@@ -53,7 +59,7 @@ def device(node, operation="qwen"):
         return "gpu"
     if metrics["cpu_percent"] < 70 and metrics["ram_total_mb"] - metrics[
         "ram_used_mb"
-    ] >= (6144 if operation == "coder" else 3072):
+    ] >= (6144 if operation in ("coder", "local") else 3072):
         return "cpu"
     return None
 
