@@ -9,6 +9,16 @@ import { workflowText } from "./workflowText";
 import { Attachment, models } from "./ComputeTools";
 
 type Offer = { id: string; model: string; price_eur: string };
+type Evidence = Offer & { rating: number | null; latency_ms: number | null; paid: number; refunded: number };
+type Plan = { offers: Evidence[]; original_offers: Evidence[]; initial_price_eur: string; price_eur: string; saving_acp: string };
+const comparisonCopy = {
+  en: { before: "Before", after: "Suggested", aiOnly: "Model calls only", probe: "Probe", sample: "paid / refunded", note: "Probe latency is not task duration. Counts and rate describe supplier order history, not model accuracy or guaranteed quality. No calls or purchases made by this comparison.", stale: "Offer price or model changed. Refresh the catalog and compare again." },
+  ru: { before: "До", after: "Предложение", aiOnly: "Только вызовы моделей", probe: "Проверка", sample: "оплачено / возвращено", note: "Время проверки не равно времени выполнения задачи. Число и доля заказов описывают историю поставщика, а не точность модели или гарантию качества. Сравнение не запускает модели и не создаёт заказы.", stale: "Цена или модель предложения изменилась. Обновите каталог и сравните снова." },
+  uk: { before: "До", after: "Пропозиція", aiOnly: "Лише виклики моделей", probe: "Перевірка", sample: "оплачено / повернено", note: "Час перевірки не дорівнює часу завдання. Кількість і частка замовлень описують історію постачальника, а не точність моделі чи гарантію якості. Порівняння не запускає моделі й не створює замовлень.", stale: "Ціна або модель змінилася. Оновіть каталог та порівняйте знову." },
+  de: { before: "Vorher", after: "Vorschlag", aiOnly: "Nur Modellaufrufe", probe: "Prüflatenz", sample: "bezahlt / erstattet", note: "Prüflatenz ist nicht die Auftragsdauer. Anzahl und Quote beschreiben die Anbieterhistorie, nicht Modellgenauigkeit oder garantierte Qualität. Der Vergleich startet keine Modelle oder Käufe.", stale: "Preis oder Modell hat sich geändert. Katalog aktualisieren und erneut vergleichen." },
+  "zh-Hant": { before: "原方案", after: "建議方案", aiOnly: "僅模型呼叫", probe: "測試延遲", sample: "已付款 / 已退款", note: "測試延遲不是任務耗時。數量和比率反映供應商的訂單歷史，而非模型準確度或品質保證。比較不會呼叫模型或建立訂單。", stale: "方案價格或模型已變更。請重新整理目錄並再次比較。" },
+} as const;
+
 const field = "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2";
 const blank = { offer_id: "", fallback_id: "", instruction: "" };
 
@@ -24,14 +34,15 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
   const ru=lang==="ru";
   const [extra,setExtra]=useState<Offer[]>([]);
   const offers=[...initial,...extra.filter(x=>!initial.some(v=>v.id===x.id))];
-  type Plan={offers:(Offer&{rating:number|null;latency_ms:number})[];saving_acp:string};
   const [plan,setPlan]=useState<Plan|null>(null);
   const [priority,setPriority]=useState("balanced");
   async function optimize(){
     setBusy(true);setError(false);setPlan(null);
     try{
       const data=await apiFetch("/ai-models/optimize",{method:"POST",body:JSON.stringify({offer_ids:steps.map(s=>s.offer_id),priority})});
-      if(!Array.isArray(data?.offers)||data.offers.length!==steps.length)throw Error();
+      if(!Array.isArray(data?.offers)||data.offers.length!==steps.length
+        ||!Array.isArray(data.original_offers)||data.original_offers.length!==steps.length
+        ||data.original_offers.some((o:Evidence,i:number)=>o.id!==steps[i].offer_id))throw Error();
       setPlan(data);
     }catch{setError(true)}finally{setBusy(false)}
   }
@@ -72,6 +83,19 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
   }
   if (!offers.length) return null;
   const selected = steps.map(s => offers.find(o => o.id === s.offer_id));
+  const compareText = comparisonCopy[lang];
+  const sameOffer = (a: Offer | undefined, b: Offer) =>
+    !!a && a.id === b.id && a.model === b.model && Number(a.price_eur) === Number(b.price_eur);
+  // A recommendation is a snapshot, not an accepted quote. Refuse to apply
+  // if the displayed catalogue disagrees with either side of that snapshot.
+  const stalePlan = !!plan && (
+    plan.original_offers.some((o,i)=>!sameOffer(selected[i],o)) ||
+    plan.offers.some((o,i)=>o.model!==plan.original_offers[i].model ||
+      (offers.some(a=>a.id===o.id) && !sameOffer(offers.find(a=>a.id===o.id),o)))
+  );
+  function evidenceLine(o: Evidence) {
+    return `${o.model} · ${o.id} · €${o.price_eur} · ${compareText.probe}: ${o.latency_ms==null?"—":o.latency_ms+" ms"} · ${o.rating==null?"—":o.rating+"%"} · ${o.paid}/${o.refunded} ${compareText.sample}`;
+  }
   const workerCount=steps.length-(teamMode==="synthesis"?1:0);
   const teamWorkers=selected.slice(0,workerCount);
   const modelKey=(model:string)=>model.trim().toLowerCase();
@@ -201,9 +225,16 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
         </select>
         <button type="button" disabled={!selected.every(Boolean)} onClick={optimize}>{ru?"Сравнить цены той же модели":"Compare same-model offers"}</button>
         {plan&&<>
-          {plan.offers.map((o,i)=><p key={i} className="break-all">{i+1}. {o.model} · {o.id} · €{o.price_eur} · {o.latency_ms} ms · {o.rating==null?"—":o.rating+"%"}</p>)}
+          <p>{compareText.aiOnly} · €{plan.initial_price_eur} → €{plan.price_eur}</p>
+          {plan.offers.map((o,i)=><div key={i} className="break-all">
+            <p>{i+1}. {compareText.before}: {evidenceLine(plan.original_offers[i])}</p>
+            <p>{compareText.after}: {evidenceLine(o)}</p>
+          </div>)}
           <p>{ru?"Экономия":"Savings"} · {plan.saving_acp} ACP</p>
-          <button type="button" onClick={()=>{
+          <p>{compareText.note}</p>
+          {stalePlan&&<p role="status">{compareText.stale}</p>}
+          <button type="button" disabled={stalePlan} onClick={()=>{
+            if(stalePlan)return;
             setExtra(Array.from(new Map([...extra,...plan.offers].map(o=>[o.id,o])).values()));
             change(steps.map((s,i)=>({...s,offer_id:plan.offers[i].id,fallback_id:""})));
           }}>{ru?"Применить и сбросить резервных поставщиков":"Apply and clear backups"}</button>
