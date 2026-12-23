@@ -103,7 +103,13 @@ ALLOWED_TRANSITIONS: dict[WorkflowRunStatus, set[WorkflowRunStatus]] = {
 
 
 def _serialize_run(row: WorkflowRunRecord) -> WorkflowRunPublic:
-    receipt_json = row.receipt_json or {}
+    receipt_json = dict(row.receipt_json or {})
+    proof = dict(receipt_json.get("proof") or {})
+    if not proof.get("input_hash"):
+        proof["input_hash"] = hashlib.sha256(
+            json.dumps(row.inputs_json or {}, sort_keys=True, default=str, ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+    receipt_json["proof"] = proof
     quoted_price = receipt_json.get("quoted_price") or {
         "amount": str(row.quoted_amount),
         "currency": row.payment_currency,
@@ -639,7 +645,11 @@ def _build_workflow_run_record(
     created_at = datetime.now(UTC)
     estimated_provider_cost = (quoted_amount * Decimal("0.18")).quantize(Decimal("0.01"))
     estimated_margin = (quoted_amount - estimated_provider_cost).quantize(Decimal("0.01"))
+    inputs_hash = hashlib.sha256(
+        json.dumps(inputs, sort_keys=True, default=str, ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
     proof: dict[str, object] = {
+        "input_hash": inputs_hash,
         "pricing_basis": {"amount": str(usd_sticker), "currency": catalog_currency()},
         f"{catalog_currency().lower()}_sticker": {"amount": str(usd_sticker), "currency": catalog_currency()},
         "oracle_wacp_usd": format(oracle_spot, "f"),
@@ -771,6 +781,13 @@ def _catalog_display_metadata(item: WorkflowTemplatePublic | WorkflowBundlePubli
         field: re.sub(r"\b(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*ACP\b", f"{sticker:g} {catalog_currency()}", getattr(item, field))
         for field in ("summary", "description")
     }
+    for field in ("summary", "description"):
+        metadata[field] = (
+            metadata[field]
+            .replace("ACP/wACP", "ACP")
+            .replace("ACP / wACP", "ACP")
+            .replace("wACP", "ACP")
+        )
     if get_settings().external_token_racp_only:
         metadata["accepted_currencies"] = ["ACP"]
     if item.slug.startswith(("aeterna-", "counsel-", "space-ai-", "stardust-")) or item.slug in ("entertainment-tesla-coil-party", "antique-fire-restore"):
@@ -830,6 +847,16 @@ async def list_workflow_templates(
             )
         )
     return WorkflowTemplatesResponse(items=enriched)
+
+
+@router.get("/samples/{workflow_slug}")
+async def get_workflow_sample(workflow_slug: str):
+    from app.services.workflow_samples import sample_report
+
+    sample = sample_report(workflow_slug)
+    if sample is None:
+        raise HTTPException(status_code=404, detail="Sample report not found")
+    return sample
 
 
 @router.get("/templates/{workflow_slug}", response_model=WorkflowTemplatePublic)

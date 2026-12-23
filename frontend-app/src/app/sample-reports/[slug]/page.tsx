@@ -2,49 +2,36 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Navigation } from "@/components/Navigation";
 import { getFallbackWorkflowTemplate } from "@/lib/workflowStore";
+import { getEditorialSample, QUALITY_NOTE, SAMPLE_DISCLAIMER } from "@/lib/workflowSamples";
+import { servicePriceParts } from "@/lib/servicePrice";
 
-type SampleReport = { score: string; sections: string[]; summary: string };
+type SampleReport = { score: string; summary: string; sections: { title: string; body: string }[]; quality_contract: string[] };
 
-const sampleBySlug: Record<string, SampleReport> = {
-  "token-risk-report-pro": {
-    score: "71 / 100",
-    summary: "Medium risk until liquidity, holder concentration, and treasury controls are proven.",
-    sections: ["Risk scorecard", "Evidence gaps", "Liquidity and holder flags", "Buyer-ready summary"],
-  },
-  "exchange-listing-submission-pack": {
-    score: "Listing-ready after evidence pack",
-    summary: "Reviewer-facing exchange answers with safe token utility language and due-diligence checklist.",
-    sections: ["Exchange form answers", "Reviewer memo", "Submission sequence", "Claims to avoid"],
-  },
+const shellBySlug: Record<string, SampleReport> = {
   "token-launch-audit-pack": {
     score: "78 / 100",
     summary: "Conditional go: launch narrative is usable, but liquidity proof and evidence links need tightening.",
-    sections: ["Launch readiness score", "Gap matrix", "Priority fixes", "Proof requests"],
-  },
-  "kol-telegram-campaign-builder": {
-    score: "Campaign ready",
-    summary: "KOL and Telegram funnel built around proof posts, partner scripts, and paid-run attribution.",
-    sections: ["KOL brief", "Telegram funnel", "Partner scripts", "Attribution plan"],
-  },
-  "agent-api-readiness-pack": {
-    score: "Agent commerce ready",
-    summary: "Endpoint offer, pay-per-call pricing, x402-compatible terms, spend caps, and receipt schema.",
-    sections: ["Endpoint offer", "x402 response plan", "Spend controls", "Developer docs outline"],
-  },
-  "ai-iso-governance-readiness-pack": {
-    score: "76 / 100 readiness",
-    summary: "AI workflow governance pack with SOPs, ISO-style control matrix, audit evidence, and corrective-action flow.",
-    sections: ["AI governance memo", "SOP checklist", "Risk and control matrix", "Corrective-action plan"],
+    quality_contract: ["Launch readiness score", "Gap matrix", "Priority fixes"],
+    sections: [
+      { title: "Launch readiness score", body: "Shell sample only. Open a crypto-focus sample for a full editorial report." },
+      { title: "Gap matrix", body: "This page lists sections. It is not a paid audit." },
+    ],
   },
 };
 
 function sampleForWorkflow(slug: string): SampleReport | null {
+  const editorial = getEditorialSample(slug);
+  if (editorial) return editorial;
   const workflow = getFallbackWorkflowTemplate(slug);
   if (!workflow) return null;
-  return sampleBySlug[slug] || {
+  return shellBySlug[slug] || {
     score: "Sample-ready",
     summary: `${workflow.title} sample: ${workflow.summary}`,
-    sections: workflow.output_items.slice(0, 4),
+    quality_contract: workflow.output_items.slice(0, 4),
+    sections: workflow.output_items.slice(0, 4).map((title) => ({
+      title,
+      body: "Section outline only. The five crypto-focus samples publish full fictional report text.",
+    })),
   };
 }
 
@@ -62,6 +49,8 @@ export default async function SampleReportPage({ params }: { params: Promise<{ s
   const workflow = getFallbackWorkflowTemplate(slug);
   const sample = sampleForWorkflow(slug);
   if (!workflow || !sample) notFound();
+  const price = servicePriceParts(workflow);
+  const full = Boolean(getEditorialSample(slug));
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
@@ -77,6 +66,7 @@ export default async function SampleReportPage({ params }: { params: Promise<{ s
           <div className="text-xs uppercase tracking-[0.18em] text-emerald-200/75">Sample output</div>
           <h1 className="mt-3 text-3xl font-semibold tracking-[-0.04em] sm:text-5xl">{workflow.title}</h1>
           <p className="mt-4 max-w-3xl text-sm leading-7 text-white/72 sm:text-base">{sample.summary}</p>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-amber-100/90">{SAMPLE_DISCLAIMER}</p>
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-white/10 bg-black/15 p-4">
               <div className="text-xs uppercase tracking-[0.18em] text-white/45">Sample score</div>
@@ -84,7 +74,9 @@ export default async function SampleReportPage({ params }: { params: Promise<{ s
             </div>
             <div className="rounded-2xl border border-white/10 bg-black/15 p-4">
               <div className="text-xs uppercase tracking-[0.18em] text-white/45">Price</div>
-              <div className="mt-2 text-xl font-semibold text-white/92">{workflow.price.amount} {workflow.price.currency}</div>
+              <div className="mt-2 text-xl font-semibold text-white/92">{price.eur || workflow.price.amount}</div>
+              <p className="mt-2 text-sm text-white/65">{price.acp} settlement</p>
+              <p className="mt-1 text-sm text-white/55">{price.racp} · display equivalent, not a market price</p>
             </div>
             <div className="rounded-2xl border border-white/10 bg-black/15 p-4">
               <div className="text-xs uppercase tracking-[0.18em] text-white/45">Proof</div>
@@ -95,24 +87,18 @@ export default async function SampleReportPage({ params }: { params: Promise<{ s
 
         <section className="mt-6 grid gap-6 lg:grid-cols-[1fr_0.72fr]">
           <article className="rounded-3xl border border-white/10 bg-white/[0.03] p-6">
-            <h2 className="text-2xl font-semibold tracking-[-0.03em]">What the full report includes</h2>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <h2 className="text-2xl font-semibold tracking-[-0.03em]">
+              {full ? "Full sample report" : "What the full report includes"}
+            </h2>
+            <p className="mt-3 text-sm leading-6 text-white/62">{QUALITY_NOTE}</p>
+            <div className="mt-5 grid gap-4">
               {sample.sections.map((section) => (
-                <div key={section} className="rounded-2xl border border-white/10 bg-black/15 p-4">
-                  <div className="font-semibold text-white/90">{section}</div>
-                  <p className="mt-2 text-sm leading-6 text-white/62">
-                    Delivered as a structured artifact with request inputs, generated result, and receipt metadata.
-                  </p>
-                </div>
+                <section key={section.title} className="rounded-2xl border border-white/10 bg-black/15 p-4">
+                  <h3 className="font-semibold text-white/90">{section.title}</h3>
+                  <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-white/70">{section.body}</p>
+                </section>
               ))}
             </div>
-            <pre className="mt-6 overflow-x-auto rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-white/78">{JSON.stringify({
-              workflow_slug: workflow.slug,
-              sample_score: sample.score,
-              paid_output_sections: sample.sections,
-              receipt_items: workflow.receipt_items,
-              upgrade_cta: `/ai/run/${workflow.slug}`,
-            }, null, 2)}</pre>
           </article>
 
           <aside className="rounded-3xl border border-white/10 bg-white/[0.03] p-6">

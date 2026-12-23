@@ -1079,7 +1079,11 @@ def test_probe_publish_expiry_and_revoke(client, offer, monkeypatch):
         "checked_at",
         "latency_ms",
         "per_request",
+        "runtime",
+        "check_fresh",
     }
+    assert public["runtime"] == "hosted"
+    assert public["check_fresh"] is True
     assert public["per_request"] == {
         "estimate_only": True,
         "charge_acp": "13.00",

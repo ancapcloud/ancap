@@ -170,6 +170,8 @@ class ModelOffer(BaseModel):
     checked_at: datetime
     latency_ms: int
     per_request: ModelEstimate
+    runtime: Literal["hosted", "local"] = "hosted"
+    check_fresh: bool = True
 
 
 class ProviderView(BaseModel):

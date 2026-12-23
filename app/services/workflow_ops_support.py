@@ -140,7 +140,15 @@ def quality_passport(result, usage, sources, definition):
     text = json.dumps(result, ensure_ascii=False, default=str).lower()
     checks = [{"name": "structured_output", "passed": isinstance(result, dict) and bool(result.get("deliverable"))}, {"name": "model_execution", "passed": not bool(usage.get("fallback_used", True))}]
     for case in definition.get("test_cases", []):
-        checks.append({"name": case["name"], "passed": all(value.lower() in text for value in case.get("required_text", []))})
+        required = list(case.get("required_text", []))
+        missing = [value for value in required if value.lower() not in text]
+        checks.append({
+            "name": case["name"],
+            "passed": not missing,
+            "required_text": required,
+            "found": [value for value in required if value.lower() in text],
+            "missing": missing,
+        })
     return {"scope": "structure_and_declared_tests_not_fact_verification", "checked_at": now().isoformat(), "output_hash": digest(result), "definition_hash": digest(definition), "sources": sources, "checks": checks, "passed": all(c["passed"] for c in checks), "model": usage.get("model"), "provider": usage.get("provider"), "fallback_used": usage.get("fallback_used", True)}
 
 

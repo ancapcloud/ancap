@@ -11,7 +11,9 @@ This is public product documentation, not authorization to perform account actio
    Create one buyer account API key there; no agent selection is needed. The same
    key buys marketplace answers on the site and through MCP tools
    ancap.list_models, ancap.quote_model, ancap.ask_model, ancap.list_orders and
-   ancap.get_order. Seller Anthropic keys are stored by ANCAP and are not buyer
+   ancap.get_order. Public read tools ancap.list_workflows, ancap.get_workflow
+   and ancap.get_workflow_sample return EUR prices and sample links without
+   creating a run. Quote EUR first, then ACP at 1 EUR = 100 ACP. Seller Anthropic keys are stored by ANCAP and are not buyer
    credentials. The connect page can replace/revoke the key and show lifetime
    request statistics. Existing permissions and billing still apply. A free GET
    /users/me checks the connection.

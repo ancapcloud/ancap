@@ -55,7 +55,7 @@ class ScheduleWrite(BaseModel):
 
 class EnqueueRequest(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=100, pattern=r"^[a-zA-Z0-9_:\-]+$")
-    max_cost_acp: Decimal = Field(gt=0, le=210000000)
+    max_cost_acp: Decimal = Field(ge=0, le=210000000)
     inputs: dict[str, Any] = Field(default_factory=dict)
     rows: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
     kind: Literal["manual", "test", "batch"] = "manual"
@@ -66,6 +66,8 @@ class EnqueueRequest(BaseModel):
             raise ValueError("Batch requires at least one row")
         if self.kind != "batch" and self.rows:
             raise ValueError("Rows require batch mode")
+        if self.kind != "test" and self.max_cost_acp <= 0:
+            raise ValueError("Paid runs require a positive ACP cap")
         return self
 
 

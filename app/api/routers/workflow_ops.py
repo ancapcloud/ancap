@@ -19,7 +19,69 @@ router = APIRouter(prefix="/workflow-ops", tags=["Workflow operations"])
 async def capabilities():
     from app.config import get_settings
     from app.services.workflow_execution import find_workflow_template
-    return {"workflow_slugs": sorted(slug for slug in ops.OPS_SLUGS if find_workflow_template(slug)), "steps_limit": 5, "batch_rows_limit": 20, "schedule_min_minutes": 60, "trial": {"per_account": 1, "platform_daily_limit": 20, "transferable": False}, "connectors": ["webhook", "telegram", "google_sheets", "hubspot", "anthropic", "openai", "perplexity"], "private_execution": "Self-hosted deployment profile; hosting is supplied by the customer", "quality_scope": "Structure and declared tests; not independent fact verification", "worker": {"enabled": get_settings().workflow_operations_worker_enabled, **ops.WORKER_HEALTH}}
+    from app.services.workflow_samples import list_quality_contracts
+    return {"workflow_slugs": sorted(slug for slug in ops.OPS_SLUGS if find_workflow_template(slug)), "steps_limit": 5, "batch_rows_limit": 20, "schedule_min_minutes": 60, "trial": {"per_account": 1, "platform_daily_limit": 20, "transferable": False}, "connectors": ["webhook", "telegram", "google_sheets", "hubspot", "anthropic", "openai", "perplexity"], "private_execution": "Self-hosted deployment profile; hosting is supplied by the customer", "quality_scope": "Structure and declared tests; not independent fact verification", "quality_contracts": list_quality_contracts(), "worker": {"enabled": get_settings().workflow_operations_worker_enabled, **ops.WORKER_HEALTH}}
+
+
+@router.get("/templates")
+async def list_studio_templates():
+    from app.services.workflow_studio_templates import list_studio_templates as list_templates
+    return {"items": list_templates()}
+
+
+@router.get("/templates/{template_id}")
+async def get_studio_template(template_id: str):
+    from app.services.workflow_studio_templates import get_studio_template as load_template
+    item = load_template(template_id)
+    if item is None:
+        raise HTTPException(404, "Studio template not found")
+    return item
+
+
+@router.post("/templates/{template_id}/draft", status_code=201)
+async def draft_from_studio_template(template_id: str, session: DbSession, user_id: str = Depends(require_auth)):
+    from app.schemas.workflow_ops import AutomationWrite, ProjectWrite
+    from app.services.workflow_studio_templates import STUDIO_TEMPLATES, draft_definition
+
+    source = next((item for item in STUDIO_TEMPLATES if item["id"] == template_id), None)
+    if source is None:
+        raise HTTPException(404, "Studio template not found")
+    project_count = await session.scalar(select(func.count()).select_from(WorkflowProject).where(WorkflowProject.owner_user_id == user_id))
+    if project_count >= 30:
+        raise HTTPException(409, "Project limit reached")
+    project = WorkflowProject(
+        id=uuid4(),
+        owner_user_id=user_id,
+        name=source["title"],
+        context_json=bounded_json({"text": source["summary"], "documents": []}),
+        retention_days=30,
+        created_at=now(),
+    )
+    session.add(project)
+    await session.flush()
+    body = AutomationWrite.model_validate(draft_definition(source, project_id=str(project.id), project_name=project.name))
+    definition = await ops.validate_definition(session, user_id, body)
+    count = await session.scalar(select(func.count()).select_from(WorkflowAutomation).where(WorkflowAutomation.owner_user_id == user_id))
+    if count >= 30:
+        raise HTTPException(409, "Automation limit reached")
+    row = WorkflowAutomation(
+        id=uuid4(),
+        owner_user_id=user_id,
+        project_id=project.id,
+        name=body.name,
+        versions_json=[{"version": 1, "definition": definition, "hash": digest(definition), "created_at": now().isoformat(), "validation": "structure_only"}],
+        enabled=False,
+        spent_acp=0,
+        monthly_budget_acp=0,
+        interval_minutes=1440,
+        created_at=now(),
+    )
+    session.add(row)
+    await session.flush()
+    payload = ops.public_automation(row)
+    payload["project"] = ops.public_project(project)
+    payload["copied_secrets"] = False
+    return payload
 
 
 @router.get("")

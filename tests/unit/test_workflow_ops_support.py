@@ -24,7 +24,24 @@ def test_quality_never_claims_fact_verification_and_exposes_fallback():
     assert result["passed"]
     assert result["output_hash"] == digest(output)
     assert "not_fact_verification" in result["scope"]
+    assert result["checks"][-1]["found"] == ["evidence"]
+    assert result["checks"][-1]["missing"] == []
     assert not quality_passport(output, {"fallback_used": True}, [], {})["passed"]
+
+
+def test_quality_marks_missing_required_text():
+    output = {"deliverable": {"summary": "No required fragment"}}
+    result = quality_passport(output, {"fallback_used": False, "model": "test"}, [], {"test_cases": [{"name": "Risk", "required_text": ["Evidence gaps"]}]})
+    assert not result["passed"]
+    assert result["checks"][-1]["missing"] == ["Evidence gaps"]
+    assert result["checks"][-1]["found"] == []
+
+
+def test_unpaid_studio_test_allows_zero_cost_cap():
+    body = EnqueueRequest(idempotency_key="studio-test-01", max_cost_acp=0, kind="test")
+    assert body.max_cost_acp == 0
+    with pytest.raises(ValidationError):
+        EnqueueRequest(idempotency_key="studio-paid-01", max_cost_acp=0, kind="manual")
 
 
 @pytest.mark.parametrize("data", [float("nan"), "x"*200001], ids=["nonfinite", "oversized"])

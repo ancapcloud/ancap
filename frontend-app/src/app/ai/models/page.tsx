@@ -28,6 +28,8 @@ type Offer = {
   checked_at: string;
   latency_ms: number;
   per_request: { charge_acp: string; racp_equivalent: string; fee_acp: string; provider_acp: string };
+  runtime?: "hosted" | "local";
+  check_fresh?: boolean;
 };
 type Listing = Pick<Offer, "id" | "model" | "price_eur"> & {
   paid_enabled?: boolean;
@@ -224,6 +226,8 @@ export default function AIModels() {
   const [revision, refresh] = useState(0);
   const [rows, setRows] = useState<Offer[] | null>(null);
   const [error, setError] = useState(false);
+  const [runtimeFilter, setRuntimeFilter] = useState<"all" | "hosted" | "local">("all");
+  const [sortKey, setSortKey] = useState<"price" | "latency" | "freshness">("price");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -252,6 +256,18 @@ export default function AIModels() {
             <button className={button} onClick={() => refresh(n => n + 1)}>{c.refresh}</button>
           </div>
           <p className={muted + " mb-4"}>{c.catalogLead}</p>
+          <div className="mb-4 flex flex-wrap gap-3 text-sm">
+            <label>{c.runtimeFilter} <select className={field} value={runtimeFilter} onChange={event => setRuntimeFilter(event.target.value as "all" | "hosted" | "local")}>
+              <option value="all">{c.runtimeAll}</option>
+              <option value="hosted">{c.runtimeHosted}</option>
+              <option value="local">{c.runtimeLocal}</option>
+            </select></label>
+            <label>{c.sortBy} <select className={field} value={sortKey} onChange={event => setSortKey(event.target.value as "price" | "latency" | "freshness")}>
+              <option value="price">{c.sortPrice}</option>
+              <option value="latency">{c.sortLatency}</option>
+              <option value="freshness">{c.sortFreshness}</option>
+            </select></label>
+          </div>
           {error ? <p role="alert">{c.error}</p> : !rows ? <p role="status">{c.loading}</p> :
             !rows.length ? <div className={card}>
               <p>{c.empty}</p>
@@ -259,12 +275,18 @@ export default function AIModels() {
               {!user && <Link className={primary + " mt-4 inline-block"} href="/login?next=%2Fai%2Fmodels">{c.login}</Link>}
             </div> :
             <div className="grid gap-4 sm:grid-cols-2">
-              {rows.slice(0, size).map(row => {
+              {rows.filter(row => runtimeFilter === "all" || (row.runtime || "hosted") === runtimeFilter)
+                .slice()
+                .sort((a, b) => sortKey === "latency" ? a.latency_ms - b.latency_ms : sortKey === "freshness" ? Date.parse(b.checked_at) - Date.parse(a.checked_at) : Number(a.price_eur) - Number(b.price_eur))
+                .slice(0, size).map(row => {
                 const cost = row.per_request;
+                const stale = row.check_fresh === false;
+                const orderable = Boolean(allowExternal && row.paid_available && !stale);
                 return <article className={card} key={row.id}>
                   <h3 className="break-all text-lg font-semibold">{row.model}</h3>
-                  <span className={allowExternal && row.paid_available ? "text-sm text-teal-500" : muted}>
-                    {!allowExternal ? scopeText.unavailable : row.paid_available ? c.available : c.estimateOnly}
+                  <p className={muted}>{(row.runtime || "hosted") === "local" ? c.runtimeLocal : c.runtimeHosted}</p>
+                  <span className={orderable ? "text-sm text-teal-500" : muted}>
+                    {!allowExternal ? scopeText.unavailable : stale ? c.checkExpired : orderable ? c.available : c.estimateOnly}
                   </span>
                   <p className="mt-4 text-3xl font-semibold tabular-nums">€{row.price_eur}</p>
                   <p className={muted}>{c.price} · {formatAcp(cost.charge_acp)} ACP</p>
@@ -275,10 +297,10 @@ export default function AIModels() {
                     <div className="flex flex-wrap justify-between gap-1"><dt>{c.share}</dt><dd>{formatAcp(cost.provider_acp)} ACP</dd></div>
                   </dl>
                   <p className={muted}>{c.checked} · {row.latency_ms} {c.ms}<br />{new Date(row.checked_at).toLocaleString(lang)}</p>
-                  {allowExternal && !user && row.paid_available && <Link className={primary + " mt-4 inline-block"} href="/login?next=%2Fai%2Fmodels%23catalog">{c.loginOrder}</Link>}
+                  {allowExternal && !user && orderable && <Link className={primary + " mt-4 inline-block"} href="/login?next=%2Fai%2Fmodels%23catalog">{c.loginOrder}</Link>}
                   {user && owned.includes(row.id) && <p className={muted + " mt-4"}>{c.ownOffer}</p>}
-                  {user && !owned.includes(row.id) && !row.paid_available && <p className={muted + " mt-4"}>{c.notOpen}</p>}
-                  {allowExternal && user && row.paid_available && !owned.includes(row.id) && <Ask key={"ask:" + row.id} id={row.id} amount={cost.charge_acp} done={() => updateOrders(n => n + 1)} />}
+                  {user && !owned.includes(row.id) && !orderable && <p className={muted + " mt-4"}>{stale ? c.checkExpired : c.notOpen}</p>}
+                  {allowExternal && user && orderable && !owned.includes(row.id) && <Ask key={"ask:" + row.id} id={row.id} amount={cost.charge_acp} done={() => updateOrders(n => n + 1)} />}
                 </article>;
               })}
             </div>}
@@ -286,7 +308,7 @@ export default function AIModels() {
             {offset > 0 && <button className={button} onClick={() => setOffset(offset - size)}>{c.prev}</button>}
             {rows && rows.length > size && <button className={button} onClick={() => setOffset(offset + size)}>{c.next}</button>}
           </div>
-          {allowExternal && user && rows && <Workflow key={"workflow:" + user.id} offers={rows.slice(0,size).filter(row => row.paid_available && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
+          {allowExternal && user && rows && <Workflow key={"workflow:" + user.id} offers={rows.slice(0,size).filter(row => row.paid_available && row.check_fresh !== false && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
           <LocalComparison key={"comparison:" + (user?.id || "guest")} />
         </section>
         {allowExternal && (user ? <Seller key={user.id} onOwned={setOwned} refreshCatalog={() => { setOffset(0); refresh(n => n + 1); }} /> :
