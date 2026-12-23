@@ -423,7 +423,7 @@ test("market quotes a bounded subscription, shows earnings and cancels",async({p
   expect(active).toBe(false);
 });
 
-test("optimizer previews cheaper providers without executing calls",async({page})=>{
+for (const stale of [false,true]) test("optimizer previews cheaper providers without executing calls" + (stale ? " with stale catalogue" : ""),async({page})=>{
   let spent=false;
   await page.route("**/v1/**",route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
@@ -434,7 +434,9 @@ test("optimizer previews cheaper providers without executing calls",async({page}
     if(path.endsWith("/ai-models"))return ok([{...offer,id:"original",paid_available:true}]);
     if(path.endsWith("/optimize")){
       expect(req.postDataJSON()).toEqual({offer_ids:["original","original"],priority:"price"});
-      return ok({saving_acp:"8",offers:[1,2].map(()=>({id:"reduced",price_eur:"0.09",latency_ms:25,model:offer.model,rating:90}))});
+      return ok({saving_acp:stale?"10":"8",initial_price_eur:stale?"0.28":"0.26",price_eur:"0.18",
+        original_offers:[1,2].map(()=>({...offer,id:"original",price_eur:stale?"0.14":"0.13",paid:0,refunded:0,rating:null})),
+        offers:[1,2].map(()=>({id:"reduced",price_eur:"0.09",latency_ms:25,model:offer.model,rating:90,paid:9,refunded:1}))});
     }
     if(req.method()==="POST")spent=true;
     return ok([]);
@@ -444,8 +446,18 @@ test("optimizer previews cheaper providers without executing calls",async({page}
   for(const n of [1,2])await page.getByLabel("Step "+n).selectOption("original");
   await page.getByLabel("Selection priority").selectOption("price");
   await page.getByText("Compare same-model offers").click();
-  await expect(page.getByText("Savings · 8 ACP")).toBeVisible();
+  await expect(page.getByText(stale?"Savings · 10 ACP":"Savings · 8 ACP")).toBeVisible();
+  await expect(page.getByText(stale?"Model calls only · €0.28 → €0.18":"Model calls only · €0.26 → €0.18")).toBeVisible();
+  await expect(page.getByText(/9\/1 paid \/ refunded/)).toHaveCount(2);
+  await expect(page.getByText(/0\/0 paid \/ refunded/)).toHaveCount(2);
+  await expect(page.getByText(/not model accuracy/)).toBeVisible();
   await expect(page.getByLabel("Step 1")).toHaveValue("original");
+  if(stale){
+    await expect(page.getByText("Offer price or model changed. Refresh the catalog and compare again.")).toBeVisible();
+    await expect(page.getByText("Apply and clear backups")).toBeDisabled();
+    expect(spent).toBe(false);
+    return;
+  }
   await page.getByText("Apply and clear backups").click();
   await expect(page.getByLabel("Step 1")).toHaveValue("reduced");
   await expect(page.getByText("Reserve €0.18 · 18 ACP")).toBeDisabled();
