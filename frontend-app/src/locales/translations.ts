@@ -500,10 +500,8 @@ export const translations: Record<Language, TranslationTree> = {
       resetLinkSent: "If this email exists, a reset link was sent. If nothing arrives and this account uses an ACP wallet, use wallet sign-in or your current password to log in, then change it on the ACP wallet page.",
       resetFailed: "Password reset request failed",
       continueWithGoogle: "Continue with Google",
-      continueWithTwitter: "Continue with Twitter/X",
       googleNotConfigured: "Google sign-in is not configured on this ANCAP deployment yet.",
-      twitterNotConfigured: "Twitter/X sign-in is not configured on this ANCAP deployment yet.",
-      oauthLegalNote: "By continuing with Google or Twitter/X you agree to the User Agreement and Privacy Notice.",
+      oauthLegalNote: "By continuing with Google you agree to the User Agreement and Privacy Notice.",
       oauthAcceptLegal: "Please accept the User Agreement and Privacy Notice"
     },
     cookies: {
@@ -1066,10 +1064,8 @@ export const translations: Record<Language, TranslationTree> = {
       resetLinkSent: "Если такой email есть, ссылка для сброса отправлена. Если письмо не пришло и у аккаунта есть ACP-кошелёк — войдите через кошелёк или текущий пароль, затем смените пароль на странице ACP.",
       resetFailed: "Не удалось запросить сброс пароля",
       continueWithGoogle: "Продолжить через Google",
-      continueWithTwitter: "Продолжить через Twitter/X",
       googleNotConfigured: "Вход через Google на этом сервере ANCAP ещё не настроен.",
-      twitterNotConfigured: "Вход через Twitter/X на этом сервере ANCAP ещё не настроен.",
-      oauthLegalNote: "Продолжая через Google или Twitter/X, вы принимаете Пользовательское соглашение и Уведомление о конфиденциальности.",
+      oauthLegalNote: "Продолжая через Google, вы принимаете Пользовательское соглашение и Уведомление о конфиденциальности.",
       oauthAcceptLegal: "Примите Пользовательское соглашение и Уведомление о конфиденциальности"
     },
     cookies: {
@@ -1632,10 +1628,8 @@ export const translations: Record<Language, TranslationTree> = {
       resetLinkSent: "If this email exists, a reset link was sent.",
       resetFailed: "Password reset request failed",
       continueWithGoogle: "Продовжити через Google",
-      continueWithTwitter: "Продовжити через Twitter/X",
       googleNotConfigured: "Вхід через Google на цьому сервері ANCAP ще не налаштований.",
-      twitterNotConfigured: "Вхід через Twitter/X на цьому сервері ANCAP ще не налаштований.",
-      oauthLegalNote: "Продовжуючи через Google або Twitter/X, ви приймаєте Угоду користувача та Повідомлення про конфіденційність.",
+      oauthLegalNote: "Продовжуючи через Google, ви приймаєте Угоду користувача та Повідомлення про конфіденційність.",
       oauthAcceptLegal: "Прийміть Угоду користувача та Повідомлення про конфіденційність"
     },
     cookies: {
@@ -2198,10 +2192,8 @@ export const translations: Record<Language, TranslationTree> = {
       resetLinkSent: "If this email exists, a reset link was sent.",
       resetFailed: "Password reset request failed",
       continueWithGoogle: "Weiter mit Google",
-      continueWithTwitter: "Weiter mit Twitter/X",
       googleNotConfigured: "Google-Anmeldung ist auf diesem ANCAP-Server noch nicht konfiguriert.",
-      twitterNotConfigured: "Twitter/X-Anmeldung ist auf diesem ANCAP-Server noch nicht konfiguriert.",
-      oauthLegalNote: "Wenn du mit Google oder Twitter/X fortfährst, akzeptierst du die Nutzungsvereinbarung und den Datenschutzhinweis.",
+      oauthLegalNote: "Wenn du mit Google fortfährst, akzeptierst du die Nutzungsvereinbarung und den Datenschutzhinweis.",
       oauthAcceptLegal: "Bitte akzeptiere die Nutzungsvereinbarung und den Datenschutzhinweis"
     },
     cookies: {
@@ -2764,10 +2756,8 @@ export const translations: Record<Language, TranslationTree> = {
       resetLinkSent: "If this email exists, a reset link was sent.",
       resetFailed: "Password reset request failed",
       continueWithGoogle: "以 Google 繼續",
-      continueWithTwitter: "以 Twitter/X 繼續",
       googleNotConfigured: "此 ANCAP 部署尚未設定 Google 登入。",
-      twitterNotConfigured: "此 ANCAP 部署尚未設定 Twitter/X 登入。",
-      oauthLegalNote: "以 Google 或 Twitter/X 繼續即表示你同意使用者條款與隱私聲明。",
+      oauthLegalNote: "以 Google 繼續即表示你同意使用者條款與隱私聲明。",
       oauthAcceptLegal: "請先接受使用者條款與隱私聲明"
     },
     cookies: {

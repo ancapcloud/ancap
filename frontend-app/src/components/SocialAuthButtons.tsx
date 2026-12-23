@@ -4,11 +4,6 @@ import { useEffect, useState } from "react";
 import { auth } from "@/lib/api";
 import { useLanguage } from "@/components/LanguageProvider";
 
-type ProviderState = {
-  google: boolean;
-  twitter: boolean;
-};
-
 export function SocialAuthButtons({
   nextHref,
   referralCode,
@@ -21,7 +16,7 @@ export function SocialAuthButtons({
   disabledReason?: string;
 }) {
   const { t } = useLanguage();
-  const [providers, setProviders] = useState<ProviderState | null>(null);
+  const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -30,14 +25,11 @@ export function SocialAuthButtons({
       .oauthProviders()
       .then((data) => {
         if (cancelled) return;
-        setProviders({
-          google: Boolean(data?.google?.configured),
-          twitter: Boolean(data?.twitter?.configured),
-        });
+        setGoogleConfigured(Boolean(data?.google?.configured));
       })
       .catch(() => {
         if (!cancelled) {
-          setProviders({ google: false, twitter: false });
+          setGoogleConfigured(false);
         }
       });
     return () => {
@@ -45,17 +37,17 @@ export function SocialAuthButtons({
     };
   }, []);
 
-  const start = (provider: "google" | "twitter") => {
+  const startGoogle = () => {
     setError("");
     if (disabled) {
       setError(disabledReason || t("auth.oauthAcceptLegal"));
       return;
     }
-    if (providers && !providers[provider]) {
-      setError(provider === "google" ? t("auth.googleNotConfigured") : t("auth.twitterNotConfigured"));
+    if (googleConfigured === false) {
+      setError(t("auth.googleNotConfigured"));
       return;
     }
-    window.location.href = auth.oauthStartUrl(provider, nextHref, referralCode);
+    window.location.href = auth.oauthStartUrl("google", nextHref, referralCode);
   };
 
   return (
@@ -65,17 +57,9 @@ export function SocialAuthButtons({
           type="button"
           className="btn btn-ghost"
           style={{ width: "100%" }}
-          onClick={() => start("google")}
+          onClick={startGoogle}
         >
           {t("auth.continueWithGoogle")}
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost"
-          style={{ width: "100%" }}
-          onClick={() => start("twitter")}
-        >
-          {t("auth.continueWithTwitter")}
         </button>
       </div>
       <p style={{ margin: "10px 0 0", fontSize: "0.8rem", lineHeight: 1.5, color: "var(--text-muted)", textAlign: "center" }}>

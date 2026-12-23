@@ -1,4 +1,4 @@
-"""Google and Twitter/X OAuth login against the existing ANCAP user table."""
+"""Google OAuth login against the existing ANCAP user table."""
 from __future__ import annotations
 
 import base64

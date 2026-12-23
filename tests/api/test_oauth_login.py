@@ -1,4 +1,4 @@
-"""Google and Twitter/X OAuth against the existing user/session system."""
+"""Google OAuth against the existing user/session system."""
 import os
 import uuid
 from urllib.parse import parse_qs, urlparse
@@ -29,14 +29,6 @@ def _configure_google(monkeypatch):
     monkeypatch.setattr(settings, "public_app_url", "https://ancap.cloud")
 
 
-def _configure_twitter(monkeypatch):
-    settings = get_settings()
-    monkeypatch.setattr(settings, "twitter_oauth_client_id", "test-twitter-id")
-    monkeypatch.setattr(settings, "twitter_oauth_client_secret", "test-twitter-placeholder")
-    monkeypatch.setattr(settings, "oauth_callback_base_url", "https://api.ancap.cloud")
-    monkeypatch.setattr(settings, "public_app_url", "https://ancap.cloud")
-
-
 def _session_headers(response) -> dict[str, str]:
     token = response.cookies.get("ancap_token")
     if not token:
@@ -52,13 +44,10 @@ def test_oauth_providers_fail_closed_when_unconfigured(client, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "google_oauth_client_id", "")
     monkeypatch.setattr(settings, "google_oauth_client_secret", "")
-    monkeypatch.setattr(settings, "twitter_oauth_client_id", "")
-    monkeypatch.setattr(settings, "twitter_oauth_client_secret", "")
     r = client.get("/v1/auth/oauth/providers", headers={"Authorization": ""})
     assert r.status_code == 200, r.text
     data = r.json()
     assert data["google"]["configured"] is False
-    assert data["twitter"]["configured"] is False
 
 
 def test_oauth_start_redirects_when_google_is_not_configured(client, monkeypatch):
@@ -166,29 +155,17 @@ def test_google_oauth_links_verified_email_to_existing_account(client, monkeypat
     assert me.json()["id"] == user_id
 
 
-def test_twitter_oauth_without_email_uses_placeholder_mailbox(client, monkeypatch):
-    _configure_twitter(monkeypatch)
-
-    subject = f"tw-{uuid.uuid4().hex}"
-
-    async def _profile(**kwargs):
-        return OAuthProfile("twitter", subject, None, False, "X User")
-
-    monkeypatch.setattr(auth_router, "fetch_oauth_profile", _profile)
-    start = client.get("/v1/auth/oauth/twitter/start", headers={"Authorization": ""}, follow_redirects=False)
-    assert start.status_code == 302
-    parsed = urlparse(start.headers["location"])
-    assert parsed.netloc == "twitter.com"
-    state = parse_qs(parsed.query)["state"][0]
-    callback = client.get(
-        f"/v1/auth/oauth/x/callback?code=x-code&state={state}",
-        headers={"Authorization": ""},
-        follow_redirects=False,
-    )
-    assert callback.status_code == 302, callback.text
-    me = client.get("/v1/users/me", headers=_session_headers(callback))
-    assert me.status_code == 200, me.text
-    assert me.json()["email"].endswith("@oauth.ancap.local")
+def test_twitter_oauth_start_stays_fail_closed_when_unconfigured(client, monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "twitter_oauth_client_id", "")
+    monkeypatch.setattr(settings, "twitter_oauth_client_secret", "")
+    monkeypatch.setattr(settings, "public_app_url", "https://ancap.cloud")
+    r = client.get("/v1/auth/oauth/twitter/start", headers={"Authorization": ""}, follow_redirects=False)
+    assert r.status_code == 302, r.text
+    location = r.headers["location"]
+    assert location.startswith("https://ancap.cloud/login?")
+    assert "oauth_error=not_configured" in location
+    assert "provider=twitter" in location
 
 
 def test_oauth_callback_rejects_replayed_state(client, monkeypatch):

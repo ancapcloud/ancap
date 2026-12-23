@@ -3,12 +3,12 @@ import { oauthErrorMessage } from "../oauthLogin";
 import { auth } from "../api";
 
 describe("oauth login helpers", () => {
-  it("explains fail-closed provider configuration", () => {
+  it("explains fail-closed Google configuration", () => {
     expect(oauthErrorMessage("not_configured", "google")).toContain("Google");
-    expect(oauthErrorMessage("not_configured", "twitter")).toContain("Twitter/X");
+    expect(oauthErrorMessage("not_configured", "google")).not.toContain("Twitter");
   });
 
-  it("builds provider start URLs on the existing API base", () => {
+  it("builds Google start URLs on the existing API base", () => {
     const url = auth.oauthStartUrl("google", "/dashboard", "REF1");
     expect(url).toContain("/auth/oauth/google/start");
     expect(url).toContain("next=%2Fdashboard");

@@ -1,7 +1,7 @@
-export type OAuthProviderName = "google" | "twitter";
+export type OAuthProviderName = "google";
 
 export function oauthErrorMessage(code: string | null | undefined, provider: string | null | undefined): string {
-  const label = provider === "twitter" || provider === "x" ? "Twitter/X" : provider === "google" ? "Google" : "Social";
+  const label = provider === "google" || !provider ? "Google" : "Social";
   switch ((code || "").trim()) {
     case "not_configured":
       return `${label} sign-in is not configured on this ANCAP deployment yet.`;

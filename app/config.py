@@ -166,7 +166,7 @@ class Settings(BaseSettings):
     turnstile_secret_key: str = ""
     password_reset_token_ttl_minutes: int = 30
     public_app_url: str = "https://ancap.cloud"
-    # Social login. Empty values keep Google / Twitter(X) fail-closed.
+    # Social login. Empty Google values keep the Google button fail-closed.
     google_oauth_client_id: str = ""
     google_oauth_client_secret: str = ""
     twitter_oauth_client_id: str = ""

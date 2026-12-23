@@ -261,7 +261,7 @@ export const auth = {
     return apiFetch("/auth/oauth/providers");
   },
 
-  oauthStartUrl(provider: "google" | "twitter", nextHref?: string, referralCode?: string) {
+  oauthStartUrl(provider: "google", nextHref?: string, referralCode?: string) {
     const params = new URLSearchParams();
     if (nextHref) params.set("next", nextHref);
     if (referralCode) params.set("ref", referralCode);
