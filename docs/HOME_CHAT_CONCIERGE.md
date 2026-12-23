@@ -8,6 +8,7 @@
 - Guests get 5 answers. The cap is counted by visitor IP and by an HttpOnly guest cookie, so the 6th answer asks the visitor to sign in even if the client IP changes during the session. Signed-in accounts get 30 answers per UTC day. The same caps apply to marketplace and fallback answers.
 - Marketplace models use the same read-only lookup loop as the OpenRouter path. Tool JSON such as `{"tool":"platform_guide"}` is not returned to the visitor. If the marketplace model still cannot produce a normal answer, chat falls back to OpenRouter and no marketplace reward is paid.
 - Local marketplace prompts already include the read-only catalog notes and ask for a normal visitor answer. They do not tell `qwen2.5:3b` to reply only with tool JSON. Each marketplace invoke is capped so a leftover tool lookup plus fallback still fits the browser timeout. A previous local-guide reply may pin `session_model` to `ancap/guide`; the next turn accepts that pin and continues.
+- Per-IP chat requests stay limited. The site-wide daily cap applies to the OpenRouter fallback only. After that cap, a published marketplace listing can still answer. If no marketplace listing can answer either, the API returns the local on-site guide instead of HTTP 429.
 - `FF_AI_PAID_CALLS`, `FF_COMPUTE_ORDERS` and `FF_EMBODIED_ADAPTER` are not enabled by this change. Marketplace answers use the paid-call flag only when it is already on.
 
 Local implementation inspired by Starli's bounded evidence/action/result pattern.

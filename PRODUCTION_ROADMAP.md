@@ -2,9 +2,13 @@
 
 [~] After merge, deploy API and frontend together. Confirm a signed-in cabinet shows stored devices and AI, including unknown ping or earnings when no signal exists. Do not change `FF_COMPUTE_ORDERS`, `FF_AI_PAID_CALLS`, or `FF_EMBODIED_ADAPTER`. Keep 1 EUR = 100 ACP.
 
+## Ask ANCAP site-wide busy lock — 2026-12-23
+
+[ ] After merge, deploy the API so the site-wide daily chat cap no longer 429s every visitor. Marketplace listings can still answer after that cap. If none can, return the local on-site guide instead of «Чат занят. Попробуйте чуть позже.» Per-IP, guest and signed-in caps stay. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
+
 ## Ask ANCAP marketplace model replies — 2026-12-23
 
-[ ] After merge, deploy the API so Ask ANCAP marketplace prompts ask local `qwen2.5:3b` for a normal visitor answer, leftover tool JSON still resolves or falls back, and a follow-up turn after `ancap/guide` is accepted. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
+[x] Production build `1d0f964` includes PR 216. Marketplace prompts ask local `qwen2.5:3b` for a normal visitor answer, leftover tool JSON still resolves or falls back, and a follow-up turn after `ancap/guide` is accepted. Live chat is currently blocked earlier by the site-wide daily 429. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
 
 ## Ask ANCAP marketplace chat — 2026-12-23
 

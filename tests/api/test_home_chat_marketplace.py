@@ -553,3 +553,63 @@ def test_follow_up_after_local_guide_is_accepted(client, fallback_chat, monkeypa
     )
     assert second.status_code == 200, second.text
     assert second.json()["reply"]
+
+
+def test_site_wide_daily_cap_does_not_block_marketplace(client, monkeypatch):
+    clear_rate_limit_state()
+    _clear_guest_cookie(client)
+    monkeypatch.setattr(get_settings(), "home_chat_global_limit", 1)
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    listing_id = _publish_chat_listing(client, "chat-global-cap-market")
+
+    async def fake_invoke(secret, model, prompt, *, kind="anthropic"):
+        return "Marketplace answer after the site-wide cap."
+
+    monkeypatch.setattr("app.services.home_chat_marketplace.invoke", fake_invoke)
+    first = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(f"global-market-a-{uuid4().hex}"),
+        json=PAYLOAD,
+    )
+    second = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(f"global-market-b-{uuid4().hex}"),
+        json=PAYLOAD,
+    )
+    _suspend_listing(listing_id)
+    assert first.status_code == 200, first.text
+    assert first.json()["provider"] == "marketplace"
+    assert second.status_code == 200, second.text
+    assert second.json()["provider"] == "marketplace"
+    assert second.json()["reply"] == "Marketplace answer after the site-wide cap."
+    clear_rate_limit_state()
+
+
+def test_site_wide_daily_cap_returns_local_guide_without_openrouter(client, fallback_chat, monkeypatch):
+    monkeypatch.setattr(get_settings(), "home_chat_global_limit", 1)
+    called = {"fallback": 0}
+
+    async def counting_fallback(**kwargs: object) -> HomeChatResult:
+        called["fallback"] += 1
+        return HomeChatResult(reply="Fallback answer", model="google/gemma-3-12b-it:free", label="Gemma 3 12B")
+
+    monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", counting_fallback)
+    first = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(f"global-guide-a-{uuid4().hex}"),
+        json=PAYLOAD,
+    )
+    second = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(f"global-guide-b-{uuid4().hex}"),
+        json={**PAYLOAD, "lang": "ru"},
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["reply"] == "Fallback answer"
+    assert called["fallback"] == 1
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["model"] == "ancap/guide"
+    assert "Живые модели чата сейчас заняты" in body["reply"]
+    assert called["fallback"] == 1
+    clear_rate_limit_state()

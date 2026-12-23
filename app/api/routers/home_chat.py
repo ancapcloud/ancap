@@ -8,14 +8,24 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from app.api.deps import DbSession, get_current_user_id
 from app.config import get_settings
 from app.schemas.home_chat import HomeChatRequest, HomeChatResponse, HomeChatStatus
-from app.services.home_chat import HomeChatError, complete_home_chat, home_chat_status
+from app.services.home_chat import (
+    HomeChatError,
+    complete_home_chat,
+    home_chat_status,
+    local_guide_reply,
+)
 from app.services.home_chat_marketplace import (
     answer_with_marketplace,
     marketplace_chat_available,
     pay_marketplace_reward,
 )
 from app.services.home_chat_quota import release_home_chat_answer, reserve_home_chat_answer
-from app.services.rate_limit import build_rate_limit_key, enforce_rate_limit, get_request_ip
+from app.services.rate_limit import (
+    build_rate_limit_key,
+    check_rate_limit,
+    enforce_rate_limit,
+    get_request_ip,
+)
 
 router = APIRouter(prefix="/home-chat", tags=["Home chat"])
 
@@ -95,8 +105,10 @@ async def post_home_chat(
         limit=settings.home_chat_ip_limit,
         window_seconds=settings.home_chat_ip_window_seconds,
     )
-    await enforce_rate_limit(
-        key="home-chat:global",
+    # The site-wide daily cap protects the OpenRouter fallback. It must not
+    # 429 every visitor while a published marketplace listing can still answer.
+    fallback_allowed = await check_rate_limit(
+        "home-chat:global",
         limit=settings.home_chat_global_limit,
         window_seconds=settings.home_chat_global_window_seconds,
     )
@@ -128,6 +140,20 @@ async def post_home_chat(
                 label=marketplace.label,
                 selection="automatic",
                 provider="marketplace",
+            )
+
+        if not fallback_allowed:
+            guide = local_guide_reply(
+                messages=payload.messages,
+                mode=payload.mode,
+                lang=payload.lang,
+            )
+            return HomeChatResponse(
+                reply=guide.reply,
+                model=guide.model,
+                label=guide.label,
+                selection="automatic",
+                provider="openrouter",
             )
 
         if not (settings.openrouter_api_key or "").strip():
