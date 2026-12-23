@@ -14,7 +14,11 @@ from app.db.models import AIProviderListing, LedgerEvent, LedgerEventTypeEnum, W
 from app.db.session import SessionLocal
 from app.services import ai_providers as providers
 from app.services.home_chat import HomeChatResult
-from app.services.home_chat_marketplace import MarketplaceChatAnswer, marketplace_reward_acp
+from app.services.home_chat_marketplace import (
+    MarketplaceChatAnswer,
+    marketplace_reward_acp,
+    pack_marketplace_prompt,
+)
 from app.services.ledger import append_event, balance_for_account, get_or_create_account
 from app.services.rate_limit import clear_rate_limit_state
 
@@ -458,3 +462,94 @@ def test_signed_in_user_is_not_blocked_by_guest_cookie_cap(client, fallback_chat
     )
     assert signed.status_code == 200, signed.text
     assert signed.json()["reply"] == "Fallback answer"
+
+
+def test_marketplace_prompt_asks_local_model_for_a_normal_answer():
+    prompt = pack_marketplace_prompt(
+        messages=[{"role": "user", "content": "Что такое ANCAP?"}],
+        mode="chat",
+        lang="ru",
+    )
+    assert "Reply ONLY with JSON" not in prompt
+    assert '{"tool":"platform_guide"}' not in prompt
+    assert "Reply with a normal visitor answer only" in prompt
+    assert "Read-only catalog notes" in prompt
+    assert len(prompt) <= 2000
+
+
+def test_marketplace_normal_answer_uses_one_model_call(client, monkeypatch):
+    clear_rate_limit_state()
+    _clear_guest_cookie(client)
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    listing_id = _publish_chat_listing(client, "chat-normal-answer")
+    calls: list[str] = []
+
+    async def fake_invoke(secret, model, prompt, *, kind="anthropic"):
+        calls.append(prompt)
+        return "ANCAP is a marketplace for defined workflow outputs."
+
+    monkeypatch.setattr("app.services.home_chat_marketplace.invoke", fake_invoke)
+    ip = f"normal-{uuid4().hex}"
+    response = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
+    _suspend_listing(listing_id)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["provider"] == "marketplace"
+    assert body["reply"] == "ANCAP is a marketplace for defined workflow outputs."
+    assert len(calls) == 1
+    assert "Reply ONLY with JSON" not in calls[0]
+    clear_rate_limit_state()
+
+
+def test_slow_marketplace_invoke_falls_back(client, monkeypatch):
+    clear_rate_limit_state()
+    _clear_guest_cookie(client)
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+    monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", _fake_fallback)
+    monkeypatch.setattr("app.services.home_chat_marketplace.MARKETPLACE_INVOKE_TIMEOUT_SECONDS", 0.05)
+    listing_id = _publish_chat_listing(client, "chat-slow-invoke")
+
+    async def slow_invoke(secret, model, prompt, *, kind="anthropic"):
+        await asyncio.sleep(1)
+        return "ANCAP marketplace answer that arrived too late."
+
+    monkeypatch.setattr("app.services.home_chat_marketplace.invoke", slow_invoke)
+    ip = f"slow-{uuid4().hex}"
+    response = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
+    _suspend_listing(listing_id)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["provider"] == "openrouter"
+    assert body["reply"] == "Fallback answer"
+    clear_rate_limit_state()
+
+
+def test_follow_up_after_local_guide_is_accepted(client, fallback_chat, monkeypatch):
+    async def guide_fallback(**kwargs: object) -> HomeChatResult:
+        return HomeChatResult(
+            reply="Live chat models are busy, so here is the on-site guide.",
+            model="ancap/guide",
+            label="ANCAP guide",
+        )
+
+    monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", guide_fallback)
+    ip = f"guide-{uuid4().hex}"
+    first = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
+    assert first.status_code == 200, first.text
+    assert first.json()["model"] == "ancap/guide"
+    second = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(ip),
+        json={
+            "messages": [
+                {"role": "user", "content": "What is ANCAP?"},
+                {"role": "assistant", "content": first.json()["reply"]},
+                {"role": "user", "content": "How do I start?"},
+            ],
+            "lang": "en",
+            "session_model": "ancap/guide",
+        },
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["reply"]

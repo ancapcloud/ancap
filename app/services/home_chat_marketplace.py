@@ -6,6 +6,7 @@ the caller falls back to the previous free chat path.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from decimal import Decimal
@@ -42,6 +43,9 @@ log = logging.getLogger(__name__)
 PREFERRED_MODELS = ("qwen2.5:3b", "qwen2.5:1.5b")
 PROMPT_LIMIT = 2000
 REWARD_TYPE = "home_chat_marketplace_reward"
+# Local qwen workers can take ~11s. Keep one chat invoke inside the browser's 60s budget
+# even when a leftover tool JSON forces a second call and OpenRouter fallback.
+MARKETPLACE_INVOKE_TIMEOUT_SECONDS = 18
 
 
 @dataclass(frozen=True)
@@ -86,7 +90,7 @@ def pack_marketplace_prompt(
     lang: str,
     lookup_evidence: dict | None = None,
 ) -> str:
-    wired = build_messages(messages=messages, mode=mode, lang=lang)
+    wired = build_messages(messages=messages, mode=mode, lang=lang, allow_lookup_tools=False)
     lookup_query = ""
     for message in reversed(wired):
         if message.get("role") == "user":
@@ -283,7 +287,10 @@ async def answer_with_marketplace(
 
 async def _invoke_marketplace_text(secret, listing, connection, prompt: str, listing_id: str) -> str:
     try:
-        text = await invoke(secret, listing.model, prompt, kind=connection.kind)
+        text = await asyncio.wait_for(
+            invoke(secret, listing.model, prompt, kind=connection.kind),
+            timeout=MARKETPLACE_INVOKE_TIMEOUT_SECONDS,
+        )
     except Exception:
         log.warning("home_chat marketplace invoke failed listing=%s", listing_id)
         return ""

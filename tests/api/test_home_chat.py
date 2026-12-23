@@ -112,6 +112,13 @@ def test_client_cannot_choose_paid_model():
         }
     )
     assert listing.session_model == "21965845-e8d9-4dfd-bccb-93d1ff4dea38"
+    guide = HomeChatRequest.model_validate(
+        {
+            "messages": [{"role": "user", "content": "hi"}],
+            "session_model": "ancap/guide",
+        }
+    )
+    assert guide.session_model == "ancap/guide"
 
 
 def test_build_messages_uses_language_and_hides_secrets():
