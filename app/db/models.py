@@ -314,14 +314,17 @@ class UserOAuthIdentity(Base):
     id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     provider = Column(String(32), nullable=False)
-    provider_subject = Column(String(255), nullable=False)
-    email = Column(String(255), nullable=True)
+    provider_subject_hash = Column(String(64), nullable=False)
+    provider_subject_nonce_b64 = Column(Text, nullable=False)
+    provider_subject_box_b64 = Column(Text, nullable=False)
+    email_nonce_b64 = Column(Text, nullable=True)
+    email_box_b64 = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
     user = relationship("User", foreign_keys=[user_id])
 
     __table_args__ = (
-        UniqueConstraint("provider", "provider_subject", name="uq_user_oauth_identities_provider_subject"),
+        UniqueConstraint("provider", "provider_subject_hash", name="uq_user_oauth_identities_provider_subject_hash"),
         UniqueConstraint("user_id", "provider", name="uq_user_oauth_identities_user_provider"),
     )
 
@@ -332,9 +335,10 @@ class OAuthAuthState(Base):
     __tablename__ = "oauth_auth_states"
 
     id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    state = Column(String(128), nullable=False, unique=True, index=True)
+    state_hash = Column(String(64), nullable=False, unique=True, index=True)
     provider = Column(String(32), nullable=False)
-    code_verifier = Column(String(128), nullable=False)
+    code_verifier_nonce_b64 = Column(Text, nullable=False)
+    code_verifier_box_b64 = Column(Text, nullable=False)
     redirect_uri = Column(String(512), nullable=False)
     next_path = Column(String(500), nullable=False, default="/dashboard")
     referral_code = Column(String(64), nullable=True)

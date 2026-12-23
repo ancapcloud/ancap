@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import os
 import re
 import secrets
@@ -21,7 +22,7 @@ from app.db.models import OAuthAuthState, OAuthWalletReveal, User, UserOAuthIden
 from app.services.acp_wallet import create_wallet_for_user
 from app.services.anti_sybil import evaluate_registration_signals
 from app.services.auth import create_access_token, hash_password
-from app.services.crypto_secrets import resolve_secret_material
+from app.services.crypto_secrets import resolve_pepper, resolve_secret_material
 from app.services.referrals import attribute_referral
 from app.services.welcome_grant import issue_welcome_grant_idempotent
 
@@ -29,7 +30,6 @@ OAUTH_STATE_TTL_MINUTES = 10
 OAUTH_REVEAL_TTL_MINUTES = 15
 OAUTH_LOCAL_EMAIL_SUFFIX = "@oauth.ancap.local"
 _SAFE_NEXT_RE = re.compile(r"^/[^\s\\]*$")
-_SUBJECT_SAFE_RE = re.compile(r"[^a-zA-Z0-9._-]+")
 
 GOOGLE_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -166,6 +166,44 @@ def _reveal_key() -> bytes:
     return hashlib.sha256(material).digest()
 
 
+def _oauth_storage_key() -> bytes:
+    material = resolve_secret_material(
+        dedicated=None,
+        secret_key_suffix=b"|oauth-at-rest",
+        development_fallback=b"ancap-dev-oauth-at-rest",
+        purpose="OAuth identity encryption",
+    )
+    return hashlib.sha256(material).digest()
+
+
+def require_oauth_storage_keys() -> None:
+    """Fail closed when OAuth rows cannot be encrypted or hashed."""
+    _reveal_key()
+    _oauth_storage_key()
+    resolve_pepper(purpose="OAuth subject lookup")
+
+
+def encrypt_oauth_field(plaintext: str, *, aad: bytes) -> tuple[str, str]:
+    nonce = os.urandom(12)
+    box = AESGCM(_oauth_storage_key()).encrypt(nonce, plaintext.encode("utf-8"), aad)
+    return base64.b64encode(nonce).decode("ascii"), base64.b64encode(box).decode("ascii")
+
+
+def decrypt_oauth_field(nonce_b64: str, box_b64: str, *, aad: bytes) -> str:
+    nonce = base64.b64decode(nonce_b64.encode("ascii"))
+    box = base64.b64decode(box_b64.encode("ascii"))
+    return AESGCM(_oauth_storage_key()).decrypt(nonce, box, aad).decode("utf-8")
+
+
+def oauth_subject_hash(provider: str, subject: str) -> str:
+    pepper = resolve_pepper(purpose="OAuth subject lookup")
+    return hmac.new(pepper.encode("utf-8"), f"{provider}:{subject}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def oauth_state_hash(state: str) -> str:
+    return hashlib.sha256(state.encode("utf-8")).hexdigest()
+
+
 def encrypt_mnemonic(mnemonic: str) -> tuple[str, str]:
     nonce = os.urandom(12)
     box = AESGCM(_reveal_key()).encrypt(nonce, mnemonic.encode("utf-8"), b"oauth-wallet-reveal")
@@ -178,9 +216,8 @@ def decrypt_mnemonic(nonce_b64: str, box_b64: str) -> str:
     return AESGCM(_reveal_key()).decrypt(nonce, box, b"oauth-wallet-reveal").decode("utf-8")
 
 
-def _synthetic_email(provider: str, subject: str) -> str:
-    compact = _SUBJECT_SAFE_RE.sub("", subject)[:80] or secrets.token_hex(8)
-    return f"{provider}-{compact}{OAUTH_LOCAL_EMAIL_SUFFIX}"
+def _synthetic_email(provider: str) -> str:
+    return f"{provider}-{secrets.token_hex(16)}{OAUTH_LOCAL_EMAIL_SUFFIX}"
 
 
 def _is_local_placeholder_email(email: str) -> bool:
@@ -194,12 +231,16 @@ async def create_oauth_state(
     redirect_uri: str,
     next_path: str,
     referral_code: str | None,
-) -> tuple[OAuthAuthState, str]:
+) -> tuple[OAuthAuthState, str, str]:
+    require_oauth_storage_keys()
     verifier, challenge = _pkce_pair()
+    raw_state = secrets.token_urlsafe(32)
+    nonce_b64, box_b64 = encrypt_oauth_field(verifier, aad=b"oauth-pkce-verifier")
     row = OAuthAuthState(
-        state=secrets.token_urlsafe(32),
+        state_hash=oauth_state_hash(raw_state),
         provider=provider,
-        code_verifier=verifier,
+        code_verifier_nonce_b64=nonce_b64,
+        code_verifier_box_b64=box_b64,
         redirect_uri=redirect_uri,
         next_path=safe_oauth_next(next_path),
         referral_code=(referral_code or "").strip()[:64] or None,
@@ -207,7 +248,7 @@ async def create_oauth_state(
     )
     session.add(row)
     await session.flush()
-    return row, challenge
+    return row, challenge, raw_state
 
 
 def authorization_url(*, provider: str, client_id: str, redirect_uri: str, state: str, challenge: str) -> str:
@@ -240,8 +281,8 @@ def authorization_url(*, provider: str, client_id: str, redirect_uri: str, state
     return f"{TWITTER_AUTHORIZE_URL}?{query}"
 
 
-async def consume_oauth_state(session: AsyncSession, *, provider: str, state: str) -> OAuthAuthState:
-    result = await session.execute(select(OAuthAuthState).where(OAuthAuthState.state == state))
+async def consume_oauth_state(session: AsyncSession, *, provider: str, state: str) -> tuple[OAuthAuthState, str]:
+    result = await session.execute(select(OAuthAuthState).where(OAuthAuthState.state_hash == oauth_state_hash(state)))
     row = result.scalar_one_or_none()
     if row is None or row.provider != provider:
         raise OAuthLoginError("invalid_state", "OAuth state is invalid")
@@ -252,9 +293,17 @@ async def consume_oauth_state(session: AsyncSession, *, provider: str, state: st
         expires_at = expires_at.replace(tzinfo=timezone.utc)
     if expires_at < utc_now():
         raise OAuthLoginError("invalid_state", "OAuth state expired")
+    try:
+        code_verifier = decrypt_oauth_field(
+            row.code_verifier_nonce_b64,
+            row.code_verifier_box_b64,
+            aad=b"oauth-pkce-verifier",
+        )
+    except Exception as exc:
+        raise OAuthLoginError("invalid_state", "OAuth state is invalid") from exc
     row.used_at = utc_now()
     await session.flush()
-    return row
+    return row, code_verifier
 
 
 async def fetch_oauth_profile(
@@ -349,10 +398,11 @@ async def resolve_oauth_user(
     profile: OAuthProfile,
     referral_code: str | None,
 ) -> tuple[User, str | None, bool]:
+    require_oauth_storage_keys()
     identity_result = await session.execute(
         select(UserOAuthIdentity).where(
             UserOAuthIdentity.provider == profile.provider,
-            UserOAuthIdentity.provider_subject == profile.subject,
+            UserOAuthIdentity.provider_subject_hash == oauth_subject_hash(profile.provider, profile.subject),
         )
     )
     identity = identity_result.scalar_one_or_none()
@@ -384,9 +434,9 @@ async def resolve_oauth_user(
                 )
 
     if user is None:
-        email = verified_email or _synthetic_email(profile.provider, profile.subject)
+        email = verified_email or _synthetic_email(profile.provider)
         if await _find_user_by_email(session, email) is not None:
-            email = _synthetic_email(profile.provider, f"{profile.subject}-{secrets.token_hex(4)}")
+            email = _synthetic_email(profile.provider)
         password = secrets.token_urlsafe(48)
         user = User(
             email=email,
@@ -417,12 +467,26 @@ async def resolve_oauth_user(
         )
         created = True
 
+    subject_nonce, subject_box = encrypt_oauth_field(
+        profile.subject,
+        aad=f"oauth-subject:{profile.provider}".encode("utf-8"),
+    )
+    email_nonce = None
+    email_box = None
+    if verified_email:
+        email_nonce, email_box = encrypt_oauth_field(
+            verified_email,
+            aad=f"oauth-email:{profile.provider}".encode("utf-8"),
+        )
     session.add(
         UserOAuthIdentity(
             user_id=user.id,
             provider=profile.provider,
-            provider_subject=profile.subject,
-            email=verified_email,
+            provider_subject_hash=oauth_subject_hash(profile.provider, profile.subject),
+            provider_subject_nonce_b64=subject_nonce,
+            provider_subject_box_b64=subject_box,
+            email_nonce_b64=email_nonce,
+            email_box_b64=email_box,
         )
     )
     await session.flush()

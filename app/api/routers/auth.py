@@ -69,6 +69,7 @@ from app.services.oauth_login import (
     normalize_provider,
     oauth_callback_uri,
     provider_configured,
+    require_oauth_storage_keys,
     require_provider_configured,
     resolve_oauth_user,
     safe_oauth_next,
@@ -569,6 +570,7 @@ async def oauth_start(
     ref: str | None = Query(None, max_length=64),
 ):
     next_path = safe_oauth_next(next)
+    provider_name = "unknown"
     try:
         provider_name = normalize_provider(provider)
         await _enforce_auth_rate_limit(
@@ -579,6 +581,12 @@ async def oauth_start(
             window_seconds=300,
         )
         client_id, _secret = require_provider_configured(provider_name)
+        require_oauth_storage_keys()
+    except RuntimeError:
+        return RedirectResponse(
+            frontend_login_error_url(provider=provider_name, code="not_configured", next_path=next_path),
+            status_code=302,
+        )
     except OAuthLoginError as exc:
         return RedirectResponse(
             frontend_login_error_url(provider=(provider or "unknown"), code=exc.code, next_path=next_path),
@@ -588,19 +596,25 @@ async def oauth_start(
         raise
 
     redirect_uri = oauth_callback_uri(request, provider_name)
-    state_row, challenge = await create_oauth_state(
-        session,
-        provider=provider_name,
-        redirect_uri=redirect_uri,
-        next_path=next_path,
-        referral_code=ref,
-    )
+    try:
+        _state_row, challenge, raw_state = await create_oauth_state(
+            session,
+            provider=provider_name,
+            redirect_uri=redirect_uri,
+            next_path=next_path,
+            referral_code=ref,
+        )
+    except RuntimeError:
+        return RedirectResponse(
+            frontend_login_error_url(provider=provider_name, code="not_configured", next_path=next_path),
+            status_code=302,
+        )
     return RedirectResponse(
         authorization_url(
             provider=provider_name,
             client_id=client_id,
             redirect_uri=redirect_uri,
-            state=state_row.state,
+            state=raw_state,
             challenge=challenge,
         ),
         status_code=302,
@@ -632,13 +646,13 @@ async def oauth_callback(
         if not code or not state:
             raise OAuthLoginError("invalid_callback", "OAuth callback is missing code or state")
         client_id, client_secret = require_provider_configured(provider_name)
-        state_row = await consume_oauth_state(session, provider=provider_name, state=state)
+        state_row, code_verifier = await consume_oauth_state(session, provider=provider_name, state=state)
         next_path = safe_oauth_next(state_row.next_path)
         profile = await fetch_oauth_profile(
             provider=provider_name,
             code=code,
             redirect_uri=state_row.redirect_uri,
-            code_verifier=state_row.code_verifier,
+            code_verifier=code_verifier,
             client_id=client_id,
             client_secret=client_secret,
         )
@@ -659,6 +673,11 @@ async def oauth_callback(
         redirect = RedirectResponse(frontend_complete_url(next_path=next_path, ticket=ticket), status_code=302)
         _set_auth_cookie(redirect, token, request)
         return redirect
+    except RuntimeError:
+        return RedirectResponse(
+            frontend_login_error_url(provider=provider_name, code="not_configured", next_path=next_path),
+            status_code=302,
+        )
     except OAuthLoginError as exc:
         return RedirectResponse(
             frontend_login_error_url(provider=provider_name, code=exc.code, next_path=next_path),
@@ -674,6 +693,11 @@ async def oauth_wallet_reveal(
 ):
     try:
         mnemonic = await consume_wallet_reveal(session, user_id=user_id, ticket=body.ticket)
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="OAuth wallet reveal encryption is not configured",
+        ) from exc
     except OAuthLoginError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message) from exc
     return OAuthWalletRevealResponse(wallet_backup_mnemonic=mnemonic)

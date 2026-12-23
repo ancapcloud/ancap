@@ -26,6 +26,7 @@ Optional but production-relevant values that should also be reviewed when used:
 - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`
 - `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`
 - `TWITTER_OAUTH_CLIENT_ID`, `TWITTER_OAUTH_CLIENT_SECRET`
+- `SECRET_KEY` is also required to encrypt OAuth identity, PKCE, and wallet-reveal rows at rest
 - any bridge / wallet operator secrets sourced from private env files
 
 ## Rules
