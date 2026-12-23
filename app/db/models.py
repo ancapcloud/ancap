@@ -3869,6 +3869,21 @@ class AIModelQuote(Base):
     __table_args__ = (UniqueConstraint("buyer_id", "request_id", name="uq_ai_quote_request"),)
 
 
+class HomeChatQuota(Base):
+    __tablename__ = "home_chat_quotas"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    subject_kind = Column(String(16), nullable=False)
+    subject_key = Column(String(80), nullable=False)
+    window_key = Column(String(16), nullable=False)
+    answer_count = Column(Integer, nullable=False, default=0, server_default="0")
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
+    __table_args__ = (
+        CheckConstraint("answer_count >= 0", name="ck_home_chat_quota_count"),
+        CheckConstraint("subject_kind IN ('guest_ip', 'user')", name="ck_home_chat_quota_kind"),
+        UniqueConstraint("subject_kind", "subject_key", "window_key", name="uq_home_chat_quota_subject"),
+    )
+
+
 class AIProviderListing(Base):
     __tablename__ = "ai_provider_listings"
     calls_left = Column(Integer, nullable=False, default=0, server_default="0")

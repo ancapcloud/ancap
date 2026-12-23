@@ -1,3 +1,7 @@
+## Ask ANCAP marketplace chat — 2026-12-23
+
+[~] Homepage chat prefers a published marketplace model and pays the seller a small ACP reward from the platform account. Guests get 5 answers; signed-in users get 30 per UTC day. If no marketplace listing can answer, the previous free OpenRouter path is used and no marketplace reward is paid. Visitors are not charged. Paid flags are not enabled by this change.
+
 ## Ask ANCAP chat reliability — 2026-12-23
 
 [x] Guest chat stays usable: launcher above the cookie banner, same-origin retry if the API host fails, visitor message kept after errors, free-model JSON answers accepted, and a local on-site guide if OpenRouter is busy or times out. Voice input allowed on the public site. Paid flags unchanged.

@@ -1,5 +1,13 @@
 # Homepage concierge — 2026-11-01
 
+## Marketplace answers — 2026-12-23
+
+- Ask ANCAP prefers a published marketplace listing. Production catalog currently lists local `qwen2.5:3b` and `qwen2.5:1.5b`; the chat prefers `qwen2.5:3b` when that listing is eligible.
+- The visitor is never charged. After a marketplace model actually answers, ancap.cloud pays the seller the marketplace provider share: listing EUR price × 100 ACP, then the existing 10% AI allocation. At the current `0.01` EUR listing that reward is `0.90` ACP. The transfer is a recorded platform ledger expense, the same way other promotional payouts debit the system account. `1 EUR = 100 ACP` is unchanged.
+- The platform reward is paid only for a successful marketplace reply. If no marketplace listing can answer, the previous OpenRouter free path is used and no marketplace reward is paid.
+- Guests get 5 answers per visitor IP. Signed-in accounts get 30 answers per UTC day. The same caps apply to marketplace and fallback answers.
+- `FF_AI_PAID_CALLS`, `FF_COMPUTE_ORDERS` and `FF_EMBODIED_ADAPTER` are not enabled by this change. Marketplace answers use the paid-call flag only when it is already on.
+
 Local implementation inspired by Starli's bounded evidence/action/result pattern.
 
 - Existing modes, five languages, free-only model routing and response fields stay intact.

@@ -539,19 +539,24 @@ class Settings(BaseSettings):
     ff_ai_paid_calls: bool = False
     ff_compute_orders: bool = False
     openai_api_key: str = ""
-    # Homepage dialog and optional reserve execution. The key stays on the server.
-    # Model selection is automatic and limited to OpenRouter free models.
+    # Homepage dialog. Marketplace models are preferred; OpenRouter free models
+    # remain the fallback when no marketplace listing can answer. The key stays
+    # on the server.
     openrouter_api_key: str = ""
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_site_url: str = "https://ancap.cloud"
     openrouter_app_name: str = "ANCAP"
     home_chat_enabled: bool = True
-    home_chat_timeout_seconds: int = 45
+    home_chat_timeout_seconds: int = 55
     home_chat_max_tokens: int = 700
     home_chat_ip_limit: int = 12
     home_chat_ip_window_seconds: int = 3600
     home_chat_global_limit: int = 100
     home_chat_global_window_seconds: int = 86400
+    # Guest answers are a lifetime cap per visitor IP. Signed-in answers reset
+    # each UTC day. Both paths share these caps.
+    home_chat_guest_limit: int = 5
+    home_chat_signed_in_daily_limit: int = 30
     ollama_base_url: str = "http://localhost:11434"
     llm_timeout_seconds: int = 45
     llm_max_tokens: int = 1800

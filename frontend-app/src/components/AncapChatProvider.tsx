@@ -8,7 +8,7 @@ import { useLanguage } from "./LanguageProvider";
 export type ChatMode = "chat" | "howto" | "workflows" | "earn";
 type Message = { role: "user" | "assistant"; content: string };
 
-const CHAT_TIMEOUT_MS = 50_000;
+const CHAT_TIMEOUT_MS = 60_000;
 
 function chatEndpoints(path: string): string[] {
   const primary = `${getApiUrl()}${path}`;
@@ -50,7 +50,7 @@ function useChatState() {
 
   const ensureStatus = useCallback(() => {
     if (!statusRequest.current) {
-      statusRequest.current = fetchChat("/home-chat/status", { headers: { "X-Requested-With": "XMLHttpRequest" } })
+      statusRequest.current = fetchChat("/home-chat/status", { headers: { "X-Requested-With": "XMLHttpRequest" }, credentials: "include" })
         .then(response => response.json())
         .then(body => setConfigured(Boolean(body?.configured)))
         .catch(() => setConfigured(false));
@@ -91,6 +91,7 @@ function useChatState() {
       const response = await fetchChat("/home-chat/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
+        credentials: "include",
         signal: controller.signal,
         body: JSON.stringify({ messages: history.slice(-8), mode: nextMode, lang, session_model: sessionModel || undefined }),
       });
@@ -98,7 +99,9 @@ function useChatState() {
       if (generation.current !== version) return;
       if (!response.ok) {
         const code = body?.detail?.code;
-        if (response.status === 429 || code === "RATE_LIMITED") setError(text.limited);
+        if (code === "SIGN_IN_REQUIRED") setError(text.signInRequired);
+        else if (code === "SIGNED_IN_LIMIT") setError(text.signedInLimit);
+        else if (response.status === 429 || code === "RATE_LIMITED") setError(text.limited);
         else if (response.status === 503 || code === "NOT_CONFIGURED" || code === "DISABLED") {
           setConfigured(false);
           setError(text.unavailable);
@@ -114,7 +117,7 @@ function useChatState() {
       }
       setMessages([...history, { role: "assistant", content: reply }]);
       const nextModel = String(body.model || "").trim();
-      if (nextModel.toLowerCase().endsWith(":free")) setSessionModel(nextModel);
+      if (nextModel) setSessionModel(nextModel);
       if (body.label) setModelLabel(String(body.label));
     } catch {
       if (generation.current !== version) return;

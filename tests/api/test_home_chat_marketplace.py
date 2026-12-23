@@ -1,0 +1,275 @@
+"""Ask ANCAP marketplace answers, guest caps, and platform-paid rewards."""
+from __future__ import annotations
+
+import asyncio
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select, text
+
+from app.config import get_settings
+from app.constants import PLATFORM_ACCOUNT_OWNER_ID
+from app.db.models import AIProviderListing, LedgerEvent, LedgerEventTypeEnum, WorkflowConnection
+from app.db.session import SessionLocal
+from app.services import ai_providers as providers
+from app.services.home_chat import HomeChatResult
+from app.services.home_chat_marketplace import MarketplaceChatAnswer, marketplace_reward_acp
+from app.services.ledger import append_event, balance_for_account, get_or_create_account
+from app.services.rate_limit import clear_rate_limit_state
+
+GUEST = {"Authorization": ""}
+PAYLOAD = {"messages": [{"role": "user", "content": "What is ANCAP?"}], "lang": "en"}
+
+
+def _headers(ip: str, extra: dict[str, str] | None = None) -> dict[str, str]:
+    headers = {**GUEST, "X-Forwarded-For": ip}
+    if extra:
+        headers.update(extra)
+    return headers
+
+
+async def _fake_fallback(**kwargs: object) -> HomeChatResult:
+    return HomeChatResult(reply="Fallback answer", model="google/gemma-3-12b-it:free", label="Gemma 3 12B")
+
+
+async def _no_marketplace(*args: object, **kwargs: object):
+    return None
+
+
+@pytest.fixture
+def fallback_chat(monkeypatch):
+    clear_rate_limit_state()
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", False)
+    monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", _fake_fallback)
+    monkeypatch.setattr("app.api.routers.home_chat.answer_with_marketplace", _no_marketplace)
+    yield
+    clear_rate_limit_state()
+
+
+def _register(client, prefix: str) -> dict[str, str]:
+    email = f"{prefix}-{uuid4().hex}@test.com"
+    password = "test-pass-12345"
+    created = client.post(
+        "/v1/auth/users",
+        headers=GUEST,
+        json={"email": email, "password": password, "display_name": prefix},
+    )
+    assert created.status_code == 201, created.text
+    login = client.post("/v1/auth/login", headers=GUEST, json={"email": email, "password": password})
+    assert login.status_code == 200, login.text
+    return {"Authorization": "Bearer " + login.json()["access_token"], "email": email}
+
+
+def test_guest_gets_five_answers_then_must_sign_in(client, fallback_chat):
+    ip = f"guest-{uuid4().hex}"
+    for index in range(5):
+        response = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
+        assert response.status_code == 200, response.text
+        assert response.json()["reply"] == "Fallback answer"
+        assert response.json()["provider"] == "openrouter"
+    sixth = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
+    assert sixth.status_code == 403
+    detail = sixth.json()["detail"]
+    assert detail["code"] == "SIGN_IN_REQUIRED"
+    assert "Sign in" in detail["message"]
+    assert "5" in detail["message"]
+
+
+def test_signed_in_user_can_answer_past_guest_cap(client, fallback_chat, monkeypatch):
+    monkeypatch.setattr(get_settings(), "home_chat_signed_in_daily_limit", 8)
+    user = _register(client, "chat-user")
+    ip = f"user-{uuid4().hex}"
+    headers = _headers(ip, {"Authorization": user["Authorization"]})
+    for _ in range(6):
+        response = client.post("/v1/home-chat/messages", headers=headers, json=PAYLOAD)
+        assert response.status_code == 200, response.text
+    monkeypatch.setattr(get_settings(), "home_chat_signed_in_daily_limit", 6)
+    blocked = client.post("/v1/home-chat/messages", headers=headers, json=PAYLOAD)
+    assert blocked.status_code == 429
+    assert blocked.json()["detail"]["code"] == "SIGNED_IN_LIMIT"
+
+
+def test_fallback_does_not_pay_marketplace_reward(client, fallback_chat):
+    async def reward_count() -> int:
+        async with SessionLocal() as session:
+            rows = (
+                await session.execute(
+                    select(LedgerEvent).where(LedgerEvent.metadata_["type"].astext == "home_chat_marketplace_reward")
+                )
+            ).scalars().all()
+            return len(rows)
+
+    before = asyncio.run(reward_count())
+    ip = f"fallback-{uuid4().hex}"
+    response = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
+    assert response.status_code == 200, response.text
+    assert response.json()["provider"] == "openrouter"
+    assert asyncio.run(reward_count()) == before
+
+
+def test_marketplace_reward_is_paid_by_platform_not_visitor(client, monkeypatch):
+    clear_rate_limit_state()
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+
+    seller = _register(client, "chat-seller")
+    connection = client.post(
+        "/v1/workflow-ops/connections",
+        headers={"Authorization": seller["Authorization"]},
+        json={
+            "name": "Chat seller model",
+            "kind": "anthropic",
+            "secret": "test-only-provider-credential",
+            "config": {"model": "qwen2.5:3b"},
+        },
+    )
+    assert connection.status_code == 201, connection.text
+    listing = client.post(
+        "/v1/ai-providers",
+        headers={"Authorization": seller["Authorization"]},
+        json={"connection_id": connection.json()["id"], "price_eur": "0.01"},
+    )
+    assert listing.status_code == 201, listing.text
+    listing_id = listing.json()["id"]
+
+    async def publish_and_fund():
+        async with SessionLocal.begin() as session:
+            row = await session.get(AIProviderListing, listing_id)
+            conn = await session.get(WorkflowConnection, row.connection_id)
+            row.status = "published"
+            row.checked_at = providers.now()
+            row.paid_consent_at = providers.now()
+            row.calls_left = 8
+            row.model = "qwen2.5:3b"
+            row.latency_ms = 1
+            conn.config_json = {**(conn.config_json or {}), "model": "qwen2.5:3b"}
+            platform = await get_or_create_account(session, "system", PLATFORM_ACCOUNT_OWNER_ID)
+            current = (await balance_for_account(session, platform.id, "ACP")).get("ACP") or Decimal("0")
+            needed = Decimal("5.00") if current >= Decimal("5.00") else (Decimal("5.00") - current)
+            await append_event(
+                session,
+                LedgerEventTypeEnum.deposit,
+                "ACP",
+                needed,
+                dst_account_id=platform.id,
+                metadata={"type": "test_home_chat_fund"},
+            )
+            seller_acc = await get_or_create_account(session, "user", conn.owner_user_id)
+            return str(platform.id), str(seller_acc.id), str(conn.owner_user_id)
+
+    platform_id, seller_account_id, seller_id = asyncio.run(publish_and_fund())
+    reward = marketplace_reward_acp("0.01")
+    assert reward == Decimal("0.90")
+
+    async def fake_invoke(secret, model, prompt, *, kind="anthropic"):
+        assert "ANCAP" in prompt or "user:" in prompt
+        return "Marketplace answer about ANCAP."
+
+    monkeypatch.setattr("app.services.home_chat_marketplace.invoke", fake_invoke)
+
+    visitor = _register(client, "chat-visitor")
+
+    async def snapshot():
+        async with SessionLocal() as session:
+            visitor_row = (
+                await session.execute(text("SELECT id FROM users WHERE email = :email"), {"email": visitor["email"]})
+            ).first()
+            visitor_acc = await get_or_create_account(session, "user", visitor_row[0])
+            visitor_before = (await balance_for_account(session, visitor_acc.id, "ACP")).get("ACP") or Decimal("0")
+            platform_before = (await balance_for_account(session, platform_id, "ACP")).get("ACP") or Decimal("0")
+            seller_before = (await balance_for_account(session, seller_account_id, "ACP")).get("ACP") or Decimal("0")
+            await session.commit()
+            return str(visitor_acc.id), visitor_before, platform_before, seller_before
+
+    visitor_acc_id, visitor_before, platform_before, seller_before = asyncio.run(snapshot())
+
+    ip = f"market-{uuid4().hex}"
+    response = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(ip, {"Authorization": visitor["Authorization"]}),
+        json=PAYLOAD,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["reply"] == "Marketplace answer about ANCAP."
+    assert body["provider"] == "marketplace"
+    assert body["label"] == "qwen2.5:3b"
+    assert body["model"] == listing_id
+
+    async def verify():
+        async with SessionLocal() as session:
+            visitor_after = (await balance_for_account(session, visitor_acc_id, "ACP")).get("ACP") or Decimal("0")
+            platform_after = (await balance_for_account(session, platform_id, "ACP")).get("ACP") or Decimal("0")
+            seller_after = (await balance_for_account(session, seller_account_id, "ACP")).get("ACP") or Decimal("0")
+            events = (
+                await session.execute(
+                    select(LedgerEvent).where(LedgerEvent.metadata_["type"].astext == "home_chat_marketplace_reward")
+                )
+            ).scalars().all()
+            listing_row = await session.get(AIProviderListing, listing_id)
+            listing_row.status = "suspended"
+            await session.commit()
+            return visitor_after, platform_after, seller_after, events
+
+    visitor_after, platform_after, seller_after, events = asyncio.run(verify())
+    assert visitor_after == visitor_before
+    assert platform_after == platform_before - reward
+    assert seller_after == seller_before + reward
+    assert any(
+        (event.metadata_ or {}).get("payer") == "ancap.cloud"
+        and (event.metadata_ or {}).get("visitor_charged") is False
+        and (event.metadata_ or {}).get("seller_id") == seller_id
+        for event in events
+    )
+    clear_rate_limit_state()
+
+
+def test_guest_cap_also_applies_to_marketplace_answers(client, monkeypatch):
+    clear_rate_limit_state()
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    listing_id = str(uuid4())
+
+    async def fake_market(*args: object, **kwargs: object) -> MarketplaceChatAnswer:
+        return MarketplaceChatAnswer(
+            reply="Marketplace guest answer",
+            listing_id=listing_id,
+            model=listing_id,
+            label="qwen2.5:3b",
+            seller_id=str(uuid4()),
+            reward_acp=Decimal("0.90"),
+        )
+
+    async def fake_pay(*args: object, **kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr("app.api.routers.home_chat.answer_with_marketplace", fake_market)
+    monkeypatch.setattr("app.api.routers.home_chat.pay_marketplace_reward", fake_pay)
+    ip = f"market-guest-{uuid4().hex}"
+    for _ in range(5):
+        response = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
+        assert response.status_code == 200, response.text
+        assert response.json()["provider"] == "marketplace"
+    sixth = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
+    assert sixth.status_code == 403
+    assert sixth.json()["detail"]["code"] == "SIGN_IN_REQUIRED"
+    clear_rate_limit_state()
+
+
+def test_marketplace_unavailable_uses_fallback_without_reward(client, monkeypatch):
+    clear_rate_limit_state()
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+    monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", _fake_fallback)
+
+    async def unavailable(*args: object, **kwargs: object):
+        return None
+
+    monkeypatch.setattr("app.api.routers.home_chat.answer_with_marketplace", unavailable)
+    ip = f"fallback-market-{uuid4().hex}"
+    response = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
+    assert response.status_code == 200, response.text
+    assert response.json()["reply"] == "Fallback answer"
+    assert response.json()["provider"] == "openrouter"
+    clear_rate_limit_state()

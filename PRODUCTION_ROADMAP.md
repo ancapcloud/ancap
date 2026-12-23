@@ -1,3 +1,7 @@
+## Ask ANCAP marketplace chat — 2026-12-23
+
+[~] After merge, apply migration `120_home_chat_quotas`, then deploy API and frontend together. Confirm a guest still gets at most 5 answers, a signed-in account can continue, marketplace replies credit the seller from the platform ledger, and fallback replies do not. Do not turn on `FF_AI_PAID_CALLS` as part of this rollout if it is still off; without that flag the chat stays on the previous free path.
+
 ## Ask ANCAP chat reliability — 2026-12-23
 
 [x] Production guest chat reproduced intermittent send failures (OpenRouter 429/timeouts shown as CORS errors) and a cookie banner covering the launcher. Code now retries, falls back to a local guide, and keeps the dock clickable. Deploy API, frontend and nginx together. Live site stays on the previous behaviour until that deploy.
