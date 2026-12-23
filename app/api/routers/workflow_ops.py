@@ -2,7 +2,7 @@
 from uuid import uuid4
 from datetime import timedelta
 from decimal import Decimal
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import select, func, or_
 from app.api.deps import DbSession, require_auth, require_platform_admin
 from app.db.models import WorkflowProject, WorkflowConnection, WorkflowAutomation, WorkflowOperationRun
@@ -331,9 +331,14 @@ async def economics(session: DbSession, user_id: str = Depends(require_platform_
 
 
 @router.get("/automations/{row_id}/export")
-async def export_automation(row_id: str, session: DbSession, user_id: str = Depends(require_auth)):
+async def export_automation(row_id: str, session: DbSession, user_id: str = Depends(require_auth), version: int | None = Query(default=None, ge=1)):
     row = await ops.owned(session, WorkflowAutomation, user_id, row_id)
-    definition = dict(row.versions_json[-1]["definition"])
+    revision = row.versions_json[-1] if version is None else next(
+        (item for item in row.versions_json if item["version"] == version), None
+    )
+    if revision is None:
+        raise HTTPException(404, "Workflow version not found")
+    definition = dict(revision["definition"])
     definition["connection_ids"] = []
     definition["provider_connection_id"] = None
     definition["steps"] = [
