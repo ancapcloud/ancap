@@ -2,9 +2,9 @@
 
 [~] After merge, deploy API and frontend together. Confirm a signed-in cabinet shows stored devices and AI, including unknown ping or earnings when no signal exists. Do not change `FF_COMPUTE_ORDERS`, `FF_AI_PAID_CALLS`, or `FF_EMBODIED_ADAPTER`. Keep 1 EUR = 100 ACP.
 
-## Ask ANCAP site-wide busy lock — 2026-12-23
+## Ask ANCAP guest chat without registration — 2026-12-23
 
-[ ] After merge, deploy the API so the site-wide daily chat cap no longer 429s every visitor. Marketplace listings can still answer after that cap. If none can, return the local on-site guide instead of «Чат занят. Попробуйте чуть позже.» Per-IP, guest and signed-in caps stay. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
+[ ] After merge, deploy API and frontend so guests get 100 answers without signing in, and the site-wide daily 100-request lock no longer 429s every visitor. Per-IP requests stay capped at 100 per hour. Signed-in accounts get 100 answers per UTC day. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
 
 ## Ask ANCAP marketplace model replies — 2026-12-23
 
@@ -12,7 +12,7 @@
 
 ## Ask ANCAP marketplace chat — 2026-12-23
 
-[~] After merge, apply migration `123_home_chat_guest_cookie` after `122_computer_help_free`, then deploy API, nginx, and frontend together. Confirm a guest still gets at most 5 answers, a signed-in account can continue, marketplace replies are visitor answers rather than tool JSON, marketplace answers credit the seller from the platform ledger, and fallback replies do not. Do not turn on `FF_AI_PAID_CALLS` as part of this rollout if it is still off; without that flag the chat stays on the previous free path.
+[~] After merge, apply migration `123_home_chat_guest_cookie` after `122_computer_help_free`, then deploy API, nginx, and frontend together. Confirm a guest gets 100 answers without signing in, a signed-in account can continue, marketplace replies are visitor answers rather than tool JSON, marketplace answers credit the seller from the platform ledger, and fallback replies do not. Do not turn on `FF_AI_PAID_CALLS` as part of this rollout if it is still off; without that flag the chat stays on the previous free path.
 
 ## Ask ANCAP chat reliability — 2026-12-23
 

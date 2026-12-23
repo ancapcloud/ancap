@@ -2,13 +2,13 @@
 
 [x] Signed-in `/dashboard` and `/dashboard/devices` list stored computers, compute nodes, mobile apps, and connected AI from `GET /v1/cabinet/connections`. An installer report is distinct from a registered node. Computer cards show stored hostname, OS, status, last seen, latency, disk, memory, models, and earnings, or unknown when the backend has no signal. Paid flags were not changed. Accounting remains 1 EUR = 100 ACP.
 
-## Ask ANCAP site-wide busy lock — 2026-12-23
+## Ask ANCAP guest chat without registration — 2026-12-23
 
-[ ] A site-wide daily request cap currently 429s every visitor and the chat shows «Чат занят. Попробуйте чуть позже.» Marketplace answers should continue after that cap. If no marketplace listing can answer, return the local on-site guide instead of 429. Per-IP, guest and signed-in caps stay. Do not merge or deploy until asked. Paid flags unchanged. Keep `1 EUR = 100 ACP`.
+[ ] Guests can send 100 answers without signing in. The site-wide daily 100-request lock is off, so Ask ANCAP does not show «Чат занят. Попробуйте чуть позже.» after 100 site-wide requests. Per-IP requests stay capped at 100 per hour. Signed-in accounts get 100 answers per UTC day. Do not merge or deploy until asked. Paid flags unchanged. Keep `1 EUR = 100 ACP`.
 
 ## Ask ANCAP marketplace chat — 2026-12-23
 
-[~] Homepage chat prefers a published marketplace model and pays the seller a small ACP reward from the platform account. Guests get 5 answers by IP and guest cookie; signed-in users get 30 per UTC day. Marketplace replies resolve lookup tool JSON before answering. If no marketplace listing can answer, the previous free OpenRouter path is used and no marketplace reward is paid. Visitors are not charged. Paid flags are not enabled by this change.
+[~] Homepage chat prefers a published marketplace model and pays the seller a small ACP reward from the platform account. Guests get 100 answers by IP and guest cookie; signed-in users get 100 per UTC day. Marketplace replies resolve lookup tool JSON before answering. If no marketplace listing can answer, the previous free OpenRouter path is used and no marketplace reward is paid. Visitors are not charged. Paid flags are not enabled by this change.
 
 ## Ask ANCAP chat reliability — 2026-12-23
 

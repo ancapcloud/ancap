@@ -76,5 +76,5 @@ class HomeChatStatus(BaseModel):
     selection: str = "automatic"
     provider: str = "marketplace"
     label: str = "Marketplace"
-    guest_limit: int = 5
-    signed_in_daily_limit: int = 30
+    guest_limit: int = 100
+    signed_in_daily_limit: int = 100

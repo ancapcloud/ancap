@@ -23,11 +23,13 @@ def signed_in_window(now: datetime | None = None) -> str:
 
 
 def guest_limit() -> int:
-    return max(0, int(get_settings().home_chat_guest_limit or 5))
+    value = get_settings().home_chat_guest_limit
+    return max(0, int(100 if value is None else value))
 
 
 def signed_in_limit() -> int:
-    return max(0, int(get_settings().home_chat_signed_in_daily_limit or 30))
+    value = get_settings().home_chat_signed_in_daily_limit
+    return max(0, int(100 if value is None else value))
 
 
 def quota_subjects(
