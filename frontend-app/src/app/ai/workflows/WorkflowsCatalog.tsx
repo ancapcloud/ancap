@@ -9,6 +9,8 @@ import { aiMarket } from "@/locales/aiMarket";
 import { Navigation } from "@/components/Navigation";
 import { useLanguage } from "@/components/LanguageProvider";
 import { catalogPriceLabel, type WorkflowBundle, type WorkflowTemplate } from "@/lib/workflowStore";
+import { qualityContractFor, QUALITY_NOTE } from "@/lib/workflowSamples";
+import { servicePriceLabel } from "@/lib/servicePrice";
 import { WorkflowChoiceButtons, WorkflowDiscoveryPanel, useWorkflowShortlist } from "@/components/workflow/WorkflowDiscoveryPanel";
 import w from "./WorkflowsCatalog.module.css";
 
@@ -132,7 +134,7 @@ export function WorkflowsCatalog({
                       </span>
                     </div>
                     <span className="text-right text-sm font-semibold text-emerald-300">
-                      {catalogPriceLabel(workflow)}
+                      {servicePriceLabel(workflow) || catalogPriceLabel(workflow)}
                     </span>
                   </div>
                   <h3 className="mt-4 text-xl font-semibold tracking-[-0.02em]">{workflow.title}</h3>
@@ -275,12 +277,23 @@ export function WorkflowsCatalog({
                     {workflow.category}
                   </span>
                   <span className="text-sm font-semibold text-emerald-300">
-                    {catalogPriceLabel(workflow)}
+                    {servicePriceLabel(workflow) || catalogPriceLabel(workflow)}
                   </span>
                 </div>
                 <h3 className="text-xl font-semibold tracking-[-0.02em]">{workflow.title}</h3>
                 <WorkflowChoiceButtons workflow={workflow} shortlist={shortlist} />
-                <p className="mt-3 flex-1 text-sm leading-6 text-white/68">{workflow.description}</p>
+                <p className="mt-3 flex-1 text-sm leading-6 text-white/68">{workflow.description.replace(/wACP/g, "ACP")}</p>
+                {qualityContractFor(workflow.slug, workflow.output_items).length > 0 && (
+                  <div className="mt-4 rounded-2xl border border-white/10 bg-black/15 p-3">
+                    <div className="text-xs uppercase tracking-[0.18em] text-white/45">Quality contract</div>
+                    <ul className="mt-2 space-y-1 text-sm text-white/75">
+                      {qualityContractFor(workflow.slug, workflow.output_items).map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                    <p className="mt-2 text-xs leading-5 text-white/50">{QUALITY_NOTE}</p>
+                  </div>
+                )}
                 <div className="mt-4 text-sm text-white/50">
                   {t("workflowsPage.estimatedTime").replace("{minutes}", String(workflow.estimated_time_minutes))}
                 </div>

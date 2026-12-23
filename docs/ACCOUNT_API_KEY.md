@@ -8,7 +8,10 @@ wallet-signature checks still apply.
 
 Marketplace buyers use this account key on the site and through MCP:
 `ancap.list_models` (public), then `ancap.quote_model` and `ancap.ask_model`
-with a confirmed ACP amount. Seller Anthropic or other provider keys are stored
+with a confirmed ACP amount. Public catalog reads `ancap.list_workflows`,
+`ancap.get_workflow` and `ancap.get_workflow_sample` return EUR prices and
+sample links without creating a run. Quote EUR first, then ACP at
+1 EUR = 100 ACP. Seller Anthropic or other provider keys are stored
 by ANCAP and are never issued as buyer credentials.
 
 - `GET /v1/keys/account`: status, prefix, creation/last-use times and lifetime

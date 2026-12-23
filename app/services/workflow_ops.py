@@ -77,15 +77,17 @@ async def enqueue(session, owner, automation, body: EnqueueRequest, *, scheduled
     for step in revision["definition"]["steps"]:
         if step.get("model_offer_id"):
             await resolve_step_offer(session, owner, step["model_offer_id"])
-    from app.services.market_economy import get_checkout_reference
-    await get_checkout_reference()
-    # Use the same live quote construction as direct purchases, never an assumed FX rate.
-    from app.api.routers.workflow_store import _build_workflow_run_record
-    expected = sum(Decimal(_build_workflow_run_record(owner_user_id=owner, template=find_workflow_template(step["slug"]), payment_currency="ACP", unlock_full_result=True, inputs={}).quoted_amount) for step in revision["definition"]["steps"])
-    expected *= max(1, len(body.rows))
-    if expected > body.max_cost_acp:
-        raise HTTPException(409, {"message": "Maximum cost below current quote", "required_acp": str(expected)})
-    snapshot = bounded_json({"definition": revision["definition"], "version": revision["version"], "context": project.context_json, "inputs": body.inputs, "rows": body.rows or [{}], "scheduled": scheduled, "estimated_acp": str(expected)})
+    expected = Decimal(0)
+    if body.kind != "test":
+        from app.services.market_economy import get_checkout_reference
+        await get_checkout_reference()
+        # Use the same live quote construction as direct purchases, never an assumed FX rate.
+        from app.api.routers.workflow_store import _build_workflow_run_record
+        expected = sum(Decimal(_build_workflow_run_record(owner_user_id=owner, template=find_workflow_template(step["slug"]), payment_currency="ACP", unlock_full_result=True, inputs={}).quoted_amount) for step in revision["definition"]["steps"])
+        expected *= max(1, len(body.rows))
+        if expected > body.max_cost_acp:
+            raise HTTPException(409, {"message": "Maximum cost below current quote", "required_acp": str(expected)})
+    snapshot = bounded_json({"definition": revision["definition"], "version": revision["version"], "context": project.context_json, "inputs": body.inputs, "rows": body.rows or [{}], "scheduled": scheduled, "estimated_acp": str(expected), "test_run": body.kind == "test"})
     row_id = uuid4()
     await session.execute(insert(WorkflowOperationRun).values(id=row_id, owner_user_id=owner, automation_id=automation.id, request_key=body.idempotency_key, request_hash=request_hash, kind=body.kind, state="queued", snapshot_json=snapshot, progress_json={"cursor": 0, "items": [], "deliveries": []}, cost_acp=0, max_cost_acp=body.max_cost_acp, created_at=now(), expires_at=now()+timedelta(days=project.retention_days)).on_conflict_do_nothing(index_elements=["owner_user_id", "request_key"]))
     row = (await session.execute(select(WorkflowOperationRun).where(WorkflowOperationRun.owner_user_id == str(owner), WorkflowOperationRun.request_key == body.idempotency_key))).scalar_one()
@@ -139,13 +141,15 @@ async def _process_item(session, operation):
     await get_checkout_reference()
     run = _build_workflow_run_record(owner_user_id=str(operation.owner_user_id), template=template, payment_currency="ACP", unlock_full_result=True, inputs=inputs)
     price = Decimal(run.quoted_amount)
-    if Decimal(operation.cost_acp)+price > Decimal(operation.max_cost_acp):
+    is_test = operation.kind == "test"
+    if not is_test and Decimal(operation.cost_acp)+price > Decimal(operation.max_cost_acp):
         raise HTTPException(409, "Operation spending limit reached")
     if data.get("scheduled") and Decimal(automation.spent_acp)+price > Decimal(automation.monthly_budget_acp):
         raise HTTPException(409, "Monthly schedule spending limit reached")
     session.add(run)
     await session.flush()
-    await _do_create_workflow_run_payment_intent(session, str(operation.owner_user_id), str(run.id), WorkflowRunPaymentIntentCreateRequest(payment_method="credits", note=f"workflow-ops:{operation.kind}:{operation.id}"))
+    if not is_test:
+        await _do_create_workflow_run_payment_intent(session, str(operation.owner_user_id), str(run.id), WorkflowRunPaymentIntentCreateRequest(payment_method="credits", note=f"workflow-ops:{operation.kind}:{operation.id}"))
     credentials = None
     if selected is not None or definition.get("provider_connection_id"):
         connection = selected or await owned(session, WorkflowConnection, operation.owner_user_id, definition["provider_connection_id"])
@@ -163,21 +167,25 @@ async def _process_item(session, operation):
         receipt["workflow_operation"]["model_offer_id"] = step["model_offer_id"]
     run.receipt_json = receipt
     run.result_json = result.result
-    if result.fallback_used:
+    if result.fallback_used and not is_test:
         run.status = "failed"
         await _refund_reserved_workflow_payment(session, run, "Automation refused degraded model output")
         operation.state = "failed"
         progress["error"] = "Model output unavailable; credits refunded for this step"
     else:
         run.status = "completed"
-        await _capture_reserved_workflow_payment(session, run)
-        operation.cost_acp = Decimal(operation.cost_acp)+price
-        if data.get("scheduled"):
-            automation.spent_acp = Decimal(automation.spent_acp)+price
+        if not is_test:
+            await _capture_reserved_workflow_payment(session, run)
+            operation.cost_acp = Decimal(operation.cost_acp)+price
+            if data.get("scheduled"):
+                automation.spent_acp = Decimal(automation.spent_acp)+price
         progress["cursor"] = cursor+1
         if progress["cursor"] >= total:
             operation.state = "awaiting_review" if definition.get("require_review", True) or not quality["passed"] or any(not item["quality"]["passed"] for item in progress.get("items", [])) else "approved"
-    progress["items"] = [*progress.get("items", []), {"row": row_index, "step": cursor % len(steps), "run_id": str(run.id), "slug": step["slug"], "output": result.result, "quality": quality, "price_acp": str(price) if not result.fallback_used else "0"}]
+        if is_test and result.fallback_used:
+            progress["fallback_used"] = True
+            progress["fallback_note"] = "Template fallback; not live AI. String checks still run."
+    progress["items"] = [*progress.get("items", []), {"row": row_index, "step": cursor % len(steps), "run_id": str(run.id), "slug": step["slug"], "output": result.result, "quality": quality, "price_acp": "0" if is_test or result.fallback_used else str(price)}]
     operation.progress_json = progress
 
 

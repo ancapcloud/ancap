@@ -25,6 +25,8 @@ def test_mcp_discovery_get(mcp_client):
     assert body["chatgpt"]["server_url"] == "https://ancap.cloud/api/v1/mcp"
     assert "ancap.create_payment_link" in body["tools"]
     assert "ancap.list_models" in body["tools"]
+    assert "ancap.list_workflows" in body["tools"]
+    assert "ancap.get_workflow_sample" in body["tools"]
     assert response.headers.get("access-control-allow-origin") == "*"
 
 
@@ -59,6 +61,8 @@ def test_mcp_initialize_and_list_tools_unauthenticated(mcp_client):
     assert "ancap.token_snapshot" in names
     assert "ancap.run_workflow" in names
     assert "ancap.list_models" in names
+    assert "ancap.list_workflows" in names
+    assert "ancap.get_workflow" in names
     assert "ancap.ask_model" in names
     assert all("inputSchema" in t for t in tools)
 

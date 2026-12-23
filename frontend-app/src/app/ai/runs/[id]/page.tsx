@@ -42,7 +42,17 @@ type WorkflowRun = {
   };
   created_at: string;
   owner_user_id?: string | null;
+  degraded_run?: boolean;
+  degraded_reason?: string | null;
 };
+
+const SENSITIVE_INPUT = /key|secret|token|password|prompt|authorization/i;
+
+function redactInputs(inputs: Record<string, unknown> | undefined) {
+  return Object.fromEntries(
+    Object.entries(inputs || {}).map(([key, value]) => [key, SENSITIVE_INPUT.test(key) ? "[redacted]" : value]),
+  );
+}
 
 type WorkflowRunReceiptTrail = {
   workflow_run_id: string;
@@ -506,6 +516,38 @@ export default function WorkflowRunDetailPage() {
               </div>
 
               <div className="mt-6 rounded-2xl border border-white/10 bg-black/15 p-4">
+                <div className="text-sm font-semibold text-white/90">{t("workflowRunDetail.stepFeed")}</div>
+                <p className="mt-2 text-sm text-white/60">{t("workflowRunDetail.stepFeedNote")}</p>
+                <div className="mt-3 text-sm text-white/70">
+                  {t("workflowRunDetail.inputHash")}: {String(run.receipt.proof?.input_hash || t("workflowRunDetail.dash"))}
+                </div>
+                {run.degraded_run ? (
+                  <p className="mt-3 rounded-xl border border-amber-300/30 bg-amber-300/10 p-3 text-sm text-amber-100">
+                    {t("workflowRunDetail.fallbackUsed")}
+                    {run.degraded_reason ? ` · ${run.degraded_reason}` : ""}
+                  </p>
+                ) : null}
+                {timeline.length === 0 ? (
+                  <div className="mt-3 text-sm text-white/55">{t("workflowRunDetail.noStatusHistory")}</div>
+                ) : (
+                  <ol className="mt-4 space-y-3">
+                    {timeline.map((item, index) => (
+                      <li key={`${item.changed_at}-${index}`} className="rounded-2xl border border-white/10 bg-black/20 p-3 text-sm">
+                        <div className="text-white/85">
+                          {index + 1}. {item.from ? `${item.from} → ${item.to}` : item.to}
+                          {item.to === run.status ? ` · ${t("workflowRunDetail.currentStep")}` : ""}
+                        </div>
+                        <div className="mt-1 text-white/45">{new Date(item.changed_at).toLocaleString()}</div>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                <Link href="/proof-center" className="mt-4 inline-block text-sm text-emerald-300 hover:text-emerald-200">
+                  {t("workflowRunDetail.receiptLink")}
+                </Link>
+              </div>
+
+              <div className="mt-6 rounded-2xl border border-white/10 bg-black/15 p-4">
                 <div className="text-sm font-semibold text-white/90">{t("workflowRunDetail.lifecycleActions")}</div>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
@@ -684,7 +726,7 @@ export default function WorkflowRunDetailPage() {
 
               <div className="mt-6">
                 <div className="text-xs uppercase tracking-[0.18em] text-white/45">{t("workflowRunDetail.inputs")}</div>
-                <pre className="mt-3 overflow-x-auto rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-white/78">{JSON.stringify(run.inputs, null, 2)}</pre>
+                <pre className="mt-3 overflow-x-auto rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-white/78">{JSON.stringify(redactInputs(run.inputs), null, 2)}</pre>
               </div>
 
               <div className="mt-6">

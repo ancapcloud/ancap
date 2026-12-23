@@ -330,27 +330,38 @@ async def catalog(session, offset, limit):
         )
         matched = {str(key): (cfg or {}).get("qwen_demand_pricing") for key, cfg in candidates}
     return [
-        public_offer(row, demand_price_cap_acp=CAP if reciprocal_opt_in(
-            opted.get(str(row.id)), matched.get(partners.get(str(row.id))), str(row.id)
-        ) else None)
-        for row, _ in rows
+        public_offer(
+            row,
+            demand_price_cap_acp=CAP if reciprocal_opt_in(
+                opted.get(str(row.id)), matched.get(partners.get(str(row.id))), str(row.id)
+            ) else None,
+            runtime="local" if conn.kind == "pc_qwen" else "hosted",
+        )
+        for row, conn in rows
     ]
 
 
-def public_offer(row, *, demand_price_cap_acp=None):
+def public_offer(row, *, demand_price_cap_acp=None, runtime="hosted"):
     """Estimate a standalone request in hundredths of ACP, with no tier discount."""
     charge = eur_to_acp(row.price_eur)
     (line,) = allocate([QuoteLine(str(row.id), "ai", int(charge * 100))])
+    check_fresh = bool(row.checked_at and row.checked_at > now() - TTL)
+    paid_available = (
+        get_settings().ff_ai_paid_calls
+        and row.calls_left > 0
+        and row.paid_consent_at is not None
+        and check_fresh
+    )
     return ModelOffer(
         demand_price_cap_acp=demand_price_cap_acp,
-        paid_available=get_settings().ff_ai_paid_calls
-        and row.calls_left > 0
-        and row.paid_consent_at is not None,
+        paid_available=paid_available,
         id=row.id,
         model=row.model,
         price_eur=row.price_eur,
         checked_at=row.checked_at,
         latency_ms=row.latency_ms,
+        runtime="local" if runtime == "local" else "hosted",
+        check_fresh=check_fresh,
         per_request=ModelEstimate(
             charge_acp=charge,
             racp_equivalent=charge * RACP_PER_ACP,

@@ -30,7 +30,7 @@ export const workflowOpsCopy = {
     budget: "Monthly spending cap (ACP)",
     enabled: "Enable schedule",
     run: "Queue paid run",
-    test: "Queue paid test",
+    test: "Queue unpaid test",
     batch: "Batch CSV",
     upload: "Choose CSV",
     maxCost: "Maximum total cost (ACP)",
@@ -71,7 +71,7 @@ export const workflowOpsCopy = {
     scheduleNote:
       "Schedules use published versions and available ACP credits. Pausing prevents future scheduled work.",
     qualityNote:
-      "Checks cover structure and your declared criteria; they do not independently verify all facts.",
+      "Checks cover structure and your declared criteria. Matching a required string does not prove report quality or truth.",
     byokNote:
       "Your AI provider bills separately. Existing ACP execution prices still apply; no automatic savings claim.",
     economicsNote:
@@ -106,6 +106,10 @@ export const workflowOpsCopy = {
     paidUsers: "Accounts with captured ACP",
     repeatUsers: "Repeat accounts",
     capturedCredits: "Captured platform credits (ACP)",
+    templatesTitle: "Starter templates",
+    templatesLead: "Read-only crypto starters. Copying creates a draft with your ids. Templates are not sold and are not executed.",
+    takeDraft: "Take as draft",
+    templateGuest: "Sign in to copy this template",
   },
   ru: {
     title: "Рабочий кабинет AI",
@@ -137,7 +141,7 @@ export const workflowOpsCopy = {
     budget: "Месячный лимит расходов (ACP)",
     enabled: "Включить расписание",
     run: "Поставить платный запуск в очередь",
-    test: "Поставить платный тест в очередь",
+    test: "Поставить тест без списания ACP",
     batch: "Пакет из CSV",
     upload: "Выбрать CSV",
     maxCost: "Максимальная общая стоимость (ACP)",
@@ -178,7 +182,7 @@ export const workflowOpsCopy = {
     scheduleNote:
       "Расписание использует опубликованную версию и доступные ACP. Пауза останавливает будущую работу по расписанию.",
     qualityNote:
-      "Проверки оценивают структуру и ваши критерии; они не подтверждают независимо все факты.",
+      "Проверки оценивают структуру и ваши критерии. Совпадение обязательной строки не доказывает качество или истинность отчёта.",
     byokNote:
       "AI-провайдер выставляет свой счёт. Действующие цены исполнения в ACP сохраняются; автоматическая экономия не обещается.",
     economicsNote:
@@ -213,6 +217,10 @@ export const workflowOpsCopy = {
     paidUsers: "Аккаунты со списанием ACP",
     repeatUsers: "Повторные аккаунты",
     capturedCredits: "Списанные платформенные кредиты (ACP)",
+    templatesTitle: "Стартовые шаблоны",
+    templatesLead: "Шаблоны только для чтения. Копия создаёт черновик с вашими id. Шаблон не продаётся и не исполняется.",
+    takeDraft: "Взять в черновик",
+    templateGuest: "Войдите, чтобы скопировать шаблон",
   },
   uk: {
     title: "Робочий кабінет AI",
@@ -244,7 +252,7 @@ export const workflowOpsCopy = {
     budget: "Місячний ліміт витрат (ACP)",
     enabled: "Увімкнути розклад",
     run: "Поставити платний запуск у чергу",
-    test: "Поставити платний тест у чергу",
+    test: "Поставити тест без списання ACP",
     batch: "Пакет із CSV",
     upload: "Вибрати CSV",
     maxCost: "Максимальна загальна вартість (ACP)",
@@ -285,7 +293,7 @@ export const workflowOpsCopy = {
     scheduleNote:
       "Розклад використовує опубліковану версію й доступні ACP. Пауза зупиняє майбутню роботу за розкладом.",
     qualityNote:
-      "Перевірки оцінюють структуру та ваші критерії; вони не підтверджують незалежно всі факти.",
+      "Перевірки оцінюють структуру та ваші критерії. Збіг обов’язкового рядка не доводить якість або істинність звіту.",
     byokNote:
       "AI-провайдер виставляє власний рахунок. Чинні ціни виконання в ACP зберігаються; автоматичну економію не обіцяємо.",
     economicsNote:
@@ -320,6 +328,10 @@ export const workflowOpsCopy = {
     paidUsers: "Акаунти зі списанням ACP",
     repeatUsers: "Повторні акаунти",
     capturedCredits: "Списані платформні кредити (ACP)",
+    templatesTitle: "Стартові шаблони",
+    templatesLead: "Шаблони лише для читання. Копія створює чернетку з вашими id. Шаблон не продається і не виконується.",
+    takeDraft: "Взяти в чернетку",
+    templateGuest: "Увійдіть, щоб скопіювати шаблон",
   },
   de: {
     title: "AI-Arbeitsbereich",
@@ -351,7 +363,7 @@ export const workflowOpsCopy = {
     budget: "Monatliches Ausgabenlimit (ACP)",
     enabled: "Zeitplan aktivieren",
     run: "Bezahlte Ausführung einreihen",
-    test: "Bezahlten Test einreihen",
+    test: "Test ohne ACP-Abbuchung einreihen",
     batch: "CSV-Stapel",
     upload: "CSV auswählen",
     maxCost: "Maximale Gesamtkosten (ACP)",
@@ -392,7 +404,7 @@ export const workflowOpsCopy = {
     scheduleNote:
       "Zeitpläne verwenden veröffentlichte Versionen und vorhandene ACP. Pausieren stoppt zukünftige geplante Arbeit.",
     qualityNote:
-      "Die Prüfung bewertet Struktur und Ihre Kriterien; sie bestätigt nicht unabhängig alle Fakten.",
+      "Die Prüfung bewertet Struktur und Ihre Kriterien. Eine gefundene Pflichtzeichenfolge belegt weder Berichtsqualität noch Wahrheit.",
     byokNote:
       "Ihr AI-Anbieter rechnet separat ab. Die geltenden ACP-Ausführungspreise bleiben bestehen; Einsparungen werden nicht zugesichert.",
     economicsNote:
@@ -427,6 +439,10 @@ export const workflowOpsCopy = {
     paidUsers: "Konten mit ACP-Buchung",
     repeatUsers: "Wiederkehrende Konten",
     capturedCredits: "Gebuchte Plattform-Credits (ACP)",
+    templatesTitle: "Startvorlagen",
+    templatesLead: "Nur-lesen-Vorlagen. Die Kopie erzeugt einen Entwurf mit Ihren Ids. Vorlagen werden nicht verkauft und nicht ausgeführt.",
+    takeDraft: "Als Entwurf übernehmen",
+    templateGuest: "Anmelden, um diese Vorlage zu kopieren",
   },
   "zh-Hant": {
     title: "AI 工作空間",
@@ -458,7 +474,7 @@ export const workflowOpsCopy = {
     budget: "每月支出上限（ACP）",
     enabled: "啟用排程",
     run: "排入付費執行",
-    test: "排入付費測試",
+    test: "排入不扣 ACP 的測試",
     batch: "CSV 批次",
     upload: "選擇 CSV",
     maxCost: "總費用上限（ACP）",
@@ -496,7 +512,7 @@ export const workflowOpsCopy = {
     trialNote:
       "每個帳戶一次不可轉讓試用；範本替代結果會明確標示，並非真實 AI 執行。",
     scheduleNote: "排程使用已發佈版本及可用 ACP。暫停會停止未來的排程工作。",
-    qualityNote: "檢查評估結構及您指定的條件，不會獨立驗證所有事實。",
+    qualityNote: "檢查評估結構及您指定的條件。符合必要字串並不能證明報告品質或真實性。",
     byokNote:
       "AI 供應商另外收費，現有 ACP 執行價格仍適用；不保證自動節省費用。",
     economicsNote:
@@ -530,5 +546,9 @@ export const workflowOpsCopy = {
     paidUsers: "已扣款 ACP 的帳戶",
     repeatUsers: "再次使用的帳戶",
     capturedCredits: "已扣款的平台額度（ACP）",
+    templatesTitle: "起始範本",
+    templatesLead: "唯讀範本。複製會以您的 id 建立草稿。範本不會販售，也不會執行。",
+    takeDraft: "取為草稿",
+    templateGuest: "登入以複製此範本",
   },
 } as const satisfies Record<Language, Record<string, string>>;

@@ -114,6 +114,29 @@ const button =
 const panel =
   "rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-7";
 
+type QualityCheck = { name?: string; passed?: boolean; missing?: string[]; found?: string[]; required_text?: string[] };
+type QualityPassport = { passed?: boolean; checks?: QualityCheck[]; scope?: string };
+
+function QualityChecks({ quality, note, title }: { quality: unknown; note: string; title: string }) {
+  const passport = quality as QualityPassport;
+  const checks = Array.isArray(passport?.checks) ? passport.checks : [];
+  return (
+    <details className="mt-4" open>
+      <summary>{title}{passport?.passed === false ? " · failed" : passport?.passed ? " · passed" : ""}</summary>
+      <p className="mt-2 text-xs leading-6 text-[var(--text-muted)]">{note}</p>
+      <ul className="mt-3 space-y-2 text-sm">
+        {checks.map((check, index) => (
+          <li key={`${check.name || "check"}-${index}`} className="rounded-xl border border-[var(--border)] p-3">
+            <div className="font-medium">{check.name || "check"} · {check.passed ? "passed" : "failed"}</div>
+            {check.found?.length ? <div className="mt-1 text-xs">Found: {check.found.join(", ")}</div> : null}
+            {check.missing?.length ? <div className="mt-1 text-xs">Missing: {check.missing.join(", ")}</div> : null}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function WorkflowStudio() {
   const { lang } = useLanguage();
   const c = workflowOpsCopy[lang];
@@ -121,6 +144,7 @@ export function WorkflowStudio() {
   const [tab, setTab] = useState("trial"),
     [data, setData] = useState<Workspace>(emptyWorkspace),
     [catalog, setCatalog] = useState<CatalogItem[]>([]),
+    [studioTemplates, setStudioTemplates] = useState<{ id: string; title: string; summary: string; steps: { slug: string }[]; test_cases: { name?: string; required_text: string[] }[]; note?: string; sellable?: boolean; executes?: boolean }[]>([]),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const offers = useStepOffers(tab === "builder", user?.id);
@@ -196,13 +220,15 @@ export function WorkflowStudio() {
     Promise.all([
       apiFetch("/workflow-store/templates"),
       apiFetch("/workflow-ops/capabilities"),
+      apiFetch("/workflow-ops/templates"),
     ])
-      .then(([templates, cap]) => {
+      .then(([templates, cap, starters]) => {
         setCatalog(
           templates.items.filter((x: CatalogItem) =>
             cap.workflow_slugs.includes(x.slug),
           ),
         );
+        setStudioTemplates(starters.items || []);
       })
       .catch((e) => setNotice(String(e.message)));
   }, []);
@@ -326,7 +352,7 @@ export function WorkflowStudio() {
   async function queue(mode: "manual" | "test" | "batch") {
     await request(`/automations/${automationId}/runs`, {
       idempotency_key: crypto.randomUUID(),
-      max_cost_acp: maxCost,
+      max_cost_acp: mode === "test" ? "0" : maxCost,
       kind: mode,
       inputs: {},
       rows: mode === "batch" ? batchRows : [],
@@ -425,6 +451,42 @@ export function WorkflowStudio() {
             </Link>
           </div>
         )}
+        <section className={`${panel} mb-6`}>
+          <h2 className="text-2xl font-semibold">{c.templatesTitle}</h2>
+          <p className="mt-2 text-sm leading-6 text-[var(--text-muted)]">{c.templatesLead}</p>
+          <div className="mt-4 grid gap-4 md:grid-cols-3">
+            {studioTemplates.map((item) => (
+              <article key={item.id} className="rounded-xl border border-[var(--border)] p-4">
+                <h3 className="font-semibold">{item.title}</h3>
+                <p className="mt-2 text-sm text-[var(--text-muted)]">{item.summary}</p>
+                <p className="mt-2 text-xs text-[var(--text-muted)]">Steps: {item.steps.map((step) => step.slug).join(", ")}</p>
+                <p className="mt-2 text-xs text-[var(--text-muted)]">Required text: {item.test_cases.flatMap((testCase) => testCase.required_text).join(", ")}</p>
+                <p className="mt-2 text-xs text-[var(--text-muted)]">{item.note || c.templatesLead}</p>
+                {isAuthenticated ? (
+                  <button
+                    className={`${button} mt-3`}
+                    disabled={busy}
+                    onClick={() =>
+                      action(async () => {
+                        const draft = await request(`/templates/${item.id}/draft`, {});
+                        await load();
+                        const version = draft.versions[draft.versions.length - 1];
+                        applyDefinition(version.definition, draft.id);
+                        setTab("builder");
+                      })
+                    }
+                  >
+                    {c.takeDraft}
+                  </button>
+                ) : (
+                  <Link href="/login?next=%2Fai%2Fstudio" className={`${button} mt-3 inline-block`}>
+                    {c.templateGuest}
+                  </Link>
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
         {tab === "trial" && (
           <section className={`${panel} max-w-3xl`}>
             <h2 className="text-2xl font-semibold">{c.trial}</h2>
@@ -1295,12 +1357,13 @@ export function WorkflowStudio() {
                     </button>
                     <button
                       className={button}
-                      disabled={busy || !spendConsent || !maxCost}
+                      disabled={busy || !automationId}
                       onClick={() => action(() => queue("test"))}
                     >
                       {c.test} · {c.version}{" "}
                       {automation?.versions.at(-1)?.version ?? "—"}
                     </button>
+                    <p className="text-xs leading-6 text-[var(--text-muted)]">{c.qualityNote}</p>
                     <a
                       className={button}
                       href="/workflow-integrations/ancap-workflow-example.py"
@@ -1375,12 +1438,7 @@ export function WorkflowStudio() {
                 {run.progress.research_approval && <p className="mt-3 break-all text-xs">{researchPacketCopy[lang].title}: {run.progress.research_approval.packet_hash}</p>}
                 {run.progress.research_approval && run.progress.reviewed_output != null && <button className={`${button} mt-3`} onClick={()=>downloadWorkflowJson(`research-client-packet-${run.progress.research_approval!.packet_hash.slice(0,12)}.json`,run.progress.reviewed_output)}>{researchClientExportCopy[lang]}</button>}
                 {run.progress.quality != null && (
-                  <details className="mt-4">
-                    <summary>{c.quality}</summary>
-                    <pre className="mt-3 whitespace-pre-wrap break-all text-xs">
-                      {JSON.stringify(run.progress.quality, null, 2)}
-                    </pre>
-                  </details>
+                  <QualityChecks quality={run.progress.quality} note={c.qualityNote} title={c.quality} />
                 )}
                 {run.progress.items?.map((item, i) => (
                   <section
@@ -1393,18 +1451,7 @@ export function WorkflowStudio() {
                     <p className="mt-3 whitespace-pre-wrap break-words text-sm">
                       {resultSummary(item.output)}
                     </p>
-                    <details className="mt-3">
-                      <summary className="cursor-pointer text-sm">
-                        {c.quality} / {c.output}
-                      </summary>
-                      <pre className="mt-3 whitespace-pre-wrap break-all text-xs">
-                        {JSON.stringify(
-                          { output: item.output, quality: item.quality },
-                          null,
-                          2,
-                        )}
-                      </pre>
-                    </details>
+                    <QualityChecks quality={item.quality} note={c.qualityNote} title={`${c.quality} / ${c.output}`} />
                   </section>
                 ))}
                 {run.state === "queued" &&

@@ -1041,7 +1041,7 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         category="StarlinkInstall",
         summary="Pay for real-world Starlink installation coordination — €108.00 catalog face (live ACP).",
         description=(
-            "Settles ACP/wACP for a Starlink installation intake on ancap.cloud (Germany / NRW first). "
+            "Settles ACP for a Starlink installation intake on ancap.cloud (Germany / NRW first). "
             "Catalog face €108.00 = €105.00 install + €3 platform fee. "
             "ANCAP is not an official Starlink reseller or Telekom. Mounting is performed by an "
             "independently qualified partner. Not a Jobcenter / AVGS funding guarantee."
@@ -1065,7 +1065,7 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         category="StarlinkInstall",
         summary="Residential Starlink install coordination — €108.00 catalog face.",
         description=(
-            "Residential kit mount intake with ACP/wACP escrow. Hardware sold separately by Starlink. "
+            "Residential kit mount intake with ACP escrow. Hardware sold separately by Starlink. "
             "Partner performs the mount; ANCAP coordinates payment."
         ),
         price=Money(amount="108.00", currency="ACP"),
@@ -1166,7 +1166,7 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         category="FieldServices",
         summary="OS install, transfer, and basic device setup — €87.00 catalog face.",
         description=(
-            "Settles ACP/wACP for PC / laptop setup coordination (Germany / NRW first). "
+            "Settles ACP for PC / laptop setup coordination (Germany / NRW first). "
             "Catalog face €87.00 = €84.00 labor + €3 platform fee. ANCAP is not an equipment reseller; "
             "partner performs the visit. Not a Jobcenter / AVGS funding guarantee."
         ),
@@ -1323,7 +1323,7 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         category="FieldServices",
         summary="Orbit AI data-center placement coordination literacy — €8403.00 catalog face.",
         description=(
-            "Settles ACP/wACP for LEO / MEO AI compute / data-center placement coordination "
+            "Settles ACP for LEO / MEO AI compute / data-center placement coordination "
             "(catalog face €8403.00 = €8400.00 + €3 platform fee). ANCAP is not a launch provider, "
             "not SpaceX, and does not grant orbital slots or spectrum. Licensed partners perform "
             "any physical / regulatory work. Not an AGI/ASI-in-space claim."

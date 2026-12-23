@@ -29,6 +29,9 @@ PUBLIC_TOOLS = frozenset(
     {
         "ancap.check_payment_status",
         "ancap.list_models",
+        "ancap.list_workflows",
+        "ancap.get_workflow",
+        "ancap.get_workflow_sample",
     }
 )
 
@@ -199,6 +202,59 @@ TOOL_DEFS: dict[str, dict[str, Any]] = {
         "method": "POST",
         "build": lambda args: {k: v for k, v in args.items() if k != "api_key"},
     },
+    "ancap.list_workflows": {
+        "description": (
+            "List public workflow catalog cards with EUR service prices. "
+            "Read-only: does not create a run and does not charge ACP. "
+            "Quote EUR first, then ACP at 1 EUR = 100 ACP. "
+            "1 ACP = 10 rACP is a display equivalent, not a market price. "
+            "Starting a workflow is a separate paid action; this phase does not start a run without the user's explicit consent."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "q": {"type": "string", "description": "Optional search text"},
+                "category": {"type": "string", "description": "Optional category filter"},
+            },
+        },
+        "path": "/workflow-store/templates",
+        "method": "GET",
+        "build": None,
+    },
+    "ancap.get_workflow": {
+        "description": (
+            "Read one workflow catalog card, EUR price, ACP settlement amount, and sample_report_url. "
+            "Read-only: does not create a run and does not charge ACP. "
+            "Starting a workflow is a separate paid action and is not started by this tool."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "workflow_slug": {"type": "string", "description": "Catalog slug, for example token-risk-report"},
+            },
+            "required": ["workflow_slug"],
+        },
+        "path": None,
+        "method": "GET",
+        "build": None,
+    },
+    "ancap.get_workflow_sample": {
+        "description": (
+            "Read the editorial sample report for a workflow, including full section text. "
+            "The sample is fictional and is not a report on the buyer's token. "
+            "Read-only: does not create a run and does not charge ACP."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "workflow_slug": {"type": "string"},
+            },
+            "required": ["workflow_slug"],
+        },
+        "path": None,
+        "method": "GET",
+        "build": None,
+    },
     "ancap.list_models": {
         "description": (
             "List published AI Marketplace models and per-request ACP prices. "
@@ -346,6 +402,40 @@ def extract_api_key(header_auth: str | None, header_x_api_key: str | None, argum
     if isinstance(raw_arg, str) and raw_arg.strip():
         return raw_arg.strip()
     return ""
+
+
+def _require_slug(value: Any) -> str:
+    text = str(value or "").strip()
+    if not re.fullmatch(r"[a-z0-9-]{1,80}", text):
+        raise ValueError("workflow_slug is invalid")
+    return text
+
+
+def _public_workflow_card(item: dict[str, Any]) -> dict[str, Any]:
+    eur = item.get("eur_sticker") or {}
+    acp = item.get("price_acp") or item.get("price") or {}
+    eur_amount = str(eur.get("amount") or "")
+    acp_amount = str(acp.get("amount") or "")
+    racp = ""
+    try:
+        racp = str((Decimal(acp_amount) * 10).quantize(Decimal("0.01"))) if acp_amount else ""
+    except (InvalidOperation, ValueError):
+        racp = ""
+    slug = str(item.get("slug") or "")
+    return {
+        "slug": slug,
+        "title": item.get("title"),
+        "summary": item.get("summary"),
+        "category": item.get("category"),
+        "price_eur": eur_amount,
+        "price_currency": "EUR",
+        "settlement_acp": acp_amount,
+        "racp_equivalent": racp,
+        "racp_note": "Display equivalent, not an ERC-20 balance or market price. 1 EUR = 100 ACP.",
+        "sample_report_url": f"https://ancap.cloud/sample-reports/{slug}",
+        "checkout_url": f"https://ancap.cloud/ai/run/{slug}",
+        "paid_run": "Starting a workflow is a separate paid action and requires the user's explicit consent.",
+    }
 
 
 def _require_uuid(value: Any, field: str) -> str:
@@ -508,6 +598,30 @@ async def dispatch_tool(
             path="/ai-models",
             api_key=api_key,
             query=_page_args(arguments, 25),
+        )
+
+    if name == "ancap.list_workflows":
+        query = {}
+        if arguments.get("q"):
+            query["q"] = str(arguments["q"])
+        if arguments.get("category"):
+            query["category"] = str(arguments["category"])
+        payload = await _api_call(
+            app=app, method="GET", path="/workflow-store/templates", api_key="", query=query or None
+        )
+        return {"items": [_public_workflow_card(item) for item in payload.get("items", [])]}
+
+    if name == "ancap.get_workflow":
+        slug = _require_slug(arguments.get("workflow_slug"))
+        item = await _api_call(
+            app=app, method="GET", path=f"/workflow-store/templates/{slug}", api_key=""
+        )
+        return _public_workflow_card(item)
+
+    if name == "ancap.get_workflow_sample":
+        slug = _require_slug(arguments.get("workflow_slug"))
+        return await _api_call(
+            app=app, method="GET", path=f"/workflow-store/samples/{slug}", api_key=""
         )
 
     if name == "ancap.quote_model":
