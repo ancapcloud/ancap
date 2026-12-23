@@ -14,7 +14,6 @@ from fastapi import HTTPException, Request
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.constants import PLATFORM_ACCOUNT_OWNER_ID
 from app.db.models import (
     ComputerHelpCommand,
