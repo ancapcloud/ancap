@@ -36,7 +36,7 @@ class HomeChatRequest(BaseModel):
     messages: list[HomeChatMessageIn] = Field(min_length=1, max_length=8)
     mode: ChatMode = "chat"
     lang: ChatLang = "en"
-    # Marketplace listing UUID or a free OpenRouter model from the previous turn.
+    # Marketplace listing UUID, local guide pin, or a free OpenRouter model from the previous turn.
     session_model: str | None = Field(default=None, max_length=128)
 
     @field_validator("session_model")
@@ -51,9 +51,9 @@ class HomeChatRequest(BaseModel):
             return str(UUID(text))
         except ValueError:
             pass
-        if text.lower() == "openrouter/free" or _SESSION_MODEL.fullmatch(text):
+        if text.lower() in {"openrouter/free", "ancap/guide"} or _SESSION_MODEL.fullmatch(text):
             return text
-        raise ValueError("session_model must be a marketplace listing id or a free OpenRouter model id")
+        raise ValueError("session_model must be a marketplace listing id, ancap/guide, or a free OpenRouter model id")
 
     @model_validator(mode="after")
     def _last_message_is_user(self) -> "HomeChatRequest":
