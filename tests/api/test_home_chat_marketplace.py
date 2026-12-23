@@ -451,15 +451,27 @@ def test_guest_cap_prefers_cloudflare_ip_over_rotating_forwarded_for(client, fal
 
 
 def test_guest_can_send_more_than_five_answers_without_signing_in(client, fallback_chat):
-    ip = f"guest-100-{uuid4().hex}"
+    ip = f"guest-1000-{uuid4().hex}"
     for _ in range(6):
         response = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
         assert response.status_code == 200, response.text
         assert response.json()["reply"] == "Fallback answer"
     status = client.get("/v1/home-chat/status")
     assert status.status_code == 200
-    assert status.json()["guest_limit"] == 100
-    assert status.json()["signed_in_daily_limit"] == 100
+    assert status.json()["guest_limit"] == 1000
+    assert status.json()["signed_in_daily_limit"] == 1000
+    settings = get_settings()
+    assert settings.home_chat_ip_limit >= 1000
+    assert settings.home_chat_ip_window_seconds == 86400
+    assert settings.home_chat_global_limit == 0
+
+
+def test_guest_quota_resets_each_utc_day():
+    from app.services.home_chat_quota import guest_window, quota_subjects
+
+    subjects = quota_subjects(user_id=None, ip="203.0.113.9", guest_id="guest-cookie")
+    assert {window for _, _, window, _ in subjects} == {guest_window()}
+    assert all(limit == 1000 for *_, limit in subjects)
 
 
 def test_signed_in_user_is_not_blocked_by_guest_cookie_cap(client, fallback_chat):

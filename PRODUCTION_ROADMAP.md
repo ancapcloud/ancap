@@ -4,7 +4,7 @@
 
 ## Ask ANCAP guest chat without registration — 2026-12-23
 
-[ ] After merge, deploy API and frontend so guests get 100 answers without signing in, and the site-wide daily 100-request lock no longer 429s every visitor. Per-IP requests stay capped at 100 per hour. Signed-in accounts get 100 answers per UTC day. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
+[ ] After merge, deploy API and frontend so guests get 1000 answers per UTC day without signing in, and the site-wide daily request lock no longer 429s every visitor. Per-IP requests stay capped at 1000 per day. Signed-in accounts get 1000 answers per UTC day. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
 
 ## Ask ANCAP marketplace model replies — 2026-12-23
 
@@ -12,7 +12,7 @@
 
 ## Ask ANCAP marketplace chat — 2026-12-23
 
-[~] After merge, apply migration `123_home_chat_guest_cookie` after `122_computer_help_free`, then deploy API, nginx, and frontend together. Confirm a guest gets 100 answers without signing in, a signed-in account can continue, marketplace replies are visitor answers rather than tool JSON, marketplace answers credit the seller from the platform ledger, and fallback replies do not. Do not turn on `FF_AI_PAID_CALLS` as part of this rollout if it is still off; without that flag the chat stays on the previous free path.
+[~] After merge, apply migration `123_home_chat_guest_cookie` after `122_computer_help_free`, then deploy API, nginx, and frontend together. Confirm a guest gets 1000 answers per UTC day without signing in, a signed-in account can continue, marketplace replies are visitor answers rather than tool JSON, marketplace answers credit the seller from the platform ledger, and fallback replies do not. Do not turn on `FF_AI_PAID_CALLS` as part of this rollout if it is still off; without that flag the chat stays on the previous free path.
 
 ## Ask ANCAP chat reliability — 2026-12-23
 
