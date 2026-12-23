@@ -68,9 +68,10 @@ test("Studio explains authentication and mobile has no horizontal overflow", asy
 });
 
 test("import preserves step inputs and extra context; publishing alone cannot spend", async ({ page }) => {
-  const definition = { name: "Agency report", project_id: project.id, steps: [{ slug: "token-listing-pack", inputs: { audience: "Founders" } }], inputs: { project_name: "Agency", task_description: "Review context", custom_field: "Keep me" }, coin_ids: [], require_review: true, connection_ids: [], provider_connection_id: null, test_cases: [] };
-  const automation = { id: "33333333-3333-4333-8333-333333333333", owner_user_id: owner, project_id: project.id, name: definition.name, versions: [{ version: 1, definition, hash: "fixture" }], published_version: 1, enabled: false, interval_minutes: 1440, monthly_budget_acp: "0", spent_acp: "0" };
+  const definition = { name: "Agency report", project_id: project.id, steps: [{ slug: "token-listing-pack", inputs: { audience: "Founders" } }], inputs: { project_name: "Agency", task_description: "Review context", custom_field: "Keep me" }, coin_ids: [], require_review: true, connection_ids: [], provider_connection_id: null, test_cases: [{name:"Brand",required_text:["first, exact phrase"]},{name:"Sources",required_text:["second","third"]}] };
+  const automation = { id: "33333333-3333-4333-8333-333333333333", owner_user_id: owner, project_id: project.id, name: definition.name, versions: [{ version: 1, definition, hash: "fixture" }, { version: 2, definition: {...definition,name:"Second version"}, hash: "fixture2" }], published_version: 2, enabled: false, interval_minutes: 1440, monthly_budget_acp: "0", spent_acp: "0" };
   const writes: unknown[] = [];
+  const exports: string[] = [];
   const offerId = "44444444-4444-4444-8444-444444444444";
   await page.route("**/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
@@ -84,6 +85,10 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
     if (path.endsWith("/workflow-ops/capabilities")) return route.fulfill({ json: { workflow_slugs: ["token-listing-pack"] } });
     if (path.endsWith("/workflow-store/templates")) return route.fulfill({ json: { items: [{ slug: "token-listing-pack", title: "Listing pack", price: { amount: "10", currency: "ACP" } }] } });
     if (path.endsWith("/workflow-ops")) return route.fulfill({ json: { user_id: owner, is_operator: false, projects: [project], connections: [], automations: [automation], runs: [] } });
+    if (path.endsWith("/export")) {
+      exports.push(new URL(route.request().url()).searchParams.get("version") || "missing");
+      return route.fulfill({ json: { format: "ancap-workflow-plan/v1", definition } });
+    }
     if (route.request().method() === "POST") { writes.push(route.request().postDataJSON()); return route.fulfill({ json: automation }); }
     return route.fulfill({ json: { items: [] } });
   });
@@ -91,6 +96,14 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   await page.getByRole("button", { name: "Builder", exact: true }).click();
   await page.getByRole("button", { name: "Agency report", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Queue paid run/ })).toBeDisabled();
+  await expect(page.getByLabel("Version", {exact:true})).toHaveValue("2");
+  await page.getByLabel("Version", {exact:true}).selectOption("1");
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", {name:"Download",exact:true}).click();
+  expect((await downloadPromise).suggestedFilename()).toBe("ancap-workflow-plan-v1.json");
+  expect(exports).toEqual(["1"]);
+  await expect(page.getByRole("button", {name:"Download",exact:true})).toBeEnabled();
+  expect(writes).toEqual([]);
   const imported = {...definition, steps: [{...definition.steps[0], model_offer_id: offerId}]};
   await page.getByLabel("Import workflow plan", { exact: true }).setInputFiles({ name: "plan.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "ancap-workflow-plan/v1", definition: imported })) });
   const model = (n: number) => page.getByRole("combobox", {name: "Step model " + n});
@@ -114,6 +127,7 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   expect(saved.steps[0].inputs.audience).toBe("Founders");
   expect(saved.inputs.custom_field).toBe("Keep me");
   expect(saved.require_review).toBe(true);
+  expect(saved.test_cases).toEqual(definition.test_cases);
 });
 
 test("review edits stay isolated to their report", async ({ page }) => {

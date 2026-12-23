@@ -171,6 +171,7 @@ export function WorkflowStudio() {
     [task, setTask] = useState(""),
     [assets, setAssets] = useState(""),
     [requiredText, setRequiredText] = useState(""),
+    [loadedTestCases, setLoadedTestCases] = useState<Definition["test_cases"] | null>(null),
     [requireReview, setRequireReview] = useState(true),
     [connectionIds, setConnectionIds] = useState<string[]>([]),
     [providerId, setProviderId] = useState(""),
@@ -277,6 +278,7 @@ export function WorkflowStudio() {
     setRequireReview(d.require_review);
     setConnectionIds(id ? d.connection_ids : []);
     setProviderId(id ? d.provider_connection_id || "" : "");
+    setLoadedTestCases(d.test_cases);
     setRequiredText(d.test_cases.flatMap((t) => t.required_text).join(", "));
     setSpendConsent(false);
   }
@@ -315,7 +317,9 @@ export function WorkflowStudio() {
     require_review: requireReview,
     connection_ids: connectionIds,
     provider_connection_id: providerId || null,
-    test_cases: requiredText.trim()
+    // Keep saved test names, grouping and literal punctuation unless the user
+    // deliberately edits the simplified required-text field.
+    test_cases: loadedTestCases ?? (requiredText.trim()
       ? [
           {
             name: "Required text",
@@ -325,7 +329,7 @@ export function WorkflowStudio() {
               .filter(Boolean),
           },
         ]
-      : [],
+      : []),
   });
   function canReview(run: Operation) {
     if (run.owner_user_id === data.user_id) return true;
@@ -900,6 +904,8 @@ export function WorkflowStudio() {
                     setStepModels([""]);
                     setExtraInputs({});
                     setTask("");
+                    setRequiredText("");
+                    setLoadedTestCases(null);
                     setConnectionIds([]);
                     setProviderId("");
                     setSpendConsent(false);
@@ -1057,7 +1063,10 @@ export function WorkflowStudio() {
                     className={field}
                     placeholder="Required text, required phrase"
                     value={requiredText}
-                    onChange={(e) => setRequiredText(e.target.value)}
+                    onChange={(e) => {
+                      setRequiredText(e.target.value);
+                      setLoadedTestCases(null);
+                    }}
                     disabled={!isOwner}
                   />,
                 )}
@@ -1158,6 +1167,7 @@ export function WorkflowStudio() {
                         aria-label={c.version}
                         className={`${field} w-28`}
                         value={version}
+                        disabled={busy}
                         onChange={(e) => {
                           const selectedVersion = Number(e.target.value);
                           const revision = automation.versions.find(
@@ -1189,12 +1199,13 @@ export function WorkflowStudio() {
                       </button>
                       <button
                         className={button}
+                        disabled={busy || !isOwner}
                         onClick={() =>
                           action(async () =>
                             downloadWorkflowJson(
-                              "ancap-workflow-plan.json",
+                              `ancap-workflow-plan-v${version}.json`,
                               await apiFetch(
-                                `/workflow-ops/automations/${automationId}/export`,
+                                `/workflow-ops/automations/${automationId}/export?version=${version}`,
                               ),
                             ),
                           )
