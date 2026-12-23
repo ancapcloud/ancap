@@ -290,6 +290,7 @@ def test_missing_fallback_is_503_when_marketplace_unavailable(client, monkeypatc
     from app.config import get_settings
 
     clear_rate_limit_state()
+    client.cookies.delete("ancap_guest_chat")
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", False)
     monkeypatch.setattr(get_settings(), "openrouter_api_key", "")
     response = client.post(
@@ -307,6 +308,7 @@ def test_rate_limit_and_automatic_reply(client, monkeypatch):
     from app.services.home_chat import HomeChatResult
 
     clear_rate_limit_state()
+    client.cookies.delete("ancap_guest_chat")
     monkeypatch.setattr(get_settings(), "home_chat_ip_limit", 2)
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", False)
     monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")

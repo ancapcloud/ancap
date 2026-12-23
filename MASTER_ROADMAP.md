@@ -1,6 +1,6 @@
 ## Ask ANCAP marketplace chat — 2026-12-23
 
-[~] Homepage chat prefers a published marketplace model and pays the seller a small ACP reward from the platform account. Guests get 5 answers; signed-in users get 30 per UTC day. If no marketplace listing can answer, the previous free OpenRouter path is used and no marketplace reward is paid. Visitors are not charged. Paid flags are not enabled by this change.
+[~] Homepage chat prefers a published marketplace model and pays the seller a small ACP reward from the platform account. Guests get 5 answers by IP and guest cookie; signed-in users get 30 per UTC day. Marketplace replies resolve lookup tool JSON before answering. If no marketplace listing can answer, the previous free OpenRouter path is used and no marketplace reward is paid. Visitors are not charged. Paid flags are not enabled by this change.
 
 ## Ask ANCAP chat reliability — 2026-12-23
 
