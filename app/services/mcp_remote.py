@@ -219,15 +219,22 @@ TOOL_DEFS: dict[str, dict[str, Any]] = {
         "description": (
             "Save a 15-minute ACP quote for one published marketplace model. "
             "Requires the buyer account API key. Does not charge. Confirm the amount "
-            "with the user before ancap.ask_model."
+            "with the user before ancap.ask_model. Only Public data processing is supported."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
+                "data_scope": {
+                    "type": "string",
+                    "enum": ["public"],
+                    "default": "public",
+                    "description": "Public only; Private and Local cannot be executed through this tool.",
+                },
                 "offer_id": {"type": "string", "description": "Published listing UUID from list_models"},
                 "request_id": {"type": "string", "description": "Optional idempotency UUID"},
                 "api_key": {"type": "string", "description": "Buyer ANCAP API key (ancap_…)"},
             },
+            "additionalProperties": False,
             "required": ["offer_id"],
         },
         "path": "/ai-models/quotes",
@@ -240,11 +247,18 @@ TOOL_DEFS: dict[str, dict[str, Any]] = {
             "First call ancap.quote_model, show charge_acp to the user, then call this with "
             "the same offer_id, the quoted confirmed_acp, confirm_charge=true and "
             "confirm_external_review_48h=true. The prompt is sent to the seller provider. "
-            "Do not send secrets. Seller Anthropic keys are never accepted here."
+            "Only Public data processing is supported; Private and Local are unavailable. "
+            "Do not send secrets. Seller provider keys are never accepted here."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
+                "data_scope": {
+                    "type": "string",
+                    "enum": ["public"],
+                    "default": "public",
+                    "description": "Public only; Private and Local cannot be executed through this tool.",
+                },
                 "offer_id": {"type": "string"},
                 "quote_id": {"type": "string", "description": "Optional saved quote UUID"},
                 "prompt": {"type": "string", "description": "Buyer question, 1-2000 characters"},
@@ -259,6 +273,7 @@ TOOL_DEFS: dict[str, dict[str, Any]] = {
                 },
                 "api_key": {"type": "string", "description": "Buyer ANCAP API key (ancap_…)"},
             },
+            "additionalProperties": False,
             "required": [
                 "offer_id",
                 "prompt",
@@ -509,6 +524,16 @@ async def dispatch_tool(
             api_key=api_key,
             query=_page_args(arguments, 25),
         )
+
+    if name in {"ancap.quote_model", "ancap.ask_model"}:
+        # Remote MCP projects arguments into request models instead of validating
+        # the advertised JSON schema. Fail closed before quote lookup/creation or
+        # sending any prompt when a caller requests an unsupported data scope.
+        # Missing scope preserves the historical public-only contract.
+        if arguments.get("data_scope", "public") != "public":
+            raise ValueError("Only Public data processing is supported; Private and Local are unavailable")
+        if arguments.keys() - meta["inputSchema"]["properties"].keys():
+            raise ValueError("Unknown marketplace argument; use the advertised Public-only tool schema")
 
     if name == "ancap.quote_model":
         return await _quote_model(app, arguments, api_key)
