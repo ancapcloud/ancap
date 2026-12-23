@@ -6,6 +6,10 @@
 
 [~] Seller can load a Hugging Face, Ollama, or loopback OpenAI-compatible model on a compute node and offer it as operation `local`. Weights stay on the seller machine. Paid flags stay off until live verification.
 
+## Marketplace P1 guest catalog clarity - 2026-12-23
+
+[x] Signed-out `/ai/models` shows model cards before the free comparison, a working Connect a computer anchor, sign-in actions on orderable cards and workflows, published recipe titles, and ACP amounts rounded to two decimals. Paid flags stay unchanged.
+
 ## Marketplace P1 server failover and sales reporting - 2026-12-21
 
 [x] Two-step catalog with pinned local Qwen pair, explicit backup display, equal prices, input templates, offline promotion and post-claim fallback. Seller earnings include an independent sales breakdown. The flagged commissioning order remains in the ledger. Repeat counts use buyer and recipe per recipient, based on paid orders only.

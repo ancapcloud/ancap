@@ -1,6 +1,7 @@
 "use client";
 
-import { MarketBanner, SellerGuide } from "./MarketGuide";
+import { GuestCompute, MarketBanner, SellerGuide } from "./MarketGuide";
+import { formatAcp } from "./formatAcp";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
@@ -181,8 +182,8 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
           {row.status !== "published" && <button className={button} onClick={() => check(false)}>{c.privateCheck}</button>}
           <button className={primary} onClick={() => check(true)}>{c.publish}</button>
           {row.daily_limit && <div className="flex flex-wrap items-center gap-3">
-            <strong>{lang==="ru"?"Автопродление · осталось сегодня":"Auto-renew · remaining today"} {row.calls_left} / {row.daily_limit} · UTC</strong>
-            <button type="button" className={button} onClick={()=>void mutate(path+"/budget",{calls:0})}>{lang==="ru"?"Остановить продажи и продление":"Stop sales and renewal"}</button>
+            <strong>{c.autoRenew} {row.calls_left} / {row.daily_limit} · UTC</strong>
+            <button type="button" className={button} onClick={()=>void mutate(path+"/budget",{calls:0})}>{c.stopSales}</button>
           </div>}
           {!row.daily_limit && row.status === "published" && (row.paid_enabled || row.paid_consent_at) && <>
             <p className={muted}>{w.warning}</p>
@@ -191,11 +192,11 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
                 event.preventDefault();
                 const calls = Number(new FormData(event.currentTarget).get("calls"));
                 const renew_daily = new FormData(event.currentTarget).has("renew");
-                const period = renew_daily ? (lang==="ru"?" · ежедневно в 00:00 UTC до отзыва, с проверкой Qwen":" · daily at 00:00 UTC until revoked, including Qwen verification") : "";
+                const period = renew_daily ? c.dailyPeriod : "";
                 if (window.confirm(w.warning + " " + w.limit + " · " + calls + period)) void mutate(path + "/budget", { calls, renew_daily });
               }}>
                 <label>{w.limit}<input className={field} type="number" min="2" max="100" required name="calls" defaultValue="5"/></label>
-                {["qwen2.5:3b","qwen2.5:1.5b"].includes(row.model) && <label><input type="checkbox" name="renew"/> {lang==="ru"?"Ежедневно обновлять лимит и проверять Qwen до отзыва":"Renew daily and verify Qwen until revoked"}</label>}
+                {["qwen2.5:3b","qwen2.5:1.5b"].includes(row.model) && <label><input type="checkbox" name="renew"/> {c.dailyQwen}</label>}
                 <button className={button}>{w.grant}</button>
               </form>}
             <button className={button} onClick={() => {
@@ -250,30 +251,34 @@ export default function AIModels() {
             <h2 className="text-xl font-semibold">{c.public}</h2>
             <button className={button} onClick={() => refresh(n => n + 1)}>{c.refresh}</button>
           </div>
-          {allowExternal && user && rows && <Workflow key={"workflow:" + user.id} offers={rows.slice(0,size).filter(row => row.paid_available && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
-          <LocalComparison key={"comparison:" + (user?.id || "guest")} />
+          <p className={muted + " mb-4"}>{c.catalogLead}</p>
           {error ? <p role="alert">{c.error}</p> : !rows ? <p role="status">{c.loading}</p> :
-            !rows.length ? <p className={card}>{c.empty}</p> :
+            !rows.length ? <div className={card}>
+              <p>{c.empty}</p>
+              <p className={muted + " mt-2"}>{c.emptyHint}</p>
+              {!user && <Link className={primary + " mt-4 inline-block"} href="/login?next=%2Fai%2Fmodels">{c.login}</Link>}
+            </div> :
             <div className="grid gap-4 sm:grid-cols-2">
               {rows.slice(0, size).map(row => {
                 const cost = row.per_request;
                 return <article className={card} key={row.id}>
                   <h3 className="break-all text-lg font-semibold">{row.model}</h3>
                   <span className={allowExternal && row.paid_available ? "text-sm text-teal-500" : muted}>
-                    {!allowExternal ? scopeText.unavailable : row.paid_available ? (lang==="ru"?"Доступна для заказа":"Available to order") : (lang==="ru"?"Только оценка цены":"Estimate only")}
+                    {!allowExternal ? scopeText.unavailable : row.paid_available ? c.available : c.estimateOnly}
                   </span>
                   <p className="mt-4 text-3xl font-semibold tabular-nums">€{row.price_eur}</p>
-                  <p className={muted}>{c.price} · {cost.charge_acp} ACP</p>
-                  {row.demand_price_cap_acp != null && <p className={muted}>{lang === "ru"
-                    ? `Цена по спросу · до ${row.demand_price_cap_acp} ACP за запрос. Проверьте цену перед заказом.`
-                    : `Demand pricing · up to ${row.demand_price_cap_acp} ACP per request. Check the price before ordering.`}</p>}
-                  <p className={muted}>{c.equiv} · {cost.racp_equivalent} rACP</p>
+                  <p className={muted}>{c.price} · {formatAcp(cost.charge_acp)} ACP</p>
+                  {row.demand_price_cap_acp != null && <p className={muted}>{c.demandLead} {row.demand_price_cap_acp} {c.demandTail}</p>}
+                  <p className={muted}>{c.equiv} · {formatAcp(cost.racp_equivalent)} rACP</p>
                   <dl className="my-4 space-y-2 border-y border-[var(--border)] py-4 text-sm">
-                    <div className="flex flex-wrap justify-between gap-1"><dt>{c.fee}</dt><dd>{cost.fee_acp} ACP</dd></div>
-                    <div className="flex flex-wrap justify-between gap-1"><dt>{c.share}</dt><dd>{cost.provider_acp} ACP</dd></div>
+                    <div className="flex flex-wrap justify-between gap-1"><dt>{c.fee}</dt><dd>{formatAcp(cost.fee_acp)} ACP</dd></div>
+                    <div className="flex flex-wrap justify-between gap-1"><dt>{c.share}</dt><dd>{formatAcp(cost.provider_acp)} ACP</dd></div>
                   </dl>
                   <p className={muted}>{c.checked} · {row.latency_ms} {c.ms}<br />{new Date(row.checked_at).toLocaleString(lang)}</p>
-                  {allowExternal && user && row.paid_available && !owned.includes(row.id) && <Ask key={user.id} id={row.id} amount={cost.charge_acp} done={() => updateOrders(n => n + 1)} />}
+                  {allowExternal && !user && row.paid_available && <Link className={primary + " mt-4 inline-block"} href="/login?next=%2Fai%2Fmodels%23catalog">{c.loginOrder}</Link>}
+                  {user && owned.includes(row.id) && <p className={muted + " mt-4"}>{c.ownOffer}</p>}
+                  {user && !owned.includes(row.id) && !row.paid_available && <p className={muted + " mt-4"}>{c.notOpen}</p>}
+                  {allowExternal && user && row.paid_available && !owned.includes(row.id) && <Ask key={"ask:" + row.id} id={row.id} amount={cost.charge_acp} done={() => updateOrders(n => n + 1)} />}
                 </article>;
               })}
             </div>}
@@ -281,10 +286,16 @@ export default function AIModels() {
             {offset > 0 && <button className={button} onClick={() => setOffset(offset - size)}>{c.prev}</button>}
             {rows && rows.length > size && <button className={button} onClick={() => setOffset(offset + size)}>{c.next}</button>}
           </div>
+          {allowExternal && user && rows && <Workflow key={"workflow:" + user.id} offers={rows.slice(0,size).filter(row => row.paid_available && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
+          <LocalComparison key={"comparison:" + (user?.id || "guest")} />
         </section>
         {allowExternal && (user ? <Seller key={user.id} onOwned={setOwned} refreshCatalog={() => { setOffset(0); refresh(n => n + 1); }} /> :
-          !isLoading && <Link className={primary} href="/login?next=%2Fai%2Fmodels">{c.login}</Link>)}
+          !isLoading && <div className="grid gap-3">
+            <Link className={primary} href="/login?next=%2Fai%2Fmodels%23catalog">{c.loginOrder}</Link>
+            <Link className={button} href="/login?next=%2Fai%2Fmodels">{c.login}</Link>
+          </div>)}
       </div>
+      {allowExternal && !user && !isLoading && <GuestCompute />}
       {allowExternal && <><SellerGuide signed={!!user} />
       <div id="recipes" className="scroll-mt-24">
         <WorkflowMarket key={user?.id||"guest"} signed={!!user} revision={updates} changed={()=>updateOrders(n=>n+1)}/>
