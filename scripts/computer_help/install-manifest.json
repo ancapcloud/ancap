@@ -1,0 +1,23 @@
+{
+  "title": "ANCAP computer install",
+  "destination_unix": "~/.ancap",
+  "destination_windows": "%LOCALAPPDATA%\\ANCAP",
+  "confirm_phrase": "YES",
+  "installs": [
+    "ANCAP client files from the ANCAP server and nodes",
+    "Python virtual environment in the ANCAP folder",
+    "Compute-agent Python packages from requirements-compute-agent.txt",
+    "Computer-help check, cleanup, and report helpers",
+    "Start scripts that wait for the owner to paste node ID and token from the site"
+  ],
+  "does_not": [
+    "Read or store wallet seeds, SSH keys, browser passwords, or other credentials",
+    "Add hidden autostart, services, or remote control",
+    "Register a compute node until the owner signs in and pastes the one-time token"
+  ],
+  "still_needed_from_owner": [
+    "Python 3.12 if it is not already installed",
+    "Docker, only if this computer will run compute jobs",
+    "Sign in at https://ancap.cloud/ai/models and register the computer to get ANCAP_NODE_ID and ANCAP_NODE_TOKEN"
+  ]
+}

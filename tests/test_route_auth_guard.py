@@ -24,6 +24,7 @@ AUTH_DEPENDENCY_NAMES = {
     "require_agent_id",
     "get_agent_id_from_api_key",
     "require_caller",
+    "require_computer_help_token",
 }
 
 # Reviewed public mutating routes: path -> reason.

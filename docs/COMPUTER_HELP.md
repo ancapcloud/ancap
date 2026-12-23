@@ -1,0 +1,35 @@
+# Computer and server help
+
+`/computer-help` is free. A signed-in person can run a setup check, preview cleanup,
+save a short status report, and receive a unique Windows, Linux, or macOS install
+command and installer file. There is no 1 EUR / 100 ACP charge and no paid order
+gate before the installer.
+
+Each account still gets a unique `command_code` and token so usage can be
+attributed. The installer is started by the owner, verifies SHA-256 checksums,
+and does not harvest credentials, hide itself, or enable remote control.
+
+## Earn from unused capacity
+
+After install, the owner connects the computer through the existing ANCAP node
+flow at `/ai/models` (`POST /v1/compute/nodes`). The owner pastes
+`ANCAP_NODE_ID` and `ANCAP_NODE_TOKEN`, then starts the agent. Node registration
+does not require `FF_COMPUTE_ORDERS`.
+
+Offering paid marketplace work requires `FF_COMPUTE_ORDERS`. Paid AI workflow
+calls require `FF_AI_PAID_CALLS`. Both flags default to false. Computer help
+reports the live flag state and the blocker; it does not turn those flags on
+and does not invent payouts.
+
+`1 EUR = 100 ACP` remains the platform accounting rate. `FF_EMBODIED_ADAPTER`
+stays off.
+
+## API
+
+- `GET /v1/computer-help/catalog` — free catalog plus live earn flags
+- `GET /v1/computer-help/me` — issues unique commands for a signed-in user
+- `POST /v1/computer-help/orders` — free enrollment, no ledger debit
+- `GET /v1/computer-help/installer/{os}` — refused without a session or personal token
+
+Migration `121_computer_help` created the tables. `122_computer_help_free`
+allows a zero charge and `active` access.
