@@ -68,7 +68,7 @@ test("Studio explains authentication and mobile has no horizontal overflow", asy
 });
 
 test("import preserves step inputs and extra context; publishing alone cannot spend", async ({ page }) => {
-  const definition = { name: "Agency report", project_id: project.id, steps: [{ slug: "token-listing-pack", inputs: { audience: "Founders" } }], inputs: { project_name: "Agency", task_description: "Review context", custom_field: "Keep me" }, coin_ids: [], require_review: true, connection_ids: [], provider_connection_id: null, test_cases: [{name:"Brand",required_text:["first, exact phrase"]},{name:"Sources",required_text:["second","third"]}] };
+  const definition = { name: "Agency report", project_id: project.id, steps: [{ slug: "token-listing-pack", inputs: { audience: "Founders" } }], inputs: { project_name: "Agency", task_description: "Review context", custom_field: "Keep me", language: "de" }, coin_ids: [], require_review: true, connection_ids: [], provider_connection_id: null, test_cases: [{name:"Brand",required_text:["first, exact phrase"]},{name:"Sources",required_text:["second","third"]}] };
   const automation = { id: "33333333-3333-4333-8333-333333333333", owner_user_id: owner, project_id: project.id, name: definition.name, versions: [{ version: 1, definition, hash: "fixture" }, { version: 2, definition: {...definition,name:"Second version"}, hash: "fixture2" }], published_version: 2, enabled: false, interval_minutes: 1440, monthly_budget_acp: "0", spent_acp: "0" };
   const writes: unknown[] = [];
   const exports: string[] = [];
@@ -108,6 +108,7 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   await page.getByLabel("Import workflow plan", { exact: true }).setInputFiles({ name: "plan.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "ancap-workflow-plan/v1", definition: imported })) });
   const model = (n: number) => page.getByRole("combobox", {name: "Step model " + n});
   await expect(model(1)).toHaveValue("");
+  await expect(page.getByLabel("Workflow language")).toHaveValue("de");
   await model(1).selectOption(offerId);
   await page.getByRole("button", {name:"Add step", exact:true}).click();
   await model(2).selectOption("55555555-5555-4555-8555-555555555555");
@@ -126,6 +127,7 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   expect(saved.steps[0]).toHaveProperty("model_offer_id", offerId);
   expect(saved.steps[0].inputs.audience).toBe("Founders");
   expect(saved.inputs.custom_field).toBe("Keep me");
+  expect(saved.inputs.language).toBe("de");
   expect(saved.require_review).toBe(true);
   expect(saved.test_cases).toEqual(definition.test_cases);
 });
@@ -168,6 +170,57 @@ test("manual runs show the published version and require fresh consent", async (
   await queue.click();
   expect(queued).toHaveLength(1);
   expect(queued[0]).toMatchObject({kind:"manual",max_cost_acp:"100",expected_version:2,rows:[]});
+});
+
+test("switching saved plans clears run-only inputs and new drafts require review", async ({page}) => {
+  const definition = { name: "First report", project_id: project.id, steps: [{slug:"token-listing-pack",inputs:{}}], inputs:{language:"de"},coin_ids:[],require_review:false,connection_ids:[],provider_connection_id:null,test_cases:[] };
+  const makeAutomation = (id: string, name: string, language: string) => ({
+    id,owner_user_id:owner,project_id:project.id,name,
+    versions:[{version:1,definition:{...definition,name,inputs:{language}},hash:id}],
+    published_version:1,enabled:false,interval_minutes:1440,monthly_budget_acp:"0",spent_acp:"0"
+  });
+  const automations = [
+    makeAutomation("33333333-3333-4333-8333-333333333333","First report","de"),
+    makeAutomation("44444444-4444-4444-8444-444444444444","Other report","uk")
+  ];
+  const writes: unknown[] = [];
+  await page.route("**/v1/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    const ok = (json:unknown) => route.fulfill({json});
+    if (path.endsWith("/users/me")) return ok({id:owner,email:"ui@example.test",display_name:"Owner"});
+    if (path.endsWith("/workflow-ops/capabilities")) return ok({workflow_slugs:["token-listing-pack"]});
+    if (path.endsWith("/workflow-store/templates")) return ok({items:[{slug:"token-listing-pack",title:"Listing pack",price:{amount:"10",currency:"ACP"}}]});
+    if (path.endsWith("/workflow-ops")) return ok({user_id:owner,projects:[project],connections:[],automations,runs:[]});
+    if (route.request().method()==="POST") {writes.push(route.request().postDataJSON()); return ok(automations[0]);}
+    return ok([]);
+  });
+  await page.goto("/ai/studio");
+  await page.getByRole("button",{name:"Builder",exact:true}).click();
+  await page.getByRole("button",{name:"First report",exact:true}).click();
+  const maxCost=page.getByLabel("Maximum total cost (ACP)");
+  const review=page.getByLabel("Human review required");
+  const language=page.getByLabel("Workflow language");
+  const consent=page.getByLabel(/I authorize ACP spending/);
+  await expect(review).not.toBeChecked();
+  await expect(language).toHaveValue("de");
+  await maxCost.fill("100");
+  await page.getByLabel("Batch CSV",{exact:true}).setInputFiles({name:"rows.csv",mimeType:"text/csv",buffer:Buffer.from("project_name\nOne\nTwo")});
+  await expect(page.getByRole("button",{name:"Remove CSV (2)",exact:true})).toBeVisible();
+  await consent.check();
+  await page.getByRole("button",{name:"Other report",exact:true}).click();
+  await expect(maxCost).toHaveValue("");
+  await expect(consent).not.toBeChecked();
+  await expect(page.getByRole("button",{name:"Remove CSV (2)",exact:true})).toHaveCount(0);
+  await expect(language).toHaveValue("uk");
+  await expect(page.getByRole("button",{name:"Queue paid run",exact:true})).toBeDisabled();
+  await page.getByRole("button",{name:"Builder +",exact:true}).click();
+  await expect(review).toBeChecked();
+  await expect(language).toHaveValue("en");
+  await page.getByLabel("Automation name").fill("New draft");
+  await language.selectOption("ru");
+  await page.getByRole("button",{name:"Save",exact:true}).click();
+  await expect.poll(()=>writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({name:"New draft",inputs:{language:"ru"},require_review:true});
 });
 
 test("review edits stay isolated to their report", async ({ page }) => {
