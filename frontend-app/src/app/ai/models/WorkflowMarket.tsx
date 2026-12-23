@@ -49,16 +49,30 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     get("market?limit=7&offset="+offset).then(rows=>{if(!controller.signal.aborted)setItems(Array.isArray(rows)?rows:[])}).catch(fail);
     get("network-income").then(data=>{if(!controller.signal.aborted&&data?.turnover_acp!=null)setNetwork(data)}).catch(()=>{});
     if(!signed){setIncome(null);setOwn([]);setSubs([]);show(null);setInput("");}
-    if(signed)Promise.all([get("my-recipes"),get("subscriptions"),get("earnings")]).then(([recipes,schedules,wallet])=>{
+    // Refresh schedules independently: a slow previous read must not overwrite
+    // a newer status (including a cancellation or an automatic pause).
+    let schedulesRead=0;
+    function refreshSchedules(){
+      const read=++schedulesRead;
+      get("subscriptions").then(rows=>{
+        if(controller.signal.aborted||read!==schedulesRead)return;
+        if(!Array.isArray(rows))throw Error();
+        setSubs(rows);
+      }).catch(()=>{if(read===schedulesRead)fail()});
+    }
+    if(signed)refreshSchedules();
+    if(signed)Promise.all([get("my-recipes"),get("earnings")]).then(([recipes,wallet])=>{
       if(controller.signal.aborted)return;
       if(Array.isArray(recipes))setOwn(recipes);
-      if(Array.isArray(schedules))setSubs(schedules);
       if(Array.isArray(wallet?.lines))setIncome(wallet);
     }).catch(fail);
     const timer=window.setInterval(()=>{
       if(document.hidden)return;
       get("market?limit=7&offset="+offset).then(rows=>{if(!controller.signal.aborted)setItems(Array.isArray(rows)?rows:[])}).catch(fail);
-      if(signed)get("earnings").then(wallet=>{if(!controller.signal.aborted&&Array.isArray(wallet?.lines))setIncome(wallet)}).catch(fail);
+      if(signed){
+        refreshSchedules();
+        get("earnings").then(wallet=>{if(!controller.signal.aborted&&Array.isArray(wallet?.lines))setIncome(wallet)}).catch(fail);
+      }
     },60000);
     return ()=>{window.clearInterval(timer);controller.abort()};
   },[offset,signed,revision]);
@@ -180,9 +194,12 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
         </div>
         <div className="grid content-start gap-3">
           {subs.map(s=><div className="break-all" key={s.id}>
-            <p>{s.recipe_id} · {s.status} · {s.used_acp}/{s.cap_acp} ACP</p>
+            <p>{s.recipe_id} · {t.scheduleStatus[s.status as keyof typeof t.scheduleStatus]||s.status}</p>
+            <p>{t.scheduleBudget} · {formatAcp(s.used_acp)} / {formatAcp(s.cap_acp)} ACP</p>
+            <p>{t.scheduleBudgetNote}</p>
+            <p>{t.remaining} {s.remaining}</p>
             {s.pause_reason&&s.status==="paused"&&<p>{reasons[s.pause_reason as keyof typeof reasons]||s.pause_reason}</p>}
-            {s.status==="active"&&<><p>{new Date(s.next_at).toLocaleString(lang)} · {t.remaining} {s.remaining}</p>
+            {s.status==="active"&&<><p>{new Date(s.next_at).toLocaleString(lang)}</p>
             <button className={button} disabled={busy} onClick={()=>void act(()=>apiFetch(root+"subscriptions/"+s.id,{method:"DELETE"}))}>{t.cancel}</button></>}
           </div>)}
         </div>
