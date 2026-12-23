@@ -31,6 +31,19 @@ class ComputerHelpCommandsPublic(BaseModel):
     macos: str
 
 
+class ComputerHelpInstallerPublic(BaseModel):
+    filename: str
+    download_url: str
+    run: str
+
+
+class ComputerHelpInstallersPublic(BaseModel):
+    command_code: str
+    windows: ComputerHelpInstallerPublic
+    linux: ComputerHelpInstallerPublic
+    macos: ComputerHelpInstallerPublic
+
+
 class ComputerHelpOrderPublic(BaseModel):
     id: str
     status: str
@@ -39,6 +52,7 @@ class ComputerHelpOrderPublic(BaseModel):
     charge_acp: str
     paid_at: datetime | None
     commands: ComputerHelpCommandsPublic
+    installers: ComputerHelpInstallersPublic
 
 
 class ComputerHelpCheckRequest(BaseModel):

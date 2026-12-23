@@ -16,8 +16,10 @@ const copy = {
     signIn: "Войти, чтобы оплатить",
     computer: "Компьютер",
     server: "Сервер",
-    commands: "Ваши команды",
-    commandsLead: "Команда уникальна для вашего аккаунта. Запуск показывает план установки и скачивает файлы ANCAP с сервера и нод в ~/.ancap или %LOCALAPPDATA%\\ANCAP.",
+    commands: "Ваши команды и установщики",
+    commandsLead: "Команда и файл установщика уникальны для вашего аккаунта. Скачайте файл и запустите его сами. Установщик показывает план, проверяет SHA-256 и скачивает файлы ANCAP с сервера или зеркала в ~/.ancap или %LOCALAPPDATA%\\ANCAP.",
+    download: "Скачать установщик",
+    runFile: "Запуск",
     windows: "Windows",
     linux: "Linux",
     macos: "macOS",
@@ -35,8 +37,10 @@ const copy = {
     signIn: "Sign in to pay",
     computer: "Computer",
     server: "Server",
-    commands: "Your commands",
-    commandsLead: "The command is unique to your account. Running it shows the install plan and downloads ANCAP files from the server and nodes into ~/.ancap or %LOCALAPPDATA%\\ANCAP.",
+    commands: "Your commands and installers",
+    commandsLead: "The command and installer file are unique to your account. Download the file and run it yourself. The installer shows the plan, checks SHA-256, and downloads ANCAP files from the server or a listed mirror into ~/.ancap or %LOCALAPPDATA%\\ANCAP.",
+    download: "Download installer",
+    runFile: "Run",
     windows: "Windows",
     linux: "Linux",
     macos: "macOS",
@@ -84,6 +88,22 @@ export default function ComputerHelpPage() {
   }
 
   const commands = me?.latest_order?.commands;
+  const installers = me?.latest_order?.installers;
+
+  async function downloadInstaller(os: "windows" | "linux" | "macos") {
+    setError("");
+    try {
+      const file = await computerHelp.downloadInstaller(os);
+      const url = URL.createObjectURL(file.blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file.filename;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Installer download failed");
+    }
+  }
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
@@ -122,6 +142,15 @@ export default function ComputerHelpPage() {
             {(["windows", "linux", "macos"] as const).map((os) => (
               <article key={os} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                 <div className="text-sm font-semibold">{text[os]}</div>
+                {installers?.[os] ? (
+                  <div className="mt-3 space-y-2">
+                    <p className="font-mono text-xs text-white/70">{installers[os].filename}</p>
+                    <button type="button" className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950" onClick={() => void downloadInstaller(os)}>
+                      {text.download}
+                    </button>
+                    <p className="text-xs text-white/55">{text.runFile}: <span className="font-mono">{installers[os].run}</span></p>
+                  </div>
+                ) : null}
                 <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs text-white/80">{commands[os]}</pre>
               </article>
             ))}

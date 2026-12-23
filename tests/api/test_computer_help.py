@@ -1,6 +1,7 @@
 """Paid computer and server help."""
 from __future__ import annotations
 
+import hashlib
 import io
 import os
 import subprocess
@@ -11,7 +12,9 @@ from uuid import uuid4
 from app.main import app
 from app.services.computer_help import (
     bundle_zip_bytes,
+    checksums_payload,
     evaluate_check,
+    file_bytes,
     path_is_forbidden,
     preview_cleanup,
 )
@@ -61,6 +64,7 @@ def test_computer_help_routes_registered():
     assert "/v1/computer-help/catalog" in paths
     assert "/v1/computer-help/orders" in paths
     assert "/v1/computer-help/install/{os_name}" in paths
+    assert "/v1/computer-help/installer/{os_name}" in paths
     assert "/v1/computer-help/files/{name}" in paths
     assert "/v1/computer-help/reports" in paths
 
@@ -132,6 +136,9 @@ def test_paid_order_issues_unique_commands_and_charges_once(client):
     assert Decimal(body_a["charge_acp"]) == Decimal("100.00")
     assert body_a["commands"]["command_code"] != body_b["commands"]["command_code"]
     assert body_a["commands"]["linux"] != body_b["commands"]["linux"]
+    assert body_a["installers"]["linux"]["filename"] != body_b["installers"]["linux"]["filename"]
+    assert body_a["installers"]["windows"]["filename"].endswith(".ps1")
+    assert "computer-help/installer/linux" in body_a["installers"]["linux"]["download_url"]
     assert "computer-help/install/windows" in body_a["commands"]["windows"]
     assert "computer-help/install/linux" in body_a["commands"]["linux"]
     assert "computer-help/install/macos" in body_a["commands"]["macos"]
@@ -157,6 +164,21 @@ def test_paid_order_issues_unique_commands_and_charges_once(client):
     macos_install = client.get(f"/v1/computer-help/install/macos?{query}", headers={"Authorization": ""})
     assert macos_install.status_code == 200, macos_install.text
     assert "install_client.sh" in macos_install.text
+
+    installer = client.get(f"/v1/computer-help/installer/linux?{query}", headers={"Authorization": ""})
+    assert installer.status_code == 200, installer.text
+    assert installer.headers["content-disposition"] == f'attachment; filename="{body_a["installers"]["linux"]["filename"]}"'
+    assert "ANCAP installer for" in installer.text
+    assert body_a["commands"]["command_code"] in installer.text
+    assert "checksums.json" in installer.text
+    windows_file = client.get("/v1/computer-help/installer/windows", headers=headers_a)
+    assert windows_file.status_code == 200, windows_file.text
+    assert windows_file.headers["content-disposition"] == f'attachment; filename="{body_a["installers"]["windows"]["filename"]}"'
+    stolen_installer = client.get(
+        f"/v1/computer-help/installer/linux?{query.replace(body_a['commands']['command_code'], body_b['commands']['command_code'])}",
+        headers={"Authorization": ""},
+    )
+    assert stolen_installer.status_code == 401, stolen_installer.text
 
     files = client.get(f"/v1/computer-help/files/helper.sh?{query}", headers={"Authorization": ""})
     assert files.status_code == 200, files.text
@@ -330,15 +352,20 @@ def test_bundle_contains_client_files_needed_to_run_ancap():
 def test_extracted_bundle_can_import_compute_agent_modules(tmp_path):
     with zipfile.ZipFile(io.BytesIO(bundle_zip_bytes())) as archive:
         archive.extractall(tmp_path)
+    import_check = "\n".join(
+        [
+            "from app.services.compute_pilot import SAMPLE, word_counts",
+            "from scripts.compute_models import discover",
+            "from scripts.compute_tasks import COUNT_PROGRAM",
+            "from scripts.compute_agent import MODELS",
+            "assert SAMPLE and COUNT_PROGRAM and MODELS and discover and word_counts('ANCAP')",
+        ]
+    )
     result = subprocess.run(
         [
             os.environ.get("PYTHON", "python3"),
             "-c",
-            "from app.services.compute_pilot import SAMPLE, word_counts; "
-            "from scripts.compute_models import discover; "
-            "from scripts.compute_tasks import COUNT_PROGRAM; "
-            "from scripts.compute_agent import MODELS; "
-            "assert SAMPLE and COUNT_PROGRAM and MODELS and discover and word_counts('ANCAP')",
+            import_check,
         ],
         check=False,
         capture_output=True,
@@ -363,9 +390,11 @@ def test_linux_install_dry_run_shows_plan_and_writes_nothing(tmp_path):
         env=env,
     )
     assert result.returncode == 0, result.stderr
+    assert "ANCAP installer for" in result.stdout
     assert "ANCAP install plan" in result.stdout
     assert "Will install:" in result.stdout
     assert "Will not:" in result.stdout
+    assert "uninstall.sh" in result.stdout
     assert "Dry run only" in result.stdout
     assert not (tmp_path / ".ancap").exists()
 
@@ -386,3 +415,83 @@ def test_linux_install_rejects_wrong_confirm_phrase(tmp_path):
     assert result.returncode == 3
     assert "Confirmation phrase must be YES" in result.stderr
     assert not (tmp_path / ".ancap").exists()
+
+
+def test_checksums_match_published_install_files():
+    payload = checksums_payload()
+    assert payload["algorithm"] == "sha256"
+    for name, digest in payload["files"].items():
+        body, _media = file_bytes(name)
+        assert hashlib.sha256(body).hexdigest() == digest
+    first = bundle_zip_bytes()
+    second = bundle_zip_bytes()
+    assert first == second
+
+
+def test_generated_linux_installer_is_self_contained_and_dry_runs(client, tmp_path):
+    user, headers = _register_user(client)
+    _deposit(client, user["id"], headers, "100")
+    order = client.post(
+        "/v1/computer-help/orders",
+        json={"confirm_charge": True, "target": "computer"},
+        headers=headers,
+    )
+    assert order.status_code == 201, order.text
+    body = order.json()
+    installer = client.get("/v1/computer-help/installer/linux", headers=headers)
+    assert installer.status_code == 200, installer.text
+    path = tmp_path / body["installers"]["linux"]["filename"]
+    path.write_text(installer.text, encoding="utf-8")
+    env = os.environ.copy()
+    env["HOME"] = str(tmp_path / "home")
+    os.makedirs(env["HOME"], exist_ok=True)
+    result = subprocess.run(
+        ["bash", str(path), "--dry-run"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert body["commands"]["command_code"] in result.stdout
+    assert "ANCAP install plan" in result.stdout
+    assert "Dry run only" in result.stdout
+    windows = client.get("/v1/computer-help/installer/windows", headers=headers)
+    assert windows.status_code == 200, windows.text
+    assert f"[string]$Code = '{body['commands']['command_code']}'" in windows.text
+    assert "param(" in windows.text.split("$env:", 1)[0] or windows.text.index("param(") < windows.text.find("$ErrorActionPreference")
+
+
+def test_linux_uninstall_requires_yes_and_keeps_documents(tmp_path):
+    installer = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "computer_help", "install_client.sh")
+    )
+    dest = tmp_path / ".ancap"
+    dest.mkdir()
+    (dest / "marker.txt").write_text("installed", encoding="utf-8")
+    docs = tmp_path / "Documents"
+    docs.mkdir()
+    keep = docs / "notes.txt"
+    keep.write_text("keep me", encoding="utf-8")
+    env = os.environ.copy()
+    env["HOME"] = str(tmp_path)
+    denied = subprocess.run(
+        ["bash", installer, "--uninstall"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert denied.returncode == 3
+    assert dest.exists()
+    ok = subprocess.run(
+        ["bash", installer, "--uninstall", "--confirm", "YES"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert ok.returncode == 0, ok.stderr
+    assert "ANCAP uninstall finished successfully." in ok.stdout
+    assert not dest.exists()
+    assert keep.read_text(encoding="utf-8") == "keep me"

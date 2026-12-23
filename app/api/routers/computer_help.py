@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy import desc, select
 
-from app.api.deps import DbSession, require_auth
+from app.api.deps import DbSession, get_current_user_id, require_auth
 from app.db.models import ComputerHelpCommand, ComputerHelpReport, ComputerHelpUsage
 from app.schemas.computer_help import (
     ComputerHelpCatalogPublic,
@@ -196,6 +196,56 @@ async def computer_help_install(
     )
     media = "text/plain" if os_name == "windows" else "text/x-shellscript"
     return Response(content=script, media_type=media)
+
+
+async def _command_for_installer(
+    session: DbSession,
+    user_id: str | None,
+    code: str | None,
+    token: str | None,
+) -> ComputerHelpCommand:
+    if (code or "").strip() and (token or "").strip():
+        return await svc.resolve_command(session, code=code.strip(), token=token.strip())
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Sign in or use a personal installer token")
+    order = await svc.require_paid_user(session, user_id)
+    command = await svc.command_for_order(session, str(order.id))
+    if command is None:
+        raise HTTPException(status_code=404, detail="Installer command is missing")
+    return command
+
+
+@router.get("/installer/{os_name}")
+async def computer_help_installer(
+    os_name: str,
+    request: Request,
+    session: DbSession,
+    user_id: str | None = Depends(get_current_user_id),
+    token: str | None = Query(default=None),
+    code: str | None = Query(default=None),
+):
+    if os_name not in {"windows", "linux", "macos"}:
+        raise HTTPException(status_code=404, detail="Unknown operating system")
+    command = await _command_for_installer(session, user_id, code, token)
+    api_base = svc.public_api_base(request)
+    sources = svc.download_sources(api_base)
+    payload = svc.installer_file(os_name, api_base, command.command_code, command.run_token, sources)
+    filename = svc.installer_filename(os_name, command.command_code)
+    await svc.record_usage(
+        session,
+        user_id=str(command.user_id),
+        action="installer_download",
+        source="site" if user_id else "command",
+        command=command,
+        os_name=os_name,
+        details={"filename": filename, "sources": sources},
+    )
+    media = "text/plain" if os_name == "windows" else "text/x-shellscript"
+    return Response(
+        content=payload,
+        media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/files/{name}")

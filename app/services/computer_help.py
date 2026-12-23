@@ -47,7 +47,17 @@ ALLOWED_FILES = {
     "install_client.ps1": "text/plain",
     "install-manifest.json": "application/json",
     "bundle.zip": "application/zip",
+    "checksums.json": "application/json",
 }
+CHECKSUM_FILES = (
+    "bundle.zip",
+    "helper.sh",
+    "helper.ps1",
+    "policy.json",
+    "install-manifest.json",
+    "install_client.sh",
+    "install_client.ps1",
+)
 CLIENT_BUNDLE_FILES = (
     "app/__init__.py",
     "app/services/__init__.py",
@@ -144,7 +154,7 @@ def catalog() -> dict[str, Any]:
         "charge_acp": str(charge_acp()),
         "accounting_rate": "1 EUR = 100 ACP",
         "includes": [
-            "A unique install command for Windows, Linux, or macOS",
+            "A unique install command and installer file for Windows, Linux, or macOS",
             "ANCAP client files downloaded from the ANCAP server and nodes",
             "Python virtual environment and compute-agent packages in the ANCAP folder",
             "Check of what is needed for normal operation",
@@ -152,7 +162,8 @@ def catalog() -> dict[str, Any]:
             "Short status report",
         ],
         "safety": [
-            "The install command prints what will be installed before writing files",
+            "The install command and installer file print what will be installed before writing files",
+            "Downloaded files are checked with SHA-256 before install",
             "Cleanup shows the list first and waits for YES",
             "Documents, credentials, and system files are never removed",
             "The helper runs only when the owner starts the command",
@@ -242,6 +253,12 @@ def confirm_cleanup(preview: dict[str, Any], *, confirm: bool, phrase: str) -> d
     }
 
 
+def _zip_bytes(name: str, payload: bytes) -> tuple[zipfile.ZipInfo, bytes]:
+    info = zipfile.ZipInfo(filename=name, date_time=(2026, 1, 1, 0, 0, 0))
+    info.compress_type = zipfile.ZIP_DEFLATED
+    return info, payload
+
+
 def bundle_zip_bytes() -> bytes:
     missing = [rel for rel in CLIENT_BUNDLE_FILES if not (REPO_ROOT / rel).is_file()]
     if missing:
@@ -249,10 +266,22 @@ def bundle_zip_bytes() -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for rel in CLIENT_BUNDLE_FILES:
-            archive.write(REPO_ROOT / rel, rel)
-        archive.write(REPO_ROOT / "scripts" / "requirements-compute-agent.txt", "requirements-compute-agent.txt")
-        archive.writestr("README.txt", INSTALL_README)
+            info, payload = _zip_bytes(rel, (REPO_ROOT / rel).read_bytes())
+            archive.writestr(info, payload)
+        req = (REPO_ROOT / "scripts" / "requirements-compute-agent.txt").read_bytes()
+        info, payload = _zip_bytes("requirements-compute-agent.txt", req)
+        archive.writestr(info, payload)
+        info, payload = _zip_bytes("README.txt", INSTALL_README.encode("utf-8"))
+        archive.writestr(info, payload)
     return buf.getvalue()
+
+
+def checksums_payload() -> dict[str, Any]:
+    files = {}
+    for name in CHECKSUM_FILES:
+        payload, _media = file_bytes(name)
+        files[name] = hashlib.sha256(payload).hexdigest()
+    return {"algorithm": "sha256", "files": files}
 
 
 def file_bytes(name: str) -> tuple[bytes, str]:
@@ -260,6 +289,8 @@ def file_bytes(name: str) -> tuple[bytes, str]:
         raise HTTPException(status_code=404, detail="Unknown helper file")
     if name == "bundle.zip":
         return bundle_zip_bytes(), ALLOWED_FILES[name]
+    if name == "checksums.json":
+        return json.dumps(checksums_payload(), indent=2, sort_keys=True).encode("utf-8") + b"\n", ALLOWED_FILES[name]
     path = SCRIPT_DIR / name
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Helper file is missing")
@@ -393,6 +424,74 @@ async def command_for_order(session: AsyncSession, order_id: str) -> ComputerHel
     ).scalar_one_or_none()
 
 
+def installer_filename(os_name: str, command_code: str) -> str:
+    if os_name == "windows":
+        return f"ancap-install-{command_code}.ps1"
+    return f"ancap-install-{command_code}-{os_name}.sh"
+
+
+def installer_run_hint(os_name: str, filename: str) -> str:
+    if os_name == "windows":
+        return f'powershell -NoProfile -ExecutionPolicy Bypass -File .\\{filename}'
+    return f"bash {filename}"
+
+
+def build_installers(api_base: str, command_code: str, token: str) -> dict[str, Any]:
+    query = f"code={command_code}&token={token}"
+    installers: dict[str, Any] = {"command_code": command_code}
+    for os_name in ("windows", "linux", "macos"):
+        filename = installer_filename(os_name, command_code)
+        installers[os_name] = {
+            "filename": filename,
+            "download_url": f"{api_base}/computer-help/installer/{os_name}?{query}",
+            "run": installer_run_hint(os_name, filename),
+        }
+    return installers
+
+
+def installer_file(os_name: str, api_base: str, command_code: str, token: str, sources: list[str]) -> str:
+    source_list = " ".join(sources)
+    filename = installer_filename(os_name, command_code)
+    if os_name == "windows":
+        body = (SCRIPT_DIR / "install_client.ps1").read_text(encoding="utf-8")
+        header = (
+            f"# {filename}\n"
+            f"# Unique ANCAP installer for command {command_code}.\n"
+            "# Download this file from the ANCAP site, then run it yourself.\n"
+        )
+        # PowerShell requires param() before other statements. Keep comments first,
+        # then rewrite the param defaults so the downloaded file is self-contained.
+        rewritten = body.replace(
+            '[string]$Api = $(if ($env:ANCAP_INSTALL_API) { $env:ANCAP_INSTALL_API } else { "" }),',
+            f"[string]$Api = '{api_base}',",
+        ).replace(
+            '[string]$Code = $(if ($env:ANCAP_INSTALL_CODE) { $env:ANCAP_INSTALL_CODE } else { "" }),',
+            f"[string]$Code = '{command_code}',",
+        ).replace(
+            '[string]$Token = $(if ($env:ANCAP_INSTALL_TOKEN) { $env:ANCAP_INSTALL_TOKEN } else { "" }),',
+            f"[string]$Token = '{token}',",
+        ).replace(
+            "[string[]]$Sources = @(),",
+            "[string[]]$Sources = @(" + ", ".join("'" + s + "'" for s in sources) + "),",
+        )
+        return header + rewritten
+    body = (SCRIPT_DIR / "install_client.sh").read_text(encoding="utf-8")
+    if body.startswith("#!"):
+        body = body.split("\n", 1)[1]
+    return (
+        "#!/usr/bin/env bash\n"
+        f"# {filename}\n"
+        f"# Unique ANCAP installer for command {command_code}.\n"
+        "# Download this file from the ANCAP site, then run it yourself.\n"
+        f"export ANCAP_INSTALL_API='{api_base}'\n"
+        f"export ANCAP_INSTALL_CODE='{command_code}'\n"
+        f"export ANCAP_INSTALL_TOKEN='{token}'\n"
+        f"export ANCAP_INSTALL_SOURCES='{source_list}'\n"
+        f"export ANCAP_INSTALL_OS='{os_name}'\n"
+        + body
+    )
+
+
 def order_public(order: ComputerHelpOrder, command: ComputerHelpCommand, api_base: str) -> dict[str, Any]:
     return {
         "id": str(order.id),
@@ -402,6 +501,7 @@ def order_public(order: ComputerHelpOrder, command: ComputerHelpCommand, api_bas
         "charge_acp": str(order.charge_acp),
         "paid_at": order.paid_at,
         "commands": build_commands(api_base, command.command_code, command.run_token),
+        "installers": build_installers(api_base, command.command_code, command.run_token),
     }
 
 

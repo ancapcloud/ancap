@@ -1898,6 +1898,15 @@ export const computerHelp = {
   async cleanupPreview(candidates: Array<Record<string, unknown>> = []) {
     return apiFetch("/computer-help/cleanup/preview", { method: "POST", body: JSON.stringify({ candidates }) });
   },
+  async downloadInstaller(os: "windows" | "linux" | "macos") {
+    const res = await apiFetchRaw(`/computer-help/installer/${os}`, {}, false);
+    if (!res.ok) {
+      throw new ApiError(`Installer download failed with ${res.status}`, res.status);
+    }
+    const disposition = res.headers.get("content-disposition") || "";
+    const match = disposition.match(/filename="([^"]+)"/);
+    return { blob: await res.blob(), filename: match?.[1] || `ancap-install.${os === "windows" ? "ps1" : "sh"}` };
+  },
 };
 
 export const paidApi = {
