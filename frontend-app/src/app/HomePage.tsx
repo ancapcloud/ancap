@@ -89,7 +89,7 @@ export function HomePage() {
           </p>
 
           <ol
-            className={s.grid}
+            className={s.gridTwo}
             style={{
               padding: 0,
               listStyle: "none",
