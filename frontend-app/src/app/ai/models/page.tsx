@@ -145,7 +145,7 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
     <form className="mt-5 grid gap-3" onSubmit={event => void saveAndList(event)}>
       <label>{c.connectionName}<input name="name" required maxLength={120} className={field} autoComplete="off" /></label>
       <label>{c.provider}
-        <select name="kind" className={field} value={provider} onChange={event => setProvider(event.target.value as (typeof HOSTED)[number])}>
+        <select name="kind" aria-label={c.provider} className={field} value={provider} onChange={event => setProvider(event.target.value as (typeof HOSTED)[number])}>
           <option value="anthropic">Anthropic</option>
           <option value="openai">OpenAI</option>
           <option value="perplexity">Perplexity</option>
@@ -257,12 +257,12 @@ export default function AIModels() {
           </div>
           <p className={muted + " mb-4"}>{c.catalogLead}</p>
           <div className="mb-4 flex flex-wrap gap-3 text-sm">
-            <label>{c.runtimeFilter} <select className={field} value={runtimeFilter} onChange={event => setRuntimeFilter(event.target.value as "all" | "hosted" | "local")}>
+            <label>{c.runtimeFilter} <select aria-label={c.runtimeFilter} className={field} value={runtimeFilter} onChange={event => setRuntimeFilter(event.target.value as "all" | "hosted" | "local")}>
               <option value="all">{c.runtimeAll}</option>
               <option value="hosted">{c.runtimeHosted}</option>
               <option value="local">{c.runtimeLocal}</option>
             </select></label>
-            <label>{c.sortBy} <select className={field} value={sortKey} onChange={event => setSortKey(event.target.value as "price" | "latency" | "freshness")}>
+            <label>{c.sortBy} <select aria-label={c.sortBy} className={field} value={sortKey} onChange={event => setSortKey(event.target.value as "price" | "latency" | "freshness")}>
               <option value="price">{c.sortPrice}</option>
               <option value="latency">{c.sortLatency}</option>
               <option value="freshness">{c.sortFreshness}</option>
