@@ -147,6 +147,12 @@ def test_enqueue_version_guard_preserves_exact_replay_after_publish(client):
     assert legacy.status_code == 202, legacy.text
     runs = client.get("/v1/workflow-ops", headers=owner).json()["runs"]
     assert len(runs) == 3 and all(Decimal(run["cost_acp"]) == 0 for run in runs)
+    # The test database persists across tests and tick processes a global queue.
+    # Cancel these exact runs without executing them, so later tests cannot
+    # consume their queued work or record their provider calls.
+    for run in runs:
+        cancelled = client.post(f"/v1/workflow-ops/runs/{run['id']}/cancel", headers=owner)
+        assert cancelled.status_code == 200 and cancelled.json()["state"] == "cancelled"
 
 
 def test_connections_no_secret_echo_and_ssrf_denied(client):
