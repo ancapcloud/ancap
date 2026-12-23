@@ -184,6 +184,7 @@ async def optimize(s, user, body):
     _, suppliers = await ratings(s)
     used = Counter()
     result = []
+    baseline = []
     initial = Decimal(0)
     total = Decimal(0)
 
@@ -212,9 +213,19 @@ async def optimize(s, user, body):
         range(len(body.offer_ids)),
         key=lambda i: inventory_rows[str(body.offer_ids[i])][0].price_eur,
     )
+    def evidence(row, seller):
+        return {
+            "id": row.id,
+            "price_eur": str(row.price_eur),
+            "model": row.model,
+            "latency_ms": row.latency_ms,
+            **score(suppliers[seller]),
+        }
+
     for position in positions:
         key = body.offer_ids[position]
-        original = inventory_rows[str(key)][0]
+        original, original_seller = inventory_rows[str(key)]
+        baseline.append(evidence(original, original_seller))
         initial += original.price_eur
         options = [
             (r, owner)
@@ -228,17 +239,13 @@ async def optimize(s, user, body):
         row, seller = min(options, key=rank)
         total += row.price_eur
         used[str(row.id)] += 1
-        result.append(
-            {
-                "id": row.id,
-                "price_eur": str(row.price_eur),
-                "model": row.model,
-                "latency_ms": row.latency_ms,
-                **score(suppliers[seller]),
-            }
-        )
+        result.append(evidence(row, seller))
     return {
         "offers": [item for _, item in sorted(zip(positions, result, strict=True))],
+        "original_offers": [
+            item for _, item in sorted(zip(positions, baseline, strict=True))
+        ],
+        "initial_price_eur": str(initial),
         "price_eur": str(total),
         "saving_acp": str(eur_to_acp(initial - total)) if initial > total else "0",
     }
