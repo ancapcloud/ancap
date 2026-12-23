@@ -93,6 +93,35 @@ def test_owner_isolation_publish_rollback_limits_and_cancel(client):
     assert invalid.status_code == 422
 
 
+def test_version_export_is_explicit_owner_only_and_strips_bindings(client):
+    _, owner = register(client)
+    _, other = register(client)
+    _, automation, definition = create(client, owner)
+    root = f"/v1/workflow-ops/automations/{automation['id']}"
+    second = {**definition, "name": "Second", "test_cases": [{"name": "Specific", "required_text": ["a, b"]}]}
+    assert client.post(root + "/versions", json=second, headers=owner).status_code == 201
+    publish(client, owner, automation, 1)
+    # Old clients still export the latest draft. Asking for an older saved
+    # version returns that exact definition, without moving the published one.
+    assert client.get(root + "/export", headers=owner).json()["definition"]["name"] == "Second"
+    for number, expected in ((1, definition), (2, second)):
+        response = client.get(root + f"/export?version={number}", headers=owner)
+        assert response.status_code == 200, response.text
+        plan = response.json()
+        assert plan["format"] == "ancap-workflow-plan/v1"
+        exported = plan["definition"]
+        assert exported["name"] == expected["name"]
+        assert exported["test_cases"] == expected["test_cases"]
+        assert exported["connection_ids"] == [] and exported["provider_connection_id"] is None
+        assert all("model_offer_id" not in step for step in exported["steps"])
+    assert client.get(root + "/export?version=3", headers=owner).status_code == 404
+    assert client.get(root + "/export?version=0", headers=owner).status_code == 422
+    assert client.get(root + "/export?version=1", headers=other).status_code == 404
+    workspace = client.get("/v1/workflow-ops", headers=owner).json()
+    stored = next(a for a in workspace["automations"] if a["id"] == automation["id"])
+    assert stored["published_version"] == 1 and len(stored["versions"]) == 2
+
+
 def test_connections_no_secret_echo_and_ssrf_denied(client):
     _, headers = register(client)
     _, other = register(client)
