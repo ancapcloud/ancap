@@ -257,6 +257,25 @@ export const auth = {
     });
   },
 
+  async oauthProviders() {
+    return apiFetch("/auth/oauth/providers");
+  },
+
+  oauthStartUrl(provider: "google" | "twitter", nextHref?: string, referralCode?: string) {
+    const params = new URLSearchParams();
+    if (nextHref) params.set("next", nextHref);
+    if (referralCode) params.set("ref", referralCode);
+    const query = params.toString();
+    return `${API_BASE}/auth/oauth/${provider}/start${query ? `?${query}` : ""}`;
+  },
+
+  async oauthWalletReveal(ticket: string) {
+    return apiFetch("/auth/oauth/wallet-reveal", {
+      method: "POST",
+      body: JSON.stringify({ ticket }),
+    });
+  },
+
   async register(email: string, password: string, display_name: string, referral_code?: string, turnstileToken?: string) {
     const data = await apiFetch("/auth/users", {
       method: "POST",
