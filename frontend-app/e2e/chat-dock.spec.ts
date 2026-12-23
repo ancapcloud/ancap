@@ -13,7 +13,7 @@ test("dock is available away from home and loads status only on open", async ({ 
   let statusCalls = 0;
   await page.route("**/home-chat/status", route => { statusCalls += 1; return route.fulfill({ json: { configured: true } }); });
   await page.goto("/projects");
-  const launcher = page.getByRole("button", { name: "Ask ANCAP", exact: true });
+  const launcher = page.getByRole("button", { name: "Free AI", exact: true });
   await expect(launcher).toHaveAttribute("aria-expanded", "false");
   expect(statusCalls).toBe(0);
   await launcher.click();
@@ -34,7 +34,7 @@ test("inline and floating chat share a conversation across navigation", async ({
   await page.getByTestId("home-chat-input").fill("Help me choose a workflow");
   await page.getByTestId("home-chat-send").click();
   await expect(page.locator("#ask")).toContainText("Fixture reply shared between chat surfaces.");
-  await page.getByRole("button", { name: "Ask ANCAP", exact: true }).click();
+  await page.getByRole("button", { name: "Free AI", exact: true }).click();
   const dock = page.getByTestId("dock-chat");
   await expect(dock).toContainText("Help me choose a workflow");
   await expect(dock).toContainText("Fixture reply shared between chat surfaces.");
@@ -49,14 +49,14 @@ test("launcher stays clickable while the cookie banner is visible", async ({ pag
   await page.addInitScript(() => localStorage.removeItem("ancap_cookie_consent_v1"));
   await page.goto("/projects");
   await expect(page.getByRole("button", { name: "Necessary only", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Ask ANCAP", exact: true }).click();
+  await page.getByRole("button", { name: "Free AI", exact: true }).click();
   await expect(page.getByTestId("dock-chat-input")).toBeEnabled();
 });
 
 test("failed send keeps the visitor message in the thread", async ({ page }) => {
   await page.route("**/home-chat/messages", route => route.fulfill({ status: 502, json: { detail: { code: "UPSTREAM" } } }));
   await page.goto("/projects");
-  await page.getByRole("button", { name: "Ask ANCAP", exact: true }).click();
+  await page.getByRole("button", { name: "Free AI", exact: true }).click();
   await page.getByTestId("dock-chat-input").fill("Keep this question");
   await page.getByTestId("dock-chat-send").click();
   await expect(page.getByTestId("dock-chat")).toContainText("Keep this question");
@@ -67,7 +67,7 @@ test("failed send keeps the visitor message in the thread", async ({ page }) => 
 test("dock fits mobile and supports fullscreen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/login");
-  await page.getByRole("button", { name: "Ask ANCAP", exact: true }).click();
+  await page.getByRole("button", { name: "Free AI", exact: true }).click();
   const dock = page.getByTestId("dock-chat");
   await expect(dock).toBeVisible();
   const rect = await dock.boundingBox();

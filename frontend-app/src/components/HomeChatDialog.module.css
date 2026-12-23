@@ -2,7 +2,7 @@
 .heading { display: flex; align-items: center; gap: 16px; margin-bottom: 25px; }
 .assistantMark { width: 45px; height: 45px; display: grid; place-items: center; flex-shrink: 0; border: 1px solid #6bceba30; border-radius: 13px; background: #65debe08; color: #8bdfc7; }
 .assistantMark svg { width: 29px; height: 29px; }
-.heading h2 { font-size: 26px; line-height: 1.2; letter-spacing: -.035em; font-weight: 550; }
+.heading h2 { font-size: 26px; line-height: 1.2; letter-spacing: -.035em; font-weight: 550; overflow-wrap: anywhere; }
 .heading p { margin-top: 6px; color: #9cb0c6; font-size: 13px; line-height: 1.8; }
 .composer { border: 1px solid #ffffff20; border-radius: 17px; background: #101e2b; box-shadow: 0 10px 35px #0002,inset 0 1px 0 #ffffff04; transition: border-color .2s,box-shadow .2s; }
 .composer:focus-within { border-color: #79d7bd80; box-shadow: 0 0 0 3px #65debe09; }
