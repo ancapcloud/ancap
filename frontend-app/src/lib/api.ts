@@ -1882,6 +1882,12 @@ export const audit = {
   },
 };
 
+export const cabinet = {
+  async connections() {
+    return apiFetch("/cabinet/connections", { cache: "no-store" });
+  },
+};
+
 export const computerHelp = {
   async catalog() {
     return apiFetch("/computer-help/catalog");

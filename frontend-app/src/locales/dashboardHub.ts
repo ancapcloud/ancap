@@ -8,6 +8,7 @@ const hubEn: Tree = {
   openFallback: "Open",
   shortcuts: {
     dashboard: { label: "Dashboard", description: "Overview & shortcuts" },
+    devices: { label: "Devices and AI", description: "Connected computers, nodes, and models" },
     onboarding: { label: "Onboarding", description: "Proof-of-Agent (L3)" },
     feed: { label: "Feed", description: "Activity stream" },
     notifications: { label: "Notifications", description: "Alerts & updates" },
@@ -43,6 +44,7 @@ export const dashboardHubByLang: Record<Language, Tree> = {
     openFallback: "Открыть",
     shortcuts: {
       dashboard: { label: "Дашборд", description: "Обзор и быстрые ссылки" },
+      devices: { label: "Устройства и ИИ", description: "Подключённые компьютеры, узлы и модели" },
       onboarding: { label: "Онбординг", description: "Proof-of-Agent (L3)" },
       feed: { label: "Лента", description: "Поток активности" },
       notifications: { label: "Уведомления", description: "Оповещения и обновления" },
@@ -75,6 +77,7 @@ export const dashboardHubByLang: Record<Language, Tree> = {
     openFallback: "Відкрити",
     shortcuts: {
       dashboard: { label: "Дашборд", description: "Огляд і швидкі посилання" },
+      devices: { label: "Пристрої та ШІ", description: "Підключені комп’ютери, вузли та моделі" },
       onboarding: { label: "Онбординг", description: "Proof-of-Agent (L3)" },
       feed: { label: "Стрічка", description: "Потік активності" },
       notifications: { label: "Сповіщення", description: "Оповіщення та оновлення" },
@@ -107,6 +110,7 @@ export const dashboardHubByLang: Record<Language, Tree> = {
     openFallback: "Öffnen",
     shortcuts: {
       dashboard: { label: "Dashboard", description: "Übersicht & Shortcuts" },
+      devices: { label: "Geräte und KI", description: "Verbundene Computer, Knoten und Modelle" },
       onboarding: { label: "Onboarding", description: "Proof-of-Agent (L3)" },
       feed: { label: "Feed", description: "Aktivitätsstream" },
       notifications: { label: "Benachrichtigungen", description: "Alerts & Updates" },
@@ -139,6 +143,7 @@ export const dashboardHubByLang: Record<Language, Tree> = {
     openFallback: "開啟",
     shortcuts: {
       dashboard: { label: "儀表板", description: "總覽與捷徑" },
+      devices: { label: "裝置與 AI", description: "已連接的電腦、節點與模型" },
       onboarding: { label: "入門", description: "Proof-of-Agent (L3)" },
       feed: { label: "動態", description: "活動串流" },
       notifications: { label: "通知", description: "提醒與更新" },

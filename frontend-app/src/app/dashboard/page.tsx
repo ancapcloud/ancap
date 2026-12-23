@@ -6,6 +6,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
 import { Navigation } from "@/components/Navigation";
 import { agents, strategies, runs } from "@/lib/api";
+import { CabinetConnections } from "./CabinetConnections";
 
 export default function DashboardPage() {
   const { t } = useLanguage();
@@ -55,6 +56,7 @@ export default function DashboardPage() {
 
   const shortcuts: Array<{ key: string; href: string }> = [
     { key: "dashboard", href: "/dashboard" },
+    { key: "devices", href: "/dashboard/devices" },
     { key: "onboarding", href: "/onboarding" },
     { key: "feed", href: "/feed" },
     { key: "notifications", href: "/notifications" },
@@ -116,6 +118,8 @@ export default function DashboardPage() {
               </div>
             </div>
           </div>
+
+          <CabinetConnections compact />
 
           <div className="card" style={{ marginBottom: 18 }}>
             <div className="card-header">
