@@ -1419,6 +1419,13 @@ def test_public_workflow_subscription(client, offer, monkeypatch):
         json={"offer_ids": [listing, listing], "priority": "price"},
     ).json()
     assert Decimal(optimized["saving_acp"]) >= 8
+    assert Decimal(optimized["initial_price_eur"]) == Decimal("0.26")
+    assert [str(o["id"]) for o in optimized["original_offers"]] == [listing, listing]
+    assert all(Decimal(o["price_eur"]) == Decimal("0.13") for o in optimized["original_offers"])
+    assert Decimal(optimized["price_eur"]) == sum(Decimal(o["price_eur"]) for o in optimized["offers"])
+    for item in optimized["original_offers"] + optimized["offers"]:
+        assert {"paid", "refunded", "rating", "latency_ms"} <= item.keys()
+
     request = {
         "request_id": str(uuid4()),
         "publication": pub,
