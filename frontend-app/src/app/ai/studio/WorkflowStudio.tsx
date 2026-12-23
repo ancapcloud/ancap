@@ -169,6 +169,7 @@ export function WorkflowStudio() {
     [stepInputs, setStepInputs] = useState<Record<string, unknown>[]>([{}]),
     [extraInputs, setExtraInputs] = useState<Record<string, unknown>>({}),
     [task, setTask] = useState(""),
+    [reportLanguage, setReportLanguage] = useState<string>(lang),
     [assets, setAssets] = useState(""),
     [requiredText, setRequiredText] = useState(""),
     [loadedTestCases, setLoadedTestCases] = useState<Definition["test_cases"] | null>(null),
@@ -271,7 +272,21 @@ export function WorkflowStudio() {
     setDocuments(p?.context.documents || []);
     setRetention(p?.retention_days || 30);
   }
+  function resetRunDraft() {
+    setMaxCost("");
+    setBatchRows([]);
+    setConfirmedRun(null);
+  }
   function applyDefinition(d: Definition, id = "") {
+    // Switching plans must never carry an earlier plan's CSV or spend cap.
+    // Selecting another revision of the same saved plan keeps those inputs
+    // but clears the confirmation below.
+    if (!id || id !== automationId) {
+      resetRunDraft();
+      setVersion(1);
+      setBudget("");
+      setIntervalMinutes(1440);
+    }
     setAutomationId(id);
     setAutoName(d.name);
     selectProject(d.project_id);
@@ -280,6 +295,7 @@ export function WorkflowStudio() {
     setStepModels(d.steps.map(s => id ? s.model_offer_id || "" : ""));
     setExtraInputs(d.inputs || {});
     setTask(String(d.inputs?.task_description || ""));
+    setReportLanguage(typeof d.inputs?.language === "string" && d.inputs.language ? d.inputs.language : lang);
     setAssets(d.coin_ids.join(", "));
     setRequireReview(d.require_review);
     setConnectionIds(id ? d.connection_ids : []);
@@ -314,7 +330,7 @@ export function WorkflowStudio() {
       ...extraInputs,
       project_name: project?.name || projectName,
       task_description: task,
-      language: lang,
+      language: reportLanguage,
     },
     coin_ids: assets
       .split(",")
@@ -485,6 +501,9 @@ export function WorkflowStudio() {
                         await load();
                         const version = draft.versions[draft.versions.length - 1];
                         applyDefinition(version.definition, draft.id);
+                        setVersion(version.version);
+                        setBudget(draft.monthly_budget_acp === "0" ? "" : draft.monthly_budget_acp);
+                        setIntervalMinutes(draft.interval_minutes);
                         setTab("builder");
                       })
                     }
@@ -905,6 +924,7 @@ export function WorkflowStudio() {
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   className={button}
+                  disabled={busy}
                   onClick={() => {
                     setAutomationId("");
                     setAutoName("");
@@ -913,11 +933,16 @@ export function WorkflowStudio() {
                     setStepModels([""]);
                     setExtraInputs({});
                     setTask("");
+                    setReportLanguage(lang);
+                    setRequireReview(true);
+                    setVersion(1);
+                    setBudget("");
+                    setIntervalMinutes(1440);
                     setRequiredText("");
                     setLoadedTestCases(null);
                     setConnectionIds([]);
                     setProviderId("");
-                    setConfirmedRun(null);
+                    resetRunDraft();
                   }}
                 >
                   {c.builder} +
@@ -927,6 +952,7 @@ export function WorkflowStudio() {
                     key={a.id}
                     className={button}
                     aria-pressed={a.id === automationId}
+                    disabled={busy}
                     onClick={() => selectAutomation(a)}
                   >
                     {a.name}
@@ -1055,6 +1081,19 @@ export function WorkflowStudio() {
                     maxLength={12000}
                     disabled={!isOwner}
                   />,
+                )}
+                {label(
+                  c.reportLanguage,
+                  <select className={field} value={reportLanguage} disabled={!isOwner}
+                    onChange={(e) => setReportLanguage(e.target.value)}>
+                    <option value="en">English</option>
+                    <option value="ru">Русский</option>
+                    <option value="uk">Українська</option>
+                    <option value="de">Deutsch</option>
+                    <option value="zh-Hant">繁體中文</option>
+                    {!["en", "ru", "uk", "de", "zh-Hant"].includes(reportLanguage) &&
+                      <option value={reportLanguage}>{reportLanguage}</option>}
+                  </select>,
                 )}
                 {label(
                   c.assets,
@@ -1231,6 +1270,7 @@ export function WorkflowStudio() {
                     className={field}
                     type="file"
                     accept=".json"
+                    disabled={busy}
                     onChange={(e) =>
                       void action(async () => {
                         const f = e.target.files?.[0];
@@ -1336,10 +1376,13 @@ export function WorkflowStudio() {
                       className={field}
                       type="file"
                       accept=".csv"
+                      key={automationId}
+                      disabled={busy}
                       onChange={(e) =>
                         void action(async () => {
                           const f = e.target.files?.[0];
                           if (f) setBatchRows(parseWorkflowCsv(await f.text()));
+                          e.target.value = "";
                           setConfirmedRun(null);
                         })
                       }
