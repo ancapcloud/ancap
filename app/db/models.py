@@ -306,6 +306,60 @@ class PasswordResetToken(Base):
     user = relationship("User", foreign_keys=[user_id])
 
 
+class UserOAuthIdentity(Base):
+    """Google / Twitter(X) identity bound to an existing ANCAP user row."""
+
+    __tablename__ = "user_oauth_identities"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    provider = Column(String(32), nullable=False)
+    provider_subject = Column(String(255), nullable=False)
+    email = Column(String(255), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    user = relationship("User", foreign_keys=[user_id])
+
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_subject", name="uq_user_oauth_identities_provider_subject"),
+        UniqueConstraint("user_id", "provider", name="uq_user_oauth_identities_user_provider"),
+    )
+
+
+class OAuthAuthState(Base):
+    """Short-lived CSRF + PKCE state for the OAuth authorization-code flow."""
+
+    __tablename__ = "oauth_auth_states"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    state = Column(String(128), nullable=False, unique=True, index=True)
+    provider = Column(String(32), nullable=False)
+    code_verifier = Column(String(128), nullable=False)
+    redirect_uri = Column(String(512), nullable=False)
+    next_path = Column(String(500), nullable=False, default="/dashboard")
+    referral_code = Column(String(64), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class OAuthWalletReveal(Base):
+    """One-time encrypted ACP wallet mnemonic shown after first OAuth signup."""
+
+    __tablename__ = "oauth_wallet_reveals"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    mnemonic_nonce_b64 = Column(Text, nullable=False)
+    mnemonic_box_b64 = Column(Text, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    user = relationship("User", foreign_keys=[user_id])
+
+
 class Agent(Base):
     __tablename__ = "agents"
 

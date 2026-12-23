@@ -17,7 +17,7 @@ def mail_configured() -> bool:
 
 def can_receive_system_email(email: str | None) -> bool:
     value = (email or "").strip().lower()
-    return bool(value) and not value.endswith(WALLET_LOCAL_EMAIL_SUFFIX)
+    return bool(value) and not value.endswith(".ancap.local")
 
 
 def send_email(*, to_email: str, subject: str, text_body: str, html_body: str | None = None) -> bool:

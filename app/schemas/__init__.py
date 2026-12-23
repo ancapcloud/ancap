@@ -23,6 +23,10 @@ from app.schemas.auth import (
     WalletLinkResponse,
     UserCreateRequest,
     UserPublic,
+    OAuthProviderStatus,
+    OAuthProvidersResponse,
+    OAuthWalletRevealRequest,
+    OAuthWalletRevealResponse,
 )
 from app.schemas.agents import AgentCreateRequest, AgentPublic, AgentRole
 from app.schemas.verticals import (

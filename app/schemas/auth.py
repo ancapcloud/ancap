@@ -102,6 +102,24 @@ class UserCreateRequest(BaseModel):
     device_fingerprint: Optional[str] = Field(None, min_length=8, max_length=128)
 
 
+class OAuthProviderStatus(BaseModel):
+    configured: bool
+    start_path: str
+
+
+class OAuthProvidersResponse(BaseModel):
+    google: OAuthProviderStatus
+    twitter: OAuthProviderStatus
+
+
+class OAuthWalletRevealRequest(BaseModel):
+    ticket: str = Field(..., min_length=12, max_length=512)
+
+
+class OAuthWalletRevealResponse(BaseModel):
+    wallet_backup_mnemonic: Optional[str] = None
+
+
 class UserPublic(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

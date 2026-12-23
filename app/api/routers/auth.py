@@ -1,7 +1,8 @@
 from app.services.recoverable_errors import report_optional_failure
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
 
 from app.api.deps import CommittedDbSession, DbSession, require_auth
@@ -25,6 +26,10 @@ from app.schemas import (
     WalletAuthVerifyRequest,
     WalletLinkRequest,
     WalletLinkResponse,
+    OAuthProvidersResponse,
+    OAuthProviderStatus,
+    OAuthWalletRevealRequest,
+    OAuthWalletRevealResponse,
 )
 from app.services.acp_wallet import (
     create_wallet_for_user,
@@ -50,6 +55,24 @@ from app.services.referrals import attribute_referral
 from app.services.turnstile import verify_turnstile
 from app.services.welcome_grant import issue_welcome_grant_idempotent
 from app.services.wallet_auth import create_wallet_auth_challenge, verify_wallet_auth_and_issue_token
+from app.services.oauth_login import (
+    OAuthLoginError,
+    authorization_url,
+    consume_oauth_state,
+    consume_wallet_reveal,
+    create_oauth_state,
+    fetch_oauth_profile,
+    frontend_complete_url,
+    frontend_login_error_url,
+    issue_session_token,
+    issue_wallet_reveal,
+    normalize_provider,
+    oauth_callback_uri,
+    provider_configured,
+    require_provider_configured,
+    resolve_oauth_user,
+    safe_oauth_next,
+)
 from app.services.rate_limit import build_rate_limit_key, enforce_rate_limit, get_request_ip
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -527,6 +550,133 @@ async def password_change(
     user.password_hash = hash_password(body.new_password)
     await migrate_wallet_to_recovery_ready(session, str(user.id), body.new_password)
     return PasswordChangeResponse(success=True)
+
+
+@router.get("/oauth/providers", response_model=OAuthProvidersResponse)
+async def oauth_providers():
+    return OAuthProvidersResponse(
+        google=OAuthProviderStatus(configured=provider_configured("google"), start_path="/v1/auth/oauth/google/start"),
+        twitter=OAuthProviderStatus(configured=provider_configured("twitter"), start_path="/v1/auth/oauth/twitter/start"),
+    )
+
+
+@router.get("/oauth/{provider}/start")
+async def oauth_start(
+    provider: str,
+    request: Request,
+    session: CommittedDbSession,
+    next: str | None = Query(None, max_length=500),
+    ref: str | None = Query(None, max_length=64),
+):
+    next_path = safe_oauth_next(next)
+    try:
+        provider_name = normalize_provider(provider)
+        await _enforce_auth_rate_limit(
+            request,
+            scope="auth_oauth_start",
+            subject=provider_name,
+            limit=20,
+            window_seconds=300,
+        )
+        client_id, _secret = require_provider_configured(provider_name)
+    except OAuthLoginError as exc:
+        return RedirectResponse(
+            frontend_login_error_url(provider=(provider or "unknown"), code=exc.code, next_path=next_path),
+            status_code=302,
+        )
+    except HTTPException:
+        raise
+
+    redirect_uri = oauth_callback_uri(request, provider_name)
+    state_row, challenge = await create_oauth_state(
+        session,
+        provider=provider_name,
+        redirect_uri=redirect_uri,
+        next_path=next_path,
+        referral_code=ref,
+    )
+    return RedirectResponse(
+        authorization_url(
+            provider=provider_name,
+            client_id=client_id,
+            redirect_uri=redirect_uri,
+            state=state_row.state,
+            challenge=challenge,
+        ),
+        status_code=302,
+    )
+
+
+@router.get("/oauth/{provider}/callback")
+async def oauth_callback(
+    provider: str,
+    request: Request,
+    session: CommittedDbSession,
+    code: str | None = Query(None, max_length=2048),
+    state: str | None = Query(None, max_length=256),
+    error: str | None = Query(None, max_length=128),
+):
+    next_path = "/dashboard"
+    provider_name = "unknown"
+    try:
+        provider_name = normalize_provider(provider)
+        await _enforce_auth_rate_limit(
+            request,
+            scope="auth_oauth_callback",
+            subject=provider_name,
+            limit=20,
+            window_seconds=300,
+        )
+        if error:
+            raise OAuthLoginError("provider_denied", "The provider cancelled or denied sign-in")
+        if not code or not state:
+            raise OAuthLoginError("invalid_callback", "OAuth callback is missing code or state")
+        client_id, client_secret = require_provider_configured(provider_name)
+        state_row = await consume_oauth_state(session, provider=provider_name, state=state)
+        next_path = safe_oauth_next(state_row.next_path)
+        profile = await fetch_oauth_profile(
+            provider=provider_name,
+            code=code,
+            redirect_uri=state_row.redirect_uri,
+            code_verifier=state_row.code_verifier,
+            client_id=client_id,
+            client_secret=client_secret,
+        )
+        user, mnemonic, _created = await resolve_oauth_user(
+            session,
+            request=request,
+            profile=profile,
+            referral_code=state_row.referral_code,
+        )
+        token = issue_session_token(user)
+        ticket = None
+        if mnemonic:
+            ticket = await issue_wallet_reveal(session, user_id=user.id, mnemonic=mnemonic)
+        try:
+            await send_login_alert(user=user, request=request, via=provider_name)
+        except Exception:
+            report_optional_failure("app.api.routers.auth:oauth_callback", quiet=True)
+        redirect = RedirectResponse(frontend_complete_url(next_path=next_path, ticket=ticket), status_code=302)
+        _set_auth_cookie(redirect, token, request)
+        return redirect
+    except OAuthLoginError as exc:
+        return RedirectResponse(
+            frontend_login_error_url(provider=provider_name, code=exc.code, next_path=next_path),
+            status_code=302,
+        )
+
+
+@router.post("/oauth/wallet-reveal", response_model=OAuthWalletRevealResponse)
+async def oauth_wallet_reveal(
+    body: OAuthWalletRevealRequest,
+    session: CommittedDbSession,
+    user_id: str = Depends(require_auth),
+):
+    try:
+        mnemonic = await consume_wallet_reveal(session, user_id=user_id, ticket=body.ticket)
+    except OAuthLoginError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message) from exc
+    return OAuthWalletRevealResponse(wallet_backup_mnemonic=mnemonic)
 
 
 @router.post("/logout")

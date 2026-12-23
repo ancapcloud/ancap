@@ -166,6 +166,13 @@ class Settings(BaseSettings):
     turnstile_secret_key: str = ""
     password_reset_token_ttl_minutes: int = 30
     public_app_url: str = "https://ancap.cloud"
+    # Social login. Empty values keep Google / Twitter(X) fail-closed.
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+    twitter_oauth_client_id: str = ""
+    twitter_oauth_client_secret: str = ""
+    # Public API origin used as the OAuth redirect base, e.g. https://api.ancap.cloud
+    oauth_callback_base_url: str = ""
     acp_wallet_recovery_master_key: str = ""
     platform_admin_user_ids: str = ""
     platform_admin_emails: str = ""

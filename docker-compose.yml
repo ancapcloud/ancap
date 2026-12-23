@@ -44,6 +44,12 @@ services:
       TURNSTILE_SECRET_KEY: ""
       TURNSTILE_SITE_KEY: ""
       METRICS_SCRAPE_TOKEN: ${METRICS_SCRAPE_TOKEN:-e2e-dev-metrics-token}
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      TWITTER_OAUTH_CLIENT_ID: ${TWITTER_OAUTH_CLIENT_ID:-}
+      TWITTER_OAUTH_CLIENT_SECRET: ${TWITTER_OAUTH_CLIENT_SECRET:-}
+      OAUTH_CALLBACK_BASE_URL: ${OAUTH_CALLBACK_BASE_URL:-http://127.0.0.1:8001}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:3001}
       CORS_ORIGINS: ${CORS_ORIGINS:-https://ancap.cloud,https://www.ancap.cloud,http://localhost:3000,http://localhost:3001,http://localhost:3201,http://127.0.0.1:3000,http://127.0.0.1:3001,http://127.0.0.1:3201}
       PARTICIPATION_GATES_ENABLED: ${PARTICIPATION_GATES_ENABLED:-true}
       # L3 chain anchors (mock | acp | ethereum | solana)
