@@ -112,7 +112,10 @@ jobs:
           python -m bandit -r app/ -ll -f txt 2>&1 | tee bandit-report.txt
 
       - name: Docker build check
-        run: docker build -t ancap:release-check .
+        run: |
+          # Cache mounts in the API Dockerfile need BuildKit.
+          export DOCKER_BUILDKIT=1
+          docker build -t ancap:release-check .
 
   frontend-release-check:
     name: Frontend release checks

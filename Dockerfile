@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM rust:1.88-slim AS wallet-builder
 
 WORKDIR /app
@@ -7,7 +8,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY ACP-crypto ./ACP-crypto
-RUN cargo build --manifest-path ACP-crypto/Cargo.toml --bin walletd --release --locked --jobs 2
+# Keep downloaded crates and compiled artifacts across rebuilds. Cache mounts
+# are not part of the image, so copy the finished binary out in the same step.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/app/ACP-crypto/target \
+    cargo build --manifest-path ACP-crypto/Cargo.toml --bin walletd --release --locked --jobs 2 \
+    && mkdir -p /out \
+    && cp ACP-crypto/target/release/walletd /out/walletd
 
 FROM python:3.11-slim
 
@@ -18,7 +26,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install -r requirements.txt
 
 COPY . .
 ENV PYTHONPATH=/app \
@@ -26,7 +35,7 @@ ENV PYTHONPATH=/app \
     PYTHONUNBUFFERED=1
 EXPOSE 8000
 
-COPY --from=wallet-builder /app/ACP-crypto/target/release/walletd /usr/local/bin/walletd
+COPY --from=wallet-builder /out/walletd /usr/local/bin/walletd
 RUN chmod +x /usr/local/bin/walletd
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \

@@ -302,6 +302,9 @@ echo "APP_BUILD_ID=$APP_BUILD_ID (must match https://ancap.cloud/internal/fronte
 
 echo "Validating docker-compose.prod.yml interpolation and required vars without printing resolved secrets..."
 docker compose -f "$COMPOSE" config --quiet
+# Cache mounts in the API and frontend Dockerfiles need BuildKit.
+export DOCKER_BUILDKIT=1
+export COMPOSE_DOCKER_CLI_BUILD=1
 
 # Default push/recover builds only api+frontend. Full/acp-node cargo rebuilds routinely
 # overload the VPS (load 90+) and cancel mid-session — use --with-acp-node explicitly.

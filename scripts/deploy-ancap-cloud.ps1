@@ -397,6 +397,8 @@ docker compose @composeArgs config --quiet
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host 'Building images (no cache)...'
+$env:DOCKER_BUILDKIT = "1"
+$env:COMPOSE_DOCKER_CLI_BUILD = "1"
 docker compose @composeArgs build --no-cache
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
