@@ -1,0 +1,25 @@
+{
+  "confirm_phrase": "YES",
+  "never_remove": [
+    "documents",
+    "credentials",
+    "system files",
+    "ssh keys",
+    "browser passwords",
+    "wallets"
+  ],
+  "allow": [
+    {
+      "id": "user_temp",
+      "label": "Temporary files older than 7 days in the current user temp folder"
+    },
+    {
+      "id": "pip_cache",
+      "label": "Regenerable pip download cache"
+    },
+    {
+      "id": "thumbnails",
+      "label": "Thumbnail cache"
+    }
+  ]
+}

@@ -4235,3 +4235,60 @@ class RenewalEvent(Base):
             name="uq_renewal_event_due", postgresql_nulls_not_distinct=True,
         ),
     )
+
+
+class ComputerHelpOrder(Base):
+    __tablename__ = "computer_help_orders"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    target = Column(String(16), nullable=False)
+    status = Column(String(16), nullable=False)
+    price_eur = Column(Numeric(8, 2), nullable=False)
+    charge_acp = Column(Numeric(24, 2), nullable=False)
+    ledger_event_id = Column(UUID(as_uuid=False), ForeignKey("ledger_events.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (
+        CheckConstraint("target IN ('computer', 'server')", name="ck_computer_help_order_target"),
+        CheckConstraint("status IN ('paid', 'failed')", name="ck_computer_help_order_status"),
+        CheckConstraint("price_eur = 1.00", name="ck_computer_help_order_price_eur"),
+        CheckConstraint("charge_acp = 100.00", name="ck_computer_help_order_charge_acp"),
+        CheckConstraint("status <> 'paid' OR paid_at IS NOT NULL", name="ck_computer_help_order_paid_at"),
+    )
+
+
+class ComputerHelpCommand(Base):
+    __tablename__ = "computer_help_commands"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    order_id = Column(UUID(as_uuid=False), ForeignKey("computer_help_orders.id", ondelete="CASCADE"), nullable=False, unique=True)
+    command_code = Column(String(40), nullable=False, unique=True, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    run_token = Column(String(80), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class ComputerHelpUsage(Base):
+    __tablename__ = "computer_help_usage"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    command_id = Column(UUID(as_uuid=False), ForeignKey("computer_help_commands.id", ondelete="SET NULL"), nullable=True, index=True)
+    order_id = Column(UUID(as_uuid=False), ForeignKey("computer_help_orders.id", ondelete="SET NULL"), nullable=True)
+    action = Column(String(32), nullable=False, index=True)
+    os_name = Column(String(16), nullable=True)
+    source = Column(String(16), nullable=False)
+    details = Column(JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, index=True)
+
+
+class ComputerHelpReport(Base):
+    __tablename__ = "computer_help_reports"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    command_id = Column(UUID(as_uuid=False), ForeignKey("computer_help_commands.id", ondelete="SET NULL"), nullable=True)
+    order_id = Column(UUID(as_uuid=False), ForeignKey("computer_help_orders.id", ondelete="SET NULL"), nullable=True)
+    target = Column(String(16), nullable=False)
+    os_name = Column(String(16), nullable=True)
+    payload = Column(JSONB, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, index=True)
