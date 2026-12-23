@@ -73,7 +73,8 @@ def _register(client, prefix: str) -> dict[str, str]:
     return {"Authorization": "Bearer " + login.json()["access_token"], "email": email}
 
 
-def test_guest_gets_five_answers_then_must_sign_in(client, fallback_chat):
+def test_guest_gets_five_answers_then_must_sign_in(client, fallback_chat, monkeypatch):
+    monkeypatch.setattr(get_settings(), "home_chat_guest_limit", 5)
     ip = f"guest-{uuid4().hex}"
     for index in range(5):
         response = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
@@ -241,6 +242,7 @@ def test_marketplace_reward_is_paid_by_platform_not_visitor(client, monkeypatch)
 def test_guest_cap_also_applies_to_marketplace_answers(client, monkeypatch):
     clear_rate_limit_state()
     _clear_guest_cookie(client)
+    monkeypatch.setattr(get_settings(), "home_chat_guest_limit", 5)
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
     listing_id = str(uuid4())
 
@@ -406,7 +408,8 @@ def test_marketplace_repeated_tool_json_falls_back_without_reward(client, monkey
     clear_rate_limit_state()
 
 
-def test_guest_cap_holds_when_the_client_ip_changes(client, fallback_chat):
+def test_guest_cap_holds_when_the_client_ip_changes(client, fallback_chat, monkeypatch):
+    monkeypatch.setattr(get_settings(), "home_chat_guest_limit", 5)
     guest_id = None
     for _ in range(5):
         extra = {"Cookie": f"{GUEST_COOKIE}={guest_id}"} if guest_id else None
@@ -427,7 +430,8 @@ def test_guest_cap_holds_when_the_client_ip_changes(client, fallback_chat):
     assert sixth.json()["detail"]["code"] == "SIGN_IN_REQUIRED"
 
 
-def test_guest_cap_prefers_cloudflare_ip_over_rotating_forwarded_for(client, fallback_chat):
+def test_guest_cap_prefers_cloudflare_ip_over_rotating_forwarded_for(client, fallback_chat, monkeypatch):
+    monkeypatch.setattr(get_settings(), "home_chat_guest_limit", 5)
     cf_ip = f"cf-{uuid4().hex}"
     for _ in range(5):
         response = client.post(
@@ -444,6 +448,30 @@ def test_guest_cap_prefers_cloudflare_ip_over_rotating_forwarded_for(client, fal
     )
     assert sixth.status_code == 403
     assert sixth.json()["detail"]["code"] == "SIGN_IN_REQUIRED"
+
+
+def test_guest_can_send_more_than_five_answers_without_signing_in(client, fallback_chat):
+    ip = f"guest-1000-{uuid4().hex}"
+    for _ in range(6):
+        response = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
+        assert response.status_code == 200, response.text
+        assert response.json()["reply"] == "Fallback answer"
+    status = client.get("/v1/home-chat/status")
+    assert status.status_code == 200
+    assert status.json()["guest_limit"] == 1000
+    assert status.json()["signed_in_daily_limit"] == 1000
+    settings = get_settings()
+    assert settings.home_chat_ip_limit >= 1000
+    assert settings.home_chat_ip_window_seconds == 86400
+    assert settings.home_chat_global_limit == 0
+
+
+def test_guest_quota_resets_each_utc_day():
+    from app.services.home_chat_quota import guest_window, quota_subjects
+
+    subjects = quota_subjects(user_id=None, ip="203.0.113.9", guest_id="guest-cookie")
+    assert {window for _, _, window, _ in subjects} == {guest_window()}
+    assert all(limit == 1000 for *_, limit in subjects)
 
 
 def test_signed_in_user_is_not_blocked_by_guest_cookie_cap(client, fallback_chat):
@@ -553,3 +581,63 @@ def test_follow_up_after_local_guide_is_accepted(client, fallback_chat, monkeypa
     )
     assert second.status_code == 200, second.text
     assert second.json()["reply"]
+
+
+def test_site_wide_daily_cap_does_not_block_marketplace(client, monkeypatch):
+    clear_rate_limit_state()
+    _clear_guest_cookie(client)
+    monkeypatch.setattr(get_settings(), "home_chat_global_limit", 1)
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    listing_id = _publish_chat_listing(client, "chat-global-cap-market")
+
+    async def fake_invoke(secret, model, prompt, *, kind="anthropic"):
+        return "Marketplace answer after the site-wide cap."
+
+    monkeypatch.setattr("app.services.home_chat_marketplace.invoke", fake_invoke)
+    first = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(f"global-market-a-{uuid4().hex}"),
+        json=PAYLOAD,
+    )
+    second = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(f"global-market-b-{uuid4().hex}"),
+        json=PAYLOAD,
+    )
+    _suspend_listing(listing_id)
+    assert first.status_code == 200, first.text
+    assert first.json()["provider"] == "marketplace"
+    assert second.status_code == 200, second.text
+    assert second.json()["provider"] == "marketplace"
+    assert second.json()["reply"] == "Marketplace answer after the site-wide cap."
+    clear_rate_limit_state()
+
+
+def test_site_wide_daily_cap_returns_local_guide_without_openrouter(client, fallback_chat, monkeypatch):
+    monkeypatch.setattr(get_settings(), "home_chat_global_limit", 1)
+    called = {"fallback": 0}
+
+    async def counting_fallback(**kwargs: object) -> HomeChatResult:
+        called["fallback"] += 1
+        return HomeChatResult(reply="Fallback answer", model="google/gemma-3-12b-it:free", label="Gemma 3 12B")
+
+    monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", counting_fallback)
+    first = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(f"global-guide-a-{uuid4().hex}"),
+        json=PAYLOAD,
+    )
+    second = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(f"global-guide-b-{uuid4().hex}"),
+        json={**PAYLOAD, "lang": "ru"},
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["reply"] == "Fallback answer"
+    assert called["fallback"] == 1
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["model"] == "ancap/guide"
+    assert "Живые модели чата сейчас заняты" in body["reply"]
+    assert called["fallback"] == 1
+    clear_rate_limit_state()

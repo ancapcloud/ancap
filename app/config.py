@@ -549,14 +549,15 @@ class Settings(BaseSettings):
     home_chat_enabled: bool = True
     home_chat_timeout_seconds: int = 55
     home_chat_max_tokens: int = 700
-    home_chat_ip_limit: int = 12
-    home_chat_ip_window_seconds: int = 3600
-    home_chat_global_limit: int = 100
+    home_chat_ip_limit: int = 1000
+    home_chat_ip_window_seconds: int = 86400
+    # 0 disables the site-wide daily cap. Guest answers are no longer blocked
+    # by a shared request lock.
+    home_chat_global_limit: int = 0
     home_chat_global_window_seconds: int = 86400
-    # Guest answers are a lifetime cap per visitor IP. Signed-in answers reset
-    # each UTC day. Both paths share these caps.
-    home_chat_guest_limit: int = 5
-    home_chat_signed_in_daily_limit: int = 30
+    # Guest and signed-in answers reset each UTC day. Both paths share these caps.
+    home_chat_guest_limit: int = 1000
+    home_chat_signed_in_daily_limit: int = 1000
     ollama_base_url: str = "http://localhost:11434"
     llm_timeout_seconds: int = 45
     llm_max_tokens: int = 1800

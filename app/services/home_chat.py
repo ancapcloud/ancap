@@ -124,8 +124,8 @@ def home_chat_status(*, marketplace_label: str | None = None, marketplace_ready:
         "selection": "automatic",
         "provider": provider,
         "label": label,
-        "guest_limit": int(getattr(settings, "home_chat_guest_limit", 5) or 5),
-        "signed_in_daily_limit": int(getattr(settings, "home_chat_signed_in_daily_limit", 30) or 30),
+        "guest_limit": int(getattr(settings, "home_chat_guest_limit", 1000) or 0),
+        "signed_in_daily_limit": int(getattr(settings, "home_chat_signed_in_daily_limit", 1000) or 0),
     }
 
 

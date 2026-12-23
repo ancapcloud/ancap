@@ -2,13 +2,17 @@
 
 [~] After merge, deploy API and frontend together. Confirm a signed-in cabinet shows stored devices and AI, including unknown ping or earnings when no signal exists. Do not change `FF_COMPUTE_ORDERS`, `FF_AI_PAID_CALLS`, or `FF_EMBODIED_ADAPTER`. Keep 1 EUR = 100 ACP.
 
+## Ask ANCAP guest chat without registration — 2026-12-23
+
+[ ] After merge, deploy API and frontend so guests get 1000 answers per UTC day without signing in, and the site-wide daily request lock no longer 429s every visitor. Per-IP requests stay capped at 1000 per day. Signed-in accounts get 1000 answers per UTC day. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
+
 ## Ask ANCAP marketplace model replies — 2026-12-23
 
-[ ] After merge, deploy the API so Ask ANCAP marketplace prompts ask local `qwen2.5:3b` for a normal visitor answer, leftover tool JSON still resolves or falls back, and a follow-up turn after `ancap/guide` is accepted. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
+[x] Production build `1d0f964` includes PR 216. Marketplace prompts ask local `qwen2.5:3b` for a normal visitor answer, leftover tool JSON still resolves or falls back, and a follow-up turn after `ancap/guide` is accepted. Live chat is currently blocked earlier by the site-wide daily 429. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
 
 ## Ask ANCAP marketplace chat — 2026-12-23
 
-[~] After merge, apply migration `123_home_chat_guest_cookie` after `122_computer_help_free`, then deploy API, nginx, and frontend together. Confirm a guest still gets at most 5 answers, a signed-in account can continue, marketplace replies are visitor answers rather than tool JSON, marketplace answers credit the seller from the platform ledger, and fallback replies do not. Do not turn on `FF_AI_PAID_CALLS` as part of this rollout if it is still off; without that flag the chat stays on the previous free path.
+[~] After merge, apply migration `123_home_chat_guest_cookie` after `122_computer_help_free`, then deploy API, nginx, and frontend together. Confirm a guest gets 1000 answers per UTC day without signing in, a signed-in account can continue, marketplace replies are visitor answers rather than tool JSON, marketplace answers credit the seller from the platform ledger, and fallback replies do not. Do not turn on `FF_AI_PAID_CALLS` as part of this rollout if it is still off; without that flag the chat stays on the previous free path.
 
 ## Ask ANCAP chat reliability — 2026-12-23
 

@@ -14,20 +14,23 @@ from app.services.home_chat import HomeChatError
 GUEST_KIND = "guest_ip"
 GUEST_ID_KIND = "guest_id"
 USER_KIND = "user"
-GUEST_WINDOW = "lifetime"
-
-
 def signed_in_window(now: datetime | None = None) -> str:
     stamp = now or datetime.now(UTC)
     return stamp.astimezone(UTC).date().isoformat()
 
 
+def guest_window(now: datetime | None = None) -> str:
+    return signed_in_window(now)
+
+
 def guest_limit() -> int:
-    return max(0, int(get_settings().home_chat_guest_limit or 5))
+    value = get_settings().home_chat_guest_limit
+    return max(0, int(1000 if value is None else value))
 
 
 def signed_in_limit() -> int:
-    return max(0, int(get_settings().home_chat_signed_in_daily_limit or 30))
+    value = get_settings().home_chat_signed_in_daily_limit
+    return max(0, int(1000 if value is None else value))
 
 
 def quota_subjects(
@@ -38,10 +41,11 @@ def quota_subjects(
 ) -> list[tuple[str, str, str, int]]:
     if user_id:
         return [(USER_KIND, str(user_id), signed_in_window(), signed_in_limit())]
-    subjects = [(GUEST_KIND, (ip or "unknown").strip().lower()[:80], GUEST_WINDOW, guest_limit())]
+    window = guest_window()
+    subjects = [(GUEST_KIND, (ip or "unknown").strip().lower()[:80], window, guest_limit())]
     cookie_key = (guest_id or "").strip().lower()[:80]
     if cookie_key:
-        subjects.append((GUEST_ID_KIND, cookie_key, GUEST_WINDOW, guest_limit()))
+        subjects.append((GUEST_ID_KIND, cookie_key, window, guest_limit()))
     return subjects
 
 
@@ -97,7 +101,7 @@ def _limit_error(*, user_id: str | None, limit: int) -> HomeChatError:
     return HomeChatError(
         "SIGN_IN_REQUIRED",
         403,
-        f"You have used the {limit} guest answers. Sign in to continue.",
+        f"You have used today's {limit} guest answers. Sign in to continue.",
     )
 
 
