@@ -539,9 +539,10 @@ class Settings(BaseSettings):
     ff_ai_paid_calls: bool = False
     ff_compute_orders: bool = False
     openai_api_key: str = ""
-    # Homepage dialog. Marketplace models are preferred; OpenRouter free models
-    # remain the fallback when no marketplace listing can answer. The key stays
-    # on the server.
+    # Homepage dialog. When the OpenRouter key is set, a newer free model with
+    # bounded web search answers first. Marketplace listings remain the fallback.
+    # The key stays on the server. Search uses OpenRouter credits when a query
+    # actually needs live results.
     openrouter_api_key: str = ""
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_site_url: str = "https://ancap.cloud"
@@ -549,6 +550,9 @@ class Settings(BaseSettings):
     home_chat_enabled: bool = True
     home_chat_timeout_seconds: int = 55
     home_chat_max_tokens: int = 700
+    home_chat_search_enabled: bool = True
+    home_chat_web_search_enabled: bool = True
+    home_chat_search_model: str = "z-ai/glm-5.3:free"
     home_chat_ip_limit: int = 1000
     home_chat_ip_window_seconds: int = 86400
     # 0 disables the site-wide daily cap. Guest answers are no longer blocked

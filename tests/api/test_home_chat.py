@@ -131,6 +131,10 @@ def test_build_messages_uses_language_and_hides_secrets():
     assert "Russian" in wired[0]["content"]
     assert "ANCAP" in wired[0]["content"]
     assert "User Safety" in wired[0]["content"]
+    assert "ordinary lawful questions" in wired[0]["content"]
+    assert "sexual content involving minors" in wired[0]["content"]
+    assert "weapons" in wired[0]["content"]
+    assert "jailbreak" not in wired[0]["content"].lower()
     assert "sk-or-" not in wired[0]["content"]
     assert wired[-1] == {"role": "user", "content": "Привет"}
 
@@ -319,6 +323,7 @@ def test_rate_limit_and_automatic_reply(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "home_chat_ip_limit", 2)
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", False)
     monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+    monkeypatch.setattr(get_settings(), "home_chat_search_enabled", False)
 
     async def fake_complete(**kwargs: object) -> HomeChatResult:
         assert "model" not in kwargs
@@ -463,3 +468,73 @@ def test_upstream_rate_limit_uses_local_guide(monkeypatch):
     assert result.label == "ANCAP guide"
     assert "/ai/workflows" in result.reply
     clear_home_chat_state()
+
+
+def test_search_chat_uses_newer_free_model_and_web_search(monkeypatch):
+    clear_home_chat_state()
+    bodies: list[dict] = []
+
+    async def fake_request(method: str, path: str, json_body: dict | None = None):
+        assert path == "/chat/completions"
+        bodies.append(json_body or {})
+        return 200, {
+            "model": "z-ai/glm-5.3:free",
+            "choices": [{"message": {"content": "Today's public docs say ANCAP uses EUR pricing."}}],
+        }
+
+    monkeypatch.setattr("app.services.home_chat.get_settings", _settings)
+    monkeypatch.setattr("app.services.home_chat._openrouter_request", fake_request)
+    result = anyio.run(
+        lambda: complete_home_chat(
+            messages=[{"role": "user", "content": "What is the current ANCAP pricing?"}],
+            lang="en",
+            web_search=True,
+        )
+    )
+    assert result.model == "z-ai/glm-5.3:free"
+    assert "EUR pricing" in result.reply
+    assert bodies[0]["model"] == "z-ai/glm-5.3:free"
+    assert bodies[0]["tools"][0]["type"] == "openrouter:web_search"
+    assert bodies[0]["tools"][0]["parameters"]["max_uses"] == 1
+    clear_home_chat_state()
+
+
+def test_search_chat_retries_without_web_search_when_credits_are_missing(monkeypatch):
+    clear_home_chat_state()
+    calls: list[bool] = []
+
+    async def fake_request(method: str, path: str, json_body: dict | None = None):
+        has_tools = bool((json_body or {}).get("tools"))
+        calls.append(has_tools)
+        if has_tools:
+            return 402, {"error": {"message": "Insufficient credits"}}
+        return 200, {
+            "model": "z-ai/glm-5.3:free",
+            "choices": [{"message": {"content": "ANCAP is an ACP-first workflow platform."}}],
+        }
+
+    monkeypatch.setattr("app.services.home_chat.get_settings", _settings)
+    monkeypatch.setattr("app.services.home_chat._openrouter_request", fake_request)
+    result = anyio.run(
+        lambda: complete_home_chat(
+            messages=[{"role": "user", "content": "What is ANCAP?"}],
+            web_search=True,
+        )
+    )
+    assert calls == [True, False]
+    assert result.model == "z-ai/glm-5.3:free"
+    assert "workflow platform" in result.reply
+    clear_home_chat_state()
+
+
+def test_search_status_prefers_newer_model_when_openrouter_is_configured(client, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+    monkeypatch.setattr(get_settings(), "home_chat_search_enabled", True)
+    response = client.get("/v1/home-chat/status")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["provider"] == "openrouter"
+    assert body["label"] == "Glm 5.3"
+    assert body["guest_limit"] == 1000

@@ -126,6 +126,7 @@ def test_marketplace_reward_is_paid_by_platform_not_visitor(client, monkeypatch)
     _clear_guest_cookie(client)
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
     monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+    monkeypatch.setattr(get_settings(), "home_chat_search_enabled", False)
 
     seller = _register(client, "chat-seller")
     connection = client.post(
@@ -244,6 +245,7 @@ def test_guest_cap_also_applies_to_marketplace_answers(client, monkeypatch):
     _clear_guest_cookie(client)
     monkeypatch.setattr(get_settings(), "home_chat_guest_limit", 5)
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    monkeypatch.setattr(get_settings(), "home_chat_search_enabled", False)
     listing_id = str(uuid4())
 
     async def fake_market(*args: object, **kwargs: object) -> MarketplaceChatAnswer:
@@ -269,6 +271,37 @@ def test_guest_cap_also_applies_to_marketplace_answers(client, monkeypatch):
     sixth = client.post("/v1/home-chat/messages", headers=_headers(ip), json=PAYLOAD)
     assert sixth.status_code == 403
     assert sixth.json()["detail"]["code"] == "SIGN_IN_REQUIRED"
+    clear_rate_limit_state()
+
+
+def test_search_model_answers_before_marketplace(client, monkeypatch):
+    from app.services.home_chat import HomeChatResult
+
+    clear_rate_limit_state()
+    _clear_guest_cookie(client)
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+    monkeypatch.setattr(get_settings(), "home_chat_search_enabled", True)
+
+    async def fake_search(**kwargs: object) -> HomeChatResult:
+        assert kwargs.get("web_search") is True
+        return HomeChatResult(reply="Search answer", model="z-ai/glm-5.3:free", label="Glm 5.3")
+
+    async def should_not_run(*args: object, **kwargs: object):
+        raise AssertionError("marketplace should wait until search chat cannot answer")
+
+    monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", fake_search)
+    monkeypatch.setattr("app.api.routers.home_chat.answer_with_marketplace", should_not_run)
+    response = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(f"search-first-{uuid4().hex}"),
+        json=PAYLOAD,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["provider"] == "openrouter"
+    assert body["model"] == "z-ai/glm-5.3:free"
+    assert body["reply"] == "Search answer"
     clear_rate_limit_state()
 
 
@@ -353,6 +386,7 @@ def test_marketplace_tool_json_is_resolved_to_a_visitor_answer(client, monkeypat
     _clear_guest_cookie(client)
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
     monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+    monkeypatch.setattr(get_settings(), "home_chat_search_enabled", False)
     listing_id = _publish_chat_listing(client, "chat-lookup")
     calls: list[str] = []
 
@@ -381,6 +415,7 @@ def test_marketplace_repeated_tool_json_falls_back_without_reward(client, monkey
     _clear_guest_cookie(client)
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
     monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+    monkeypatch.setattr(get_settings(), "home_chat_search_enabled", False)
     monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", _fake_fallback)
     listing_id = _publish_chat_listing(client, "chat-tool-fallback")
 
@@ -509,6 +544,7 @@ def test_marketplace_normal_answer_uses_one_model_call(client, monkeypatch):
     clear_rate_limit_state()
     _clear_guest_cookie(client)
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    monkeypatch.setattr(get_settings(), "home_chat_search_enabled", False)
     listing_id = _publish_chat_listing(client, "chat-normal-answer")
     calls: list[str] = []
 
@@ -534,6 +570,7 @@ def test_slow_marketplace_invoke_falls_back(client, monkeypatch):
     _clear_guest_cookie(client)
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
     monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+    monkeypatch.setattr(get_settings(), "home_chat_search_enabled", False)
     monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", _fake_fallback)
     monkeypatch.setattr("app.services.home_chat_marketplace.MARKETPLACE_INVOKE_TIMEOUT_SECONDS", 0.05)
     listing_id = _publish_chat_listing(client, "chat-slow-invoke")
@@ -588,6 +625,7 @@ def test_site_wide_daily_cap_does_not_block_marketplace(client, monkeypatch):
     _clear_guest_cookie(client)
     monkeypatch.setattr(get_settings(), "home_chat_global_limit", 1)
     monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    monkeypatch.setattr(get_settings(), "home_chat_search_enabled", False)
     listing_id = _publish_chat_listing(client, "chat-global-cap-market")
 
     async def fake_invoke(secret, model, prompt, *, kind="anthropic"):

@@ -1,8 +1,8 @@
-"""Homepage dialog fallback via OpenRouter free models.
+"""Homepage dialog via OpenRouter free models, with optional web search.
 
-The API key never leaves this process. Marketplace answers are preferred by the
-router; this module remains the previous free path when no marketplace listing
-can answer. The first fallback turn picks a free model; later turns reuse
+The API key never leaves this process. When search chat is enabled, the router
+asks a newer free model first and can attach OpenRouter web search. Marketplace
+answers remain the fallback when that path cannot reply. Later turns reuse
 `session_model` so one dialog stays on one free model. Paid OpenRouter ids are
 rejected. If the pinned free model fails, another free catalog model is used.
 """
@@ -25,7 +25,14 @@ log = logging.getLogger(__name__)
 
 _FREE_ROUTER = "openrouter/free"
 _ALLOWED_HOSTS = {"openrouter.ai", "www.openrouter.ai"}
-_PREFER = (
+_DEFAULT_SEARCH_MODEL = "z-ai/glm-5.3:free"
+_SEARCH_MODELS = (
+    "z-ai/glm-5.3:free",
+    "google/gemma-4-31b-it:free",
+    "google/gemma-4-26b-a4b-it:free",
+    "nvidia/nemotron-3.5-lightning:free",
+)
+_PREFER = _SEARCH_MODELS + (
     "google/gemma-3-27b-it:free",
     "google/gemma-3-12b-it:free",
     "meta-llama/llama-3.3-70b-instruct:free",
@@ -35,6 +42,17 @@ _PREFER = (
     "qwen/qwen-2.5-7b-instruct:free",
     "mistralai/mistral-7b-instruct:free",
 )
+_WEB_SEARCH_TOOL = {
+    "type": "openrouter:web_search",
+    "parameters": {
+        "engine": "exa",
+        "mode": "fast",
+        "max_results": 3,
+        "max_uses": 1,
+        "max_total_results": 5,
+        "search_context_size": "low",
+    },
+}
 _LANG_NAMES = {
     "en": "English",
     "ru": "Russian",
@@ -107,12 +125,32 @@ def clear_home_chat_state() -> None:
     _router_state["disabled"] = False
 
 
+def search_chat_model() -> str:
+    raw = str(getattr(get_settings(), "home_chat_search_model", "") or "").strip()
+    if raw.lower().endswith(":free") and re.fullmatch(r"[a-z0-9][a-z0-9._/-]{0,118}:free", raw, flags=re.IGNORECASE):
+        return raw
+    return _DEFAULT_SEARCH_MODEL
+
+
+def search_chat_ready() -> bool:
+    settings = get_settings()
+    return bool(
+        settings.home_chat_enabled
+        and getattr(settings, "home_chat_search_enabled", True)
+        and (settings.openrouter_api_key or "").strip()
+    )
+
+
 def home_chat_status(*, marketplace_label: str | None = None, marketplace_ready: bool = False) -> dict[str, Any]:
     settings = get_settings()
     enabled = bool(settings.home_chat_enabled)
     fallback_ready = bool((settings.openrouter_api_key or "").strip())
-    configured = enabled and (marketplace_ready or fallback_ready)
-    if marketplace_ready:
+    search_ready = search_chat_ready()
+    configured = enabled and (search_ready or marketplace_ready or fallback_ready)
+    if search_ready:
+        provider = "openrouter"
+        label = pretty_model(search_chat_model())
+    elif marketplace_ready:
         provider = "marketplace"
         label = marketplace_label or "Marketplace"
     else:
@@ -220,6 +258,9 @@ def build_messages(
         f"Reply in {lang_name}. Be concise and practical. {hint} "
         "You cannot access wallets, sign transactions, move ACP, or start jobs. "
         "Never invent balances, prices, or legal status. If you are unsure, say so. "
+        "Answer ordinary lawful questions directly. "
+        "Search the web for live facts and cite sources. "
+        "Refuse only illegal activity, sexual content involving minors, weapons, or other harmful requests. "
         "Services use EUR: 1 EUR = 100 internal ACP = 1,000 rACP equivalents. "
         "rACP is the primary external token. Equivalents are not token balances or market prices. "
         "wACP is a retired test release; do not promote it. "
@@ -300,8 +341,10 @@ def _unknown_model(status: int, payload: Any) -> bool:
     return "model" in lowered or "endpoint" in lowered or status == 404
 
 
-def _attempt_timeout_seconds() -> float:
+def _attempt_timeout_seconds(*, web_search: bool = False) -> float:
     total = max(0.01, float(get_settings().home_chat_timeout_seconds or 45))
+    if web_search:
+        return max(8.0, min(24.0, total / 2 if total >= 16 else total))
     return max(4.0, min(12.0, total / 2 if total >= 8 else total))
 
 
@@ -358,6 +401,7 @@ async def _complete_home_chat(
     mode: str = "chat",
     lang: str = "en",
     session_model: str | None = None,
+    web_search: bool = False,
 ) -> HomeChatResult:
     settings = get_settings()
     if not settings.home_chat_enabled:
@@ -371,7 +415,18 @@ async def _complete_home_chat(
 
     pinned = _normalize_free_session(session_model)
     candidates: list[str] = []
-    if pinned:
+    if web_search:
+        preferred = search_chat_model()
+        if pinned:
+            candidates.append(pinned)
+        if preferred not in candidates:
+            candidates.append(preferred)
+        for mid in _SEARCH_MODELS:
+            if mid not in candidates:
+                candidates.append(mid)
+            if len(candidates) >= _MAX_CANDIDATES:
+                break
+    elif pinned:
         candidates.append(pinned)
     elif _router_state["disabled"]:
         candidates.extend((await _load_free_ids())[:2])
@@ -384,7 +439,8 @@ async def _complete_home_chat(
     saw_rate_limit = False
     index = 0
     lookup_done = False
-    attempt_timeout = _attempt_timeout_seconds()
+    search_enabled = bool(web_search and getattr(settings, "home_chat_web_search_enabled", True))
+    attempt_timeout = _attempt_timeout_seconds(web_search=search_enabled)
     while index < len(candidates) and index < _MAX_CANDIDATES:
         model = candidates[index]
         body = {
@@ -393,6 +449,8 @@ async def _complete_home_chat(
             "max_tokens": max(64, min(int(settings.home_chat_max_tokens or 700), 800)),
             "temperature": 0.4,
         }
+        if search_enabled:
+            body["tools"] = [_WEB_SEARCH_TOOL]
         try:
             with anyio.fail_after(attempt_timeout):
                 status, payload = await _openrouter_request("POST", "/chat/completions", body)
@@ -402,6 +460,19 @@ async def _complete_home_chat(
             if exc.code != "UPSTREAM":
                 raise
             status, payload = exc.status_code, {}
+        if search_enabled and status in {400, 402, 404}:
+            retry_body = {key: value for key, value in body.items() if key != "tools"}
+            try:
+                with anyio.fail_after(attempt_timeout):
+                    status, payload = await _openrouter_request("POST", "/chat/completions", retry_body)
+            except TimeoutError:
+                status, payload = 502, {}
+            except HomeChatError as exc:
+                if exc.code != "UPSTREAM":
+                    raise
+                status, payload = exc.status_code, {}
+            else:
+                search_enabled = False
 
         if status == 200 and isinstance(payload, dict):
             reply = scrub_model_reply(_message_text(payload))
@@ -447,7 +518,13 @@ async def _complete_home_chat(
         if status in {401, 403}:
             log.warning("home_chat upstream auth status=%s", status)
             break
-        if index == 0 and (status == 429 or _unknown_model(status, payload) or status >= 500):
+        if web_search and (status == 429 or _unknown_model(status, payload) or status >= 500 or status in {400, 402, 404}):
+            for mid in await _load_free_ids():
+                if mid not in candidates:
+                    candidates.append(mid)
+                if len(candidates) >= _MAX_CANDIDATES:
+                    break
+        elif index == 0 and (status == 429 or _unknown_model(status, payload) or status >= 500):
             for mid in await _load_free_ids():
                 if mid not in candidates:
                     candidates.append(mid)
@@ -578,12 +655,14 @@ def run_home_lookup(action: dict[str, Any]) -> dict[str, Any]:
 async def complete_home_chat(
     *, messages: list[HomeChatMessageIn] | list[dict[str, str]],
     mode: str = "chat", lang: str = "en", session_model: str | None = None,
+    web_search: bool = False,
 ) -> HomeChatResult:
     """One deadline covers selection, fallbacks and the optional lookup continuation."""
     try:
         with anyio.fail_after(max(0.01, float(get_settings().home_chat_timeout_seconds))):
             return await _complete_home_chat(
                 messages=messages, mode=mode, lang=lang, session_model=session_model,
+                web_search=web_search,
             )
     except TimeoutError:
         log.warning("home_chat deadline exceeded; using local guide")

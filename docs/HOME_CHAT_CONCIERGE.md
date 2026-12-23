@@ -1,8 +1,16 @@
 # Homepage concierge — 2026-11-01
 
+## Search chat — 2026-12-23
+
+- When `OPENROUTER_API_KEY` is set, homepage chat prefers the newer free model `z-ai/glm-5.3:free` and can call OpenRouter web search for live facts. The key stays on the server.
+- Web search is bounded: one search per reply, a few results, and a short timeout. Search uses OpenRouter credits even though the model itself is free. If credits or the search tool are unavailable, the same newer model retries without search.
+- If the search path cannot answer, chat falls back to a published marketplace listing (`qwen2.5:3b` / `qwen2.5:1.5b`) and then to the previous free OpenRouter path.
+- Ordinary lawful questions should be answered directly. Safety refusals remain for illegal activity, sexual content involving minors, weapons, and other harmful requests. No jailbreak or uncensored system prompt is used.
+- Visitors are still not charged. Guest and signed-in caps stay 1000 answers per UTC day. `1 EUR = 100 ACP`. `FF_EMBODIED_ADAPTER` stays off.
+
 ## Marketplace answers — 2026-12-23
 
-- Ask ANCAP prefers a published marketplace listing. Production catalog currently lists local `qwen2.5:3b` and `qwen2.5:1.5b`; the chat prefers `qwen2.5:3b` when that listing is eligible.
+- Marketplace listings remain available as fallback. Production catalog currently lists local `qwen2.5:3b` and `qwen2.5:1.5b`.
 - The visitor is never charged. After a marketplace model actually answers, ancap.cloud pays the seller the marketplace provider share: listing EUR price × 100 ACP, then the existing 10% AI allocation. At the current `0.01` EUR listing that reward is `0.90` ACP. The transfer is a recorded platform ledger expense, the same way other promotional payouts debit the system account. `1 EUR = 100 ACP` is unchanged.
 - The platform reward is paid only for a successful marketplace reply. If no marketplace listing can answer, the previous OpenRouter free path is used and no marketplace reward is paid.
 - Guests get 1000 answers per UTC day without signing in. The cap is counted by visitor IP and by an HttpOnly guest cookie, so the 1001st answer asks the visitor to sign in even if the client IP changes during the session. Signed-in accounts get 1000 answers per UTC day. The same caps apply to marketplace and fallback answers. A per-IP request cap of 1000 per day matches the guest quota, so one guest is not stopped earlier by the IP window. The site-wide daily request cap is off.

@@ -1,3 +1,7 @@
+## Homepage chat search model — 2026-12-23
+
+[ ] After merge, deploy the API. Confirm `/v1/home-chat/status` labels `Glm 5.3` when `OPENROUTER_API_KEY` is set, a guest answer can use web search for a current-events question, marketplace fallback still works if search is unavailable, and harmful requests are still refused. Search needs OpenRouter credits. Do not merge or deploy until asked. Keep `1 EUR = 100 ACP`. Do not turn on `FF_EMBODIED_ADAPTER`.
+
 ## Cabinet devices and AI — 2026-12-23
 
 [~] After merge, deploy API and frontend together. Confirm a signed-in cabinet shows stored devices and AI, including unknown ping or earnings when no signal exists. Do not change `FF_COMPUTE_ORDERS`, `FF_AI_PAID_CALLS`, or `FF_EMBODIED_ADAPTER`. Keep 1 EUR = 100 ACP.

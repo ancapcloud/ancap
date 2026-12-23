@@ -13,6 +13,7 @@ from app.services.home_chat import (
     complete_home_chat,
     home_chat_status,
     local_guide_reply,
+    search_chat_ready,
 )
 from app.services.home_chat_marketplace import (
     answer_with_marketplace,
@@ -121,6 +122,24 @@ async def post_home_chat(
             ip=get_request_ip(request),
             guest_id=guest_id,
         )
+        session_free = payload.session_model if (payload.session_model or "").endswith(":free") else None
+        if fallback_allowed and search_chat_ready():
+            searched = await complete_home_chat(
+                messages=payload.messages,
+                mode=payload.mode,
+                lang=payload.lang,
+                session_model=session_free,
+                web_search=True,
+            )
+            if searched.model != "ancap/guide":
+                return HomeChatResponse(
+                    reply=searched.reply,
+                    model=searched.model,
+                    label=searched.label,
+                    selection="automatic",
+                    provider="openrouter",
+                )
+
         marketplace = await answer_with_marketplace(
             session,
             messages=payload.messages,
@@ -166,7 +185,7 @@ async def post_home_chat(
             messages=payload.messages,
             mode=payload.mode,
             lang=payload.lang,
-            session_model=payload.session_model if (payload.session_model or "").endswith(":free") else None,
+            session_model=session_free,
         )
         return HomeChatResponse(
             reply=result.reply,
