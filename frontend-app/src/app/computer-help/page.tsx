@@ -1,0 +1,199 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { Navigation } from "@/components/Navigation";
+import { useAuth } from "@/components/AuthProvider";
+import { useLanguage } from "@/components/LanguageProvider";
+import { computerHelp } from "@/lib/api";
+
+const copy = {
+  ru: {
+    title: "Помощь с компьютером и сервером",
+    lead: "Платная функция: настройка, проверка того, что нужно для нормальной работы, очистка и краткий отчёт. Цена 1 EUR = 100 ACP.",
+    pay: "Оплатить 1 EUR (100 ACP)",
+    paying: "Оплата…",
+    signIn: "Войти, чтобы оплатить",
+    computer: "Компьютер",
+    server: "Сервер",
+    commands: "Ваши команды",
+    commandsLead: "Команда уникальна для вашего аккаунта. Запуск скачивает нужные файлы с сервера ANCAP и нод.",
+    windows: "Windows",
+    linux: "Linux",
+    macos: "macOS",
+    check: "Проверить требования",
+    cleanup: "Показать безопасную очистку",
+    report: "Последний отчёт",
+    usage: "Использование",
+    safety: "Очистка сначала показывает список и ждёт YES. Документы, учётные данные и системные файлы не удаляются. Удалённого управления нет.",
+  },
+  en: {
+    title: "Computer and server help",
+    lead: "Paid extra: setup, a check of what normal operation needs, cleanup, and a short status report. Price 1 EUR = 100 ACP.",
+    pay: "Pay 1 EUR (100 ACP)",
+    paying: "Paying…",
+    signIn: "Sign in to pay",
+    computer: "Computer",
+    server: "Server",
+    commands: "Your commands",
+    commandsLead: "The command is unique to your account. Running it downloads the needed files from the ANCAP server and nodes.",
+    windows: "Windows",
+    linux: "Linux",
+    macos: "macOS",
+    check: "Check requirements",
+    cleanup: "Show safe cleanup",
+    report: "Latest report",
+    usage: "Usage",
+    safety: "Cleanup shows the list first and waits for YES. Documents, credentials, and system files are not deleted. There is no remote takeover.",
+  },
+} as const;
+
+type Target = "computer" | "server";
+
+export default function ComputerHelpPage() {
+  const { lang } = useLanguage();
+  const text = lang === "ru" ? copy.ru : copy.en;
+  const { isAuthenticated, isLoading } = useAuth();
+  const [target, setTarget] = useState<Target>("computer");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [me, setMe] = useState<any>(null);
+  const [check, setCheck] = useState<any>(null);
+  const [cleanup, setCleanup] = useState<any>(null);
+
+  async function refresh() {
+    if (!isAuthenticated) return;
+    setMe(await computerHelp.me());
+  }
+
+  useEffect(() => {
+    void refresh().catch((err) => setError(err instanceof Error ? err.message : "Failed to load"));
+  }, [isAuthenticated]);
+
+  async function pay() {
+    setBusy(true);
+    setError("");
+    try {
+      await computerHelp.order({ confirm_charge: true, target });
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Payment failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const commands = me?.latest_order?.commands;
+
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      <Navigation />
+      <main className="mx-auto max-w-3xl px-4 py-10">
+        <h1 className="text-3xl font-semibold tracking-[-0.03em]">{text.title}</h1>
+        <p className="mt-3 text-sm leading-7 text-white/72">{text.lead}</p>
+        <p className="mt-3 text-sm text-emerald-200">{text.safety}</p>
+
+        <div className="mt-6 flex gap-3">
+          <button type="button" className={`rounded-full px-4 py-2 text-sm ${target === "computer" ? "bg-emerald-400 text-slate-950" : "border border-white/15"}`} onClick={() => setTarget("computer")}>
+            {text.computer}
+          </button>
+          <button type="button" className={`rounded-full px-4 py-2 text-sm ${target === "server" ? "bg-emerald-400 text-slate-950" : "border border-white/15"}`} onClick={() => setTarget("server")}>
+            {text.server}
+          </button>
+        </div>
+
+        {!isLoading && !isAuthenticated ? (
+          <Link href="/login?next=/computer-help" className="mt-6 inline-flex rounded-full bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950">
+            {text.signIn}
+          </Link>
+        ) : (
+          <button type="button" disabled={busy || isLoading} onClick={() => void pay()} className="mt-6 rounded-full bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-60">
+            {busy ? text.paying : text.pay}
+          </button>
+        )}
+
+        {error ? <p className="mt-4 text-amber-200">{error}</p> : null}
+
+        {commands ? (
+          <section className="mt-8 space-y-4">
+            <h2 className="text-xl font-semibold">{text.commands}</h2>
+            <p className="text-sm text-white/65">{text.commandsLead}</p>
+            <p className="font-mono text-xs text-white/50">{commands.command_code}</p>
+            {(["windows", "linux", "macos"] as const).map((os) => (
+              <article key={os} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                <div className="text-sm font-semibold">{text[os]}</div>
+                <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs text-white/80">{commands[os]}</pre>
+              </article>
+            ))}
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className="rounded-full border border-white/15 px-4 py-2 text-sm" onClick={() => void computerHelp.check({ target }).then(setCheck).catch((err) => setError(err.message))}>
+                {text.check}
+              </button>
+              <button
+                type="button"
+                className="rounded-full border border-white/15 px-4 py-2 text-sm"
+                onClick={() =>
+                  void computerHelp
+                    .cleanupPreview([
+                      { path: "/tmp/old-cache.bin", category: "user_temp" },
+                      { path: `${"/home/user/Documents/notes.txt"}`, category: "user_temp" },
+                    ])
+                    .then(setCleanup)
+                    .catch((err) => setError(err.message))
+                }
+              >
+                {text.cleanup}
+              </button>
+            </div>
+          </section>
+        ) : null}
+
+        {check ? (
+          <section className="mt-6 rounded-2xl border border-white/10 p-4 text-sm">
+            <p>{check.summary}</p>
+            <ul className="mt-2 list-disc pl-5 text-white/70">
+              {(check.needed || []).map((item: { id: string; label: string }) => (
+                <li key={item.id}>{item.label}</li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {cleanup ? (
+          <section className="mt-6 rounded-2xl border border-white/10 p-4 text-sm">
+            <p>{cleanup.note}</p>
+            <p className="mt-2 text-white/60">Confirm phrase: {cleanup.confirm_phrase}</p>
+            <ul className="mt-2 list-disc pl-5">
+              {(cleanup.items || []).map((item: { path: string }) => (
+                <li key={item.path}>{item.path}</li>
+              ))}
+            </ul>
+            <ul className="mt-2 list-disc pl-5 text-amber-100">
+              {(cleanup.skipped || []).map((item: { path: string; reason: string }) => (
+                <li key={item.path}>{item.path}: {item.reason}</li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {me?.latest_report ? (
+          <section className="mt-6 rounded-2xl border border-white/10 p-4 text-sm">
+            <h2 className="font-semibold">{text.report}</h2>
+            <p className="mt-2">{me.latest_report.summary}</p>
+          </section>
+        ) : null}
+
+        {me?.usage?.length ? (
+          <section className="mt-6 rounded-2xl border border-white/10 p-4 text-sm">
+            <h2 className="font-semibold">{text.usage}</h2>
+            <ul className="mt-2 space-y-1 text-white/70">
+              {me.usage.slice(0, 8).map((row: { id: string; action: string; command_code?: string }) => (
+                <li key={row.id}>{row.action} · {row.command_code || "—"}</li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </main>
+    </div>
+  );
+}

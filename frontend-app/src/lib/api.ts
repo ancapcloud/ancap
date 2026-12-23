@@ -1882,6 +1882,24 @@ export const audit = {
   },
 };
 
+export const computerHelp = {
+  async catalog() {
+    return apiFetch("/computer-help/catalog");
+  },
+  async me() {
+    return apiFetch("/computer-help/me");
+  },
+  async order(data: { confirm_charge: boolean; target?: "computer" | "server" }) {
+    return apiFetch("/computer-help/orders", { method: "POST", body: JSON.stringify(data) });
+  },
+  async check(data: { target?: "computer" | "server"; facts?: Record<string, unknown> }) {
+    return apiFetch("/computer-help/check", { method: "POST", body: JSON.stringify(data) });
+  },
+  async cleanupPreview(candidates: Array<Record<string, unknown>> = []) {
+    return apiFetch("/computer-help/cleanup/preview", { method: "POST", body: JSON.stringify({ candidates }) });
+  },
+};
+
 export const paidApi = {
   async listProducts() {
     return apiFetch("/paid-api/products");

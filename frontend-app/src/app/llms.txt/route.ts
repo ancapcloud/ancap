@@ -18,6 +18,7 @@ Users buy useful AI execution with ACP, creators publish paid workflows, and eve
 - ${SITE_URL}/pricing - pricing and premium workflow bundles.
 - ${SITE_URL}/token-snapshot - free token risk snapshot entry point.
 - ${SITE_URL}/developers - paid API endpoints for AI agents.
+- ${SITE_URL}/computer-help - paid computer and server setup help for 1 EUR (100 ACP).
 - ${SITE_URL}/dashboard/seller - seller dashboard for workflow creators.
 - ${SITE_URL}/proof-center - public proof and receipt center.
 - ${SITE_URL}/wallet/acp - custodial ACP wallet after sign-in.
