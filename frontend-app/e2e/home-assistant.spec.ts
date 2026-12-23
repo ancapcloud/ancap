@@ -32,7 +32,7 @@ test("assistant sends a message, pins the model, and supports accessible fullscr
   await expect(page.getByTestId("home-chat-model")).toHaveText("Fixture model");
   const expand = page.getByTestId("home-chat-fullscreen");
   await expand.click();
-  await expect(page.getByRole("dialog", { name: "Ask ANCAP" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Free AI" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("home-chat")).toHaveAttribute("data-fullscreen", "false");
   await expect(expand).toBeFocused();

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { cookies, headers } from "next/headers";
 // Local Inter (no Google Fonts fetch at build time — CI e2e was failing on next/font/google).
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
@@ -14,7 +13,7 @@ import { ClientProviders } from "@/components/ClientProviders";
 import { ChunkErrorRecovery } from "@/components/ChunkErrorRecovery";
 import { NetworkBackground } from "@/components/NetworkBackground";
 import { ProjectWorkflowContext } from "@/components/ProjectWorkflowContext";
-import { detectPreferredLanguage } from "@/lib/language";
+import { readRequestLanguage } from "@/lib/requestLanguage";
 
 // Build a sane absolute base for canonical/OG links. Override via NEXT_PUBLIC_SITE_URL
 // in Docker/CI when serving from a different host, otherwise default to ancap.cloud.
@@ -69,17 +68,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const cookieStore = await cookies();
-  const headerStore = await headers();
-  const initialLang = detectPreferredLanguage({
-    cookieLang: cookieStore.get("ancap-lang")?.value,
-    countryCode:
-      headerStore.get("x-vercel-ip-country") ||
-      headerStore.get("cf-ipcountry") ||
-      headerStore.get("x-country-code") ||
-      headerStore.get("cloudfront-viewer-country"),
-    acceptLanguage: headerStore.get("accept-language"),
-  });
+  const initialLang = await readRequestLanguage();
 
   return (
     <html lang={initialLang} suppressHydrationWarning>

@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { HomePage } from "./HomePage";
+import { homepageMetadata } from "@/lib/homeSeo";
+import { readRequestLanguage } from "@/lib/requestLanguage";
 
-export const metadata: Metadata = {
-  title: "ANCAP — AI Workflow Commerce",
-  description:
-    "Turn a task into a finished AI result. Choose a workflow, review the quote and receive a structured result with an execution receipt.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return homepageMetadata(await readRequestLanguage());
+}
 
 export default function Page() {
   return (
