@@ -1,13 +1,20 @@
 """Paid computer and server help."""
 from __future__ import annotations
 
+import io
 import os
 import subprocess
+import zipfile
 from decimal import Decimal
 from uuid import uuid4
 
 from app.main import app
-from app.services.computer_help import evaluate_check, path_is_forbidden, preview_cleanup
+from app.services.computer_help import (
+    bundle_zip_bytes,
+    evaluate_check,
+    path_is_forbidden,
+    preview_cleanup,
+)
 from app.services.eur_pricing import eur_to_acp
 
 
@@ -67,6 +74,8 @@ def test_catalog_price_is_one_euro_and_hundred_acp(client):
     assert body["charge_acp"] == "100.00"
     assert body["accounting_rate"] == "1 EUR = 100 ACP"
     assert any("YES" in item or "confirm" in item.lower() for item in body["safety"])
+    assert any("install" in item.lower() for item in body["includes"])
+    assert any("compute-agent" in item.lower() or "ANCAP" in item for item in body["installs"])
 
 
 def test_order_requires_auth_and_confirm_and_does_not_charge_on_failure(client):
@@ -133,13 +142,34 @@ def test_paid_order_issues_unique_commands_and_charges_once(client):
     query = linux.split("install/linux?", 1)[1].split("'", 1)[0]
     install = client.get(f"/v1/computer-help/install/linux?{query}", headers={"Authorization": ""})
     assert install.status_code == 200, install.text
-    assert "helper.sh" in install.text
+    assert "install_client.sh" in install.text
+    assert "$HOME/.ancap" in install.text
+    assert "Will install:" in install.text
+    assert '"$@"' in install.text
     assert "computer-help/files/" in install.text
     assert "api.ancap.cloud" in install.text or "computer-help/files/" in install.text
+
+    windows_install = client.get(f"/v1/computer-help/install/windows?{query}", headers={"Authorization": ""})
+    assert windows_install.status_code == 200, windows_install.text
+    assert "install_client.ps1" in windows_install.text
+    assert "LOCALAPPDATA" in windows_install.text
+
+    macos_install = client.get(f"/v1/computer-help/install/macos?{query}", headers={"Authorization": ""})
+    assert macos_install.status_code == 200, macos_install.text
+    assert "install_client.sh" in macos_install.text
 
     files = client.get(f"/v1/computer-help/files/helper.sh?{query}", headers={"Authorization": ""})
     assert files.status_code == 200, files.text
     assert "Cleanup preview" in files.text
+
+    bundle = client.get(f"/v1/computer-help/files/bundle.zip?{query}", headers={"Authorization": ""})
+    assert bundle.status_code == 200, bundle.text
+    with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
+        names = set(archive.namelist())
+    assert "scripts/compute_agent.py" in names
+    assert "app/services/compute_pilot.py" in names
+    assert "requirements-compute-agent.txt" in names
+    assert "README.txt" in names
     stolen = client.get(
         f"/v1/computer-help/files/helper.sh?{query.replace(body_a['commands']['command_code'], body_b['commands']['command_code'])}",
         headers={"Authorization": ""},
@@ -273,3 +303,86 @@ def test_linux_helper_offline_preview_does_not_delete_documents(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "Cleanup preview" in result.stdout
     assert secret.read_text(encoding="utf-8") == "keep me"
+
+
+def test_bundle_contains_client_files_needed_to_run_ancap():
+    with zipfile.ZipFile(io.BytesIO(bundle_zip_bytes())) as archive:
+        names = set(archive.namelist())
+        agent = archive.read("scripts/compute_agent.py").decode("utf-8")
+    assert {
+        "app/__init__.py",
+        "app/services/__init__.py",
+        "app/services/compute_pilot.py",
+        "scripts/__init__.py",
+        "scripts/compute_agent.py",
+        "scripts/compute_models.py",
+        "scripts/compute_tasks.py",
+        "scripts/compute_server_cpu.py",
+        "scripts/requirements-compute-agent.txt",
+        "requirements-compute-agent.txt",
+        "README.txt",
+    } <= names
+    assert "from app.services.compute_pilot import SAMPLE, word_counts" in agent
+    assert "wallet" not in names
+    assert not any("token" in name.lower() for name in names)
+
+
+def test_extracted_bundle_can_import_compute_agent_modules(tmp_path):
+    with zipfile.ZipFile(io.BytesIO(bundle_zip_bytes())) as archive:
+        archive.extractall(tmp_path)
+    result = subprocess.run(
+        [
+            os.environ.get("PYTHON", "python3"),
+            "-c",
+            "from app.services.compute_pilot import SAMPLE, word_counts; "
+            "from scripts.compute_models import discover; "
+            "from scripts.compute_tasks import COUNT_PROGRAM; "
+            "from scripts.compute_agent import MODELS; "
+            "assert SAMPLE and COUNT_PROGRAM and MODELS and discover and word_counts('ANCAP')",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(tmp_path)},
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_linux_install_dry_run_shows_plan_and_writes_nothing(tmp_path):
+    installer = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "computer_help", "install_client.sh")
+    )
+    env = os.environ.copy()
+    env["HOME"] = str(tmp_path)
+    result = subprocess.run(
+        ["bash", installer, "--dry-run", "--os", "linux"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "ANCAP install plan" in result.stdout
+    assert "Will install:" in result.stdout
+    assert "Will not:" in result.stdout
+    assert "Dry run only" in result.stdout
+    assert not (tmp_path / ".ancap").exists()
+
+
+def test_linux_install_rejects_wrong_confirm_phrase(tmp_path):
+    installer = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "scripts", "computer_help", "install_client.sh")
+    )
+    env = os.environ.copy()
+    env["HOME"] = str(tmp_path)
+    result = subprocess.run(
+        ["bash", installer, "--confirm", "no", "--api", "http://127.0.0.1", "--code", "ch_test", "--token", "tok"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 3
+    assert "Confirmation phrase must be YES" in result.stderr
+    assert not (tmp_path / ".ancap").exists()

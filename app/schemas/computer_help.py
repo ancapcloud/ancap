@@ -16,6 +16,7 @@ class ComputerHelpCatalogPublic(BaseModel):
     includes: list[str]
     safety: list[str]
     commands_note: str
+    installs: list[str] = []
 
 
 class ComputerHelpOrderCreate(BaseModel):

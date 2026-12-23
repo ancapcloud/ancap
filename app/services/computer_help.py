@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import secrets
+import zipfile
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -36,11 +38,42 @@ PRICE_EUR = Decimal("1.00")
 CHARGE_ACP = Decimal("100.00")
 CONFIRM_PHRASE = "YES"
 SCRIPT_DIR = Path(__file__).resolve().parents[2] / "scripts" / "computer_help"
+REPO_ROOT = Path(__file__).resolve().parents[2]
 ALLOWED_FILES = {
     "helper.sh": "text/x-shellscript",
     "helper.ps1": "text/plain",
     "policy.json": "application/json",
+    "install_client.sh": "text/x-shellscript",
+    "install_client.ps1": "text/plain",
+    "install-manifest.json": "application/json",
+    "bundle.zip": "application/zip",
 }
+CLIENT_BUNDLE_FILES = (
+    "app/__init__.py",
+    "app/services/__init__.py",
+    "app/services/compute_pilot.py",
+    "scripts/__init__.py",
+    "scripts/compute_agent.py",
+    "scripts/compute_models.py",
+    "scripts/compute_tasks.py",
+    "scripts/compute_server_cpu.py",
+    "scripts/requirements-compute-agent.txt",
+)
+INSTALL_README = """ANCAP client install
+
+This folder was created by a personal ANCAP install command.
+It contains the compute-agent files needed to connect this computer to ANCAP.
+
+Next steps:
+1. Install Python 3.12 if it is missing.
+2. Install Docker only if this computer will run compute jobs.
+3. Sign in at https://ancap.cloud/ai/models and register this computer.
+4. Set ANCAP_NODE_ID and ANCAP_NODE_TOKEN from that page.
+5. Run start-agent.sh on Linux/macOS or start-agent.ps1 on Windows.
+
+The install does not store node tokens, wallet seeds, or other credentials.
+It does not add autostart or remote control.
+"""
 FORBIDDEN_PATH_MARKERS = (
     "documents",
     "desktop",
@@ -106,23 +139,33 @@ def download_sources(api_base: str) -> list[str]:
 def catalog() -> dict[str, Any]:
     return {
         "title": "Computer and server help",
-        "summary": "Paid setup check, safe cleanup preview, and a short status report for a computer or server.",
+        "summary": "Paid full ANCAP install for a computer or server, plus a setup check, safe cleanup preview, and a short status report.",
         "price_eur": "1.00",
         "charge_acp": str(charge_acp()),
         "accounting_rate": "1 EUR = 100 ACP",
         "includes": [
-            "Setup guidance for a computer or server",
+            "A unique install command for Windows, Linux, or macOS",
+            "ANCAP client files downloaded from the ANCAP server and nodes",
+            "Python virtual environment and compute-agent packages in the ANCAP folder",
             "Check of what is needed for normal operation",
             "Cleanup preview with explicit confirmation",
             "Short status report",
         ],
         "safety": [
+            "The install command prints what will be installed before writing files",
             "Cleanup shows the list first and waits for YES",
             "Documents, credentials, and system files are never removed",
             "The helper runs only when the owner starts the command",
             "No remote takeover, hidden persistence, or credential harvesting",
         ],
         "commands_note": "Each paid order issues a unique command for that signed-in user so usage can be analyzed.",
+        "installs": [
+            "ANCAP compute-agent client files",
+            "Python virtual environment in ~/.ancap or %LOCALAPPDATA%\\ANCAP",
+            "Compute-agent Python packages",
+            "Computer-help check, cleanup, and report helpers",
+            "Start scripts that wait for the owner to paste node ID and token from the site",
+        ],
     }
 
 
@@ -199,9 +242,24 @@ def confirm_cleanup(preview: dict[str, Any], *, confirm: bool, phrase: str) -> d
     }
 
 
+def bundle_zip_bytes() -> bytes:
+    missing = [rel for rel in CLIENT_BUNDLE_FILES if not (REPO_ROOT / rel).is_file()]
+    if missing:
+        raise HTTPException(status_code=500, detail="ANCAP client bundle is incomplete")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for rel in CLIENT_BUNDLE_FILES:
+            archive.write(REPO_ROOT / rel, rel)
+        archive.write(REPO_ROOT / "scripts" / "requirements-compute-agent.txt", "requirements-compute-agent.txt")
+        archive.writestr("README.txt", INSTALL_README)
+    return buf.getvalue()
+
+
 def file_bytes(name: str) -> tuple[bytes, str]:
     if name not in ALLOWED_FILES:
         raise HTTPException(status_code=404, detail="Unknown helper file")
+    if name == "bundle.zip":
+        return bundle_zip_bytes(), ALLOWED_FILES[name]
     path = SCRIPT_DIR / name
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Helper file is missing")
@@ -227,7 +285,12 @@ $Code = '{command_code}'
 $Token = '{token}'
 $Api = '{api_base}'
 $Sources = @({", ".join("'" + s + "'" for s in sources)})
-$Work = Join-Path $env:TEMP ("ancap-computer-help-" + $Code)
+Write-Host 'ANCAP full install for Windows'
+Write-Host 'This command downloads ANCAP client files from the ANCAP server and nodes.'
+Write-Host 'Destination: %LOCALAPPDATA%\\ANCAP'
+Write-Host 'Will install: compute-agent files, a Python virtual environment, compute-agent packages, and computer-help helpers.'
+Write-Host 'Will not: harvest credentials, add autostart, or enable remote control.'
+$Work = Join-Path $env:TEMP ("ancap-install-" + $Code)
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 function Get-AncapFile([string]$Name, [string]$OutFile) {{
   foreach ($Src in $Sources) {{
@@ -238,18 +301,22 @@ function Get-AncapFile([string]$Name, [string]$OutFile) {{
   }}
   throw "Could not download $Name from the ANCAP server or nodes."
 }}
-Get-AncapFile 'helper.ps1' (Join-Path $Work 'helper.ps1')
-Get-AncapFile 'policy.json' (Join-Path $Work 'policy.json')
-& (Join-Path $Work 'helper.ps1') -Api $Api -Code $Code -Token $Token
+Get-AncapFile 'install_client.ps1' (Join-Path $Work 'install_client.ps1')
+& (Join-Path $Work 'install_client.ps1') -Api $Api -Code $Code -Token $Token -Sources $Sources
 """
-    runner = "bash"
     return f"""#!/usr/bin/env bash
 set -euo pipefail
 CODE='{command_code}'
 TOKEN='{token}'
 API='{api_base}'
 SOURCES="{source_list}"
-WORKDIR="${{TMPDIR:-/tmp}}/ancap-computer-help-$CODE"
+OS_NAME='{os_name}'
+echo "ANCAP full install for $OS_NAME"
+echo "This command downloads ANCAP client files from the ANCAP server and nodes."
+echo "Destination: $HOME/.ancap"
+echo "Will install: compute-agent files, a Python virtual environment, compute-agent packages, and computer-help helpers."
+echo "Will not: harvest credentials, add autostart, or enable remote control."
+WORKDIR="${{TMPDIR:-/tmp}}/ancap-install-$CODE"
 mkdir -p "$WORKDIR"
 download() {{
   local name="$1"
@@ -263,10 +330,9 @@ download() {{
   echo "Could not download $name from the ANCAP server or nodes." >&2
   exit 1
 }}
-download helper.sh "$WORKDIR/helper.sh"
-download policy.json "$WORKDIR/policy.json"
-chmod +x "$WORKDIR/helper.sh"
-{runner} "$WORKDIR/helper.sh" --api "$API" --code "$CODE" --token "$TOKEN" --os {os_name}
+download install_client.sh "$WORKDIR/install_client.sh"
+chmod +x "$WORKDIR/install_client.sh"
+bash "$WORKDIR/install_client.sh" --api "$API" --code "$CODE" --token "$TOKEN" --sources "$SOURCES" --os "$OS_NAME" "$@"
 """
 
 
