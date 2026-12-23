@@ -1,3 +1,7 @@
+## Ask ANCAP chat reliability — 2026-12-23
+
+[x] Production guest chat reproduced intermittent send failures (OpenRouter 429/timeouts shown as CORS errors) and a cookie banner covering the launcher. Code now retries, falls back to a local guide, and keeps the dock clickable. Deploy API, frontend and nginx together. Live site stays on the previous behaviour until that deploy.
+
 ## Marketplace P1 server failover and sales reporting - 2026-12-21
 
 [x] Two-step catalog with pinned local Qwen pair, explicit backup display, equal prices, input templates, offline promotion and post-claim fallback. Seller earnings include an independent sales breakdown. The flagged commissioning order remains in the ledger. Repeat counts use buyer and recipe per recipient, based on paid orders only.

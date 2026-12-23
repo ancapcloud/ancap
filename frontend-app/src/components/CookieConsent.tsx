@@ -53,7 +53,7 @@ export function CookieConsent() {
   return (
     <section
       aria-label={t("cookies.title")}
-      className="fixed inset-x-0 bottom-0 z-[120] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4"
+      className="fixed inset-x-0 bottom-0 z-[120] py-0 pl-3 pr-20 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pl-4 sm:pr-24"
     >
       <div className="mx-auto max-w-5xl rounded-2xl border border-white/12 bg-[#071020]/95 p-4 text-white shadow-[0_-18px_70px_rgba(0,0,0,0.46)] backdrop-blur-xl sm:p-5">
         <div className="grid gap-4 lg:grid-cols-[1fr_auto] lg:items-end">

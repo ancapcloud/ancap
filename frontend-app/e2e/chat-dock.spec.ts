@@ -45,6 +45,25 @@ test("inline and floating chat share a conversation across navigation", async ({
   await expect(dock).not.toContainText("Fixture reply shared between chat surfaces.");
 });
 
+test("launcher stays clickable while the cookie banner is visible", async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem("ancap_cookie_consent_v1"));
+  await page.goto("/projects");
+  await expect(page.getByRole("button", { name: "Necessary only", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Ask ANCAP", exact: true }).click();
+  await expect(page.getByTestId("dock-chat-input")).toBeEnabled();
+});
+
+test("failed send keeps the visitor message in the thread", async ({ page }) => {
+  await page.route("**/home-chat/messages", route => route.fulfill({ status: 502, json: { detail: { code: "UPSTREAM" } } }));
+  await page.goto("/projects");
+  await page.getByRole("button", { name: "Ask ANCAP", exact: true }).click();
+  await page.getByTestId("dock-chat-input").fill("Keep this question");
+  await page.getByTestId("dock-chat-send").click();
+  await expect(page.getByTestId("dock-chat")).toContainText("Keep this question");
+  await expect(page.getByTestId("dock-chat")).toContainText("The reply did not come through. Try again.");
+  await expect(page.getByTestId("dock-chat-input")).toHaveValue("Keep this question");
+});
+
 test("dock fits mobile and supports fullscreen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/login");

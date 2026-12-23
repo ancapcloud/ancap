@@ -1,3 +1,7 @@
+## Ask ANCAP chat reliability — 2026-12-23
+
+[x] Guest chat stays usable: launcher above the cookie banner, same-origin retry if the API host fails, visitor message kept after errors, free-model JSON answers accepted, and a local on-site guide if OpenRouter is busy or times out. Voice input allowed on the public site. Paid flags unchanged.
+
 ## Competitor retail pricing — 2026-12-22
 
 [x] Live EUR catalogue, field-service desk faces, and pricing-page tiers are at least 30% below the matched published competitor. Rule and sources: [competitor pricing](docs/COMPETITOR_PRICING_2026-12-22.md).

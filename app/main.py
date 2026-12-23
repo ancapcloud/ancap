@@ -257,6 +257,10 @@ app = FastAPI(
 
 _cors_origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
 app.add_middleware(AccountKeyUsageMiddleware)
+app.add_middleware(GlobalRateLimitMiddleware)
+app.add_middleware(CanonicalApiPathMiddleware)
+# CORS must wrap rate-limit and path middleware so browser chat calls still see
+# Access-Control-Allow-Origin on 429/redirect short-circuit responses.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
@@ -273,8 +277,6 @@ app.add_middleware(
         "X-Request-Id",
     ],
 )
-app.add_middleware(GlobalRateLimitMiddleware)
-app.add_middleware(CanonicalApiPathMiddleware)
 
 
 @app.middleware("http")

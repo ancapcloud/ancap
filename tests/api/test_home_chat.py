@@ -386,10 +386,9 @@ def test_repeated_lookup_is_bounded(monkeypatch):
         return 200, {'choices':[{'message':{'content':'{"tool":"platform_guide"}'}}]}
     monkeypatch.setattr('app.services.home_chat.get_settings', _settings)
     monkeypatch.setattr('app.services.home_chat._openrouter_request', fake_request)
-    async def run():
-        with pytest.raises(HomeChatError):
-            await complete_home_chat(messages=[{'role':'user','content':'hi'}])
-    anyio.run(run)
+    result = anyio.run(lambda: complete_home_chat(messages=[{'role':'user','content':'hi'}], lang='en'))
+    assert result.model == 'ancap/guide'
+    assert '/ai/workflows' in result.reply
     assert len(calls) == 2
 
 
@@ -399,8 +398,49 @@ def test_total_deadline(monkeypatch):
         raise AssertionError('deadline did not cancel request')
     monkeypatch.setattr('app.services.home_chat.get_settings', lambda: _settings(home_chat_timeout_seconds=0.01))
     monkeypatch.setattr('app.services.home_chat._openrouter_request', fake_request)
-    async def run():
-        with pytest.raises(HomeChatError) as caught:
-            await complete_home_chat(messages=[{'role':'user','content':'hi'}])
-        assert caught.value.code == 'UPSTREAM'
-    anyio.run(run)
+    result = anyio.run(lambda: complete_home_chat(messages=[{'role':'user','content':'hi'}], lang='ru'))
+    assert result.model == 'ancap/guide'
+    assert 'workflow' in result.reply.lower() or 'каталог' in result.reply.lower()
+
+
+def test_json_answer_without_tool_is_shown(monkeypatch):
+    clear_home_chat_state()
+
+    async def fake_request(method: str, path: str, json_body: dict | None = None):
+        return 200, {"model": "google/gemma-3-12b-it:free", "choices": [{"message": {"content": '{"answer":"ANCAP sells workflow results."}'}}]}
+
+    monkeypatch.setattr("app.services.home_chat.get_settings", _settings)
+    monkeypatch.setattr("app.services.home_chat._openrouter_request", fake_request)
+    result = anyio.run(lambda: complete_home_chat(messages=[{"role": "user", "content": "hi"}]))
+    assert result.reply == "ANCAP sells workflow results."
+    clear_home_chat_state()
+
+
+def test_malformed_json_reply_is_kept(monkeypatch):
+    clear_home_chat_state()
+
+    async def fake_request(method: str, path: str, json_body: dict | None = None):
+        return 200, {"model": "google/gemma-3-12b-it:free", "choices": [{"message": {"content": "{not-json but still an answer"}}]}
+
+    monkeypatch.setattr("app.services.home_chat.get_settings", _settings)
+    monkeypatch.setattr("app.services.home_chat._openrouter_request", fake_request)
+    result = anyio.run(lambda: complete_home_chat(messages=[{"role": "user", "content": "hi"}]))
+    assert "still an answer" in result.reply
+    clear_home_chat_state()
+
+
+def test_upstream_rate_limit_uses_local_guide(monkeypatch):
+    clear_home_chat_state()
+
+    async def fake_request(method: str, path: str, json_body: dict | None = None):
+        if path == "/models":
+            return 200, {"data": []}
+        return 429, {"error": {"message": "rate limited"}}
+
+    monkeypatch.setattr("app.services.home_chat.get_settings", _settings)
+    monkeypatch.setattr("app.services.home_chat._openrouter_request", fake_request)
+    result = anyio.run(lambda: complete_home_chat(messages=[{"role": "user", "content": "What is ANCAP?"}], lang="en"))
+    assert result.model == "ancap/guide"
+    assert result.label == "ANCAP guide"
+    assert "/ai/workflows" in result.reply
+    clear_home_chat_state()
