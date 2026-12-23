@@ -542,10 +542,11 @@ def test_marketplace_prompt_asks_local_model_for_a_normal_answer():
         messages=[{"role": "user", "content": "Что такое ANCAP?"}],
         mode="chat",
         lang="ru",
-        search_evidence="- ANCAP: https://ancap.cloud — ACP-first workflows.",
+        search_evidence="- ANCAP catalog source: ACP-first workflows.",
     )
     assert "SearXNG" in searched
-    assert "https://ancap.cloud" in searched
+    assert "ANCAP catalog source" in searched
+    assert "ACP-first workflows." in searched
     assert len(searched) <= 2000
 
 

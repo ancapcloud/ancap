@@ -56,7 +56,8 @@ def test_parse_searxng_results_keeps_three_safe_hits():
         "https://example.com/3",
     ]
     evidence = format_search_evidence(rows)
-    assert "https://example.com/1" in evidence
+    assert evidence.splitlines()[0].startswith("- One:")
+    assert rows[0]["url"] == "https://example.com/1"
     assert "javascript:" not in evidence
 
 

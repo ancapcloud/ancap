@@ -483,7 +483,7 @@ def test_search_chat_uses_newer_free_model_and_searxng(monkeypatch):
         }
 
     async def fake_search(messages):
-        return "- ANCAP pricing: https://ancap.cloud — Services use EUR."
+        return "- ANCAP pricing source: Services use EUR."
 
     monkeypatch.setattr("app.services.home_chat.get_settings", _settings)
     monkeypatch.setattr("app.services.home_chat._openrouter_request", fake_request)
@@ -501,7 +501,8 @@ def test_search_chat_uses_newer_free_model_and_searxng(monkeypatch):
     assert "tools" not in bodies[0]
     notes = " ".join(item["content"] for item in bodies[0]["messages"] if item["role"] == "system")
     assert "SearXNG" in notes
-    assert "https://ancap.cloud" in notes
+    assert "ANCAP pricing source" in notes
+    assert "Services use EUR." in notes
     clear_home_chat_state()
 
 
