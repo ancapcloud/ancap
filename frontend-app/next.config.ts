@@ -7,7 +7,7 @@ const securityHeaders = [
   {
     key: "Permissions-Policy",
     // MoonPay Commerce / Helio checkout may use Payment Request for card rails.
-    value: 'camera=(), microphone=(), geolocation=(), payment=(self "https://embed.hel.io" "https://buy.moonpay.com")',
+    value: 'camera=(), microphone=(self), geolocation=(), payment=(self "https://embed.hel.io" "https://buy.moonpay.com")',
   },
   {
     key: "Content-Security-Policy",

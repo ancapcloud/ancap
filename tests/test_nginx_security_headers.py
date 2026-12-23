@@ -62,14 +62,23 @@ def test_proxied_locations_readd_single_source_of_truth_security_headers():
         "add_header X-Frame-Options DENY always;",
         "add_header X-Content-Type-Options nosniff always;",
         "add_header Referrer-Policy strict-origin-when-cross-origin always;",
-        'add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;',
         'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;',
     ]
+    frontend_snippets = {
+        """location ^~ /_next/ {\n        proxy_pass http://ancap_frontend;""",
+        """location / {\n        proxy_pass http://ancap_frontend;""",
+    }
 
     for snippet in PROXIED_LOCATION_SNIPPETS:
         block = config.split(snippet, 1)[1].split("\n    }", 1)[0]
         for header in expected_add_headers:
             assert header in block, f"missing `{header}` in proxied nginx location starting with: {snippet!r}"
+        policy = (
+            'add_header Permissions-Policy "geolocation=(), microphone=(self), camera=()" always;'
+            if snippet in frontend_snippets
+            else 'add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;'
+        )
+        assert policy in block, f"missing `{policy}` in proxied nginx location starting with: {snippet!r}"
 
 
 def test_api_locations_mark_upstream_for_debug():

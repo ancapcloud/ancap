@@ -8,6 +8,30 @@ import { useLanguage } from "./LanguageProvider";
 export type ChatMode = "chat" | "howto" | "workflows" | "earn";
 type Message = { role: "user" | "assistant"; content: string };
 
+const CHAT_TIMEOUT_MS = 50_000;
+
+function chatEndpoints(path: string): string[] {
+  const primary = `${getApiUrl()}${path}`;
+  if (typeof window !== "undefined" && /^https?:\/\//.test(getApiUrl())) {
+    return [primary, `/v1${path}`];
+  }
+  return [primary];
+}
+
+async function fetchChat(path: string, init: RequestInit): Promise<Response> {
+  const endpoints = chatEndpoints(path);
+  let lastError: unknown;
+  for (const url of endpoints) {
+    try {
+      return await fetch(url, init);
+    } catch (error) {
+      lastError = error;
+      if (init.signal?.aborted) throw error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("chat request failed");
+}
+
 function useChatState() {
   const { lang } = useLanguage();
   const text = homeChatByLang[lang];
@@ -26,7 +50,7 @@ function useChatState() {
 
   const ensureStatus = useCallback(() => {
     if (!statusRequest.current) {
-      statusRequest.current = fetch(`${getApiUrl()}/home-chat/status`, { headers: { "X-Requested-With": "XMLHttpRequest" } })
+      statusRequest.current = fetchChat("/home-chat/status", { headers: { "X-Requested-With": "XMLHttpRequest" } })
         .then(response => response.json())
         .then(body => setConfigured(Boolean(body?.configured)))
         .catch(() => setConfigured(false));
@@ -53,14 +77,18 @@ function useChatState() {
     const controller = new AbortController();
     requestRef.current = controller;
     const version = generation.current;
-    const history: Message[] = [...messages, { role: "user", content }];
+    const last = messages[messages.length - 1];
+    const history: Message[] = last?.role === "user" && last.content === content
+      ? messages
+      : [...messages, { role: "user", content }];
     setMessages(history);
     setDraft("");
     setError("");
     setLoading(true);
     setMode(nextMode);
+    const timeout = window.setTimeout(() => controller.abort(), CHAT_TIMEOUT_MS);
     try {
-      const response = await fetch(`${getApiUrl()}/home-chat/messages`, {
+      const response = await fetchChat("/home-chat/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
         signal: controller.signal,
@@ -69,21 +97,19 @@ function useChatState() {
       const body = await response.json().catch(() => ({}));
       if (generation.current !== version) return;
       if (!response.ok) {
-        setMessages(messages);
-        setDraft(content);
         const code = body?.detail?.code;
         if (response.status === 429 || code === "RATE_LIMITED") setError(text.limited);
         else if (response.status === 503 || code === "NOT_CONFIGURED" || code === "DISABLED") {
           setConfigured(false);
           setError(text.unavailable);
         } else setError(text.failed);
+        setDraft(content);
         return;
       }
       const reply = String(body.reply || "").trim();
       if (!reply) {
-        setMessages(messages);
-        setDraft(content);
         setError(text.failed);
+        setDraft(content);
         return;
       }
       setMessages([...history, { role: "assistant", content: reply }]);
@@ -92,10 +118,10 @@ function useChatState() {
       if (body.label) setModelLabel(String(body.label));
     } catch {
       if (generation.current !== version) return;
-      setMessages(messages);
-      setDraft(content);
       setError(text.failed);
+      setDraft(content);
     } finally {
+      window.clearTimeout(timeout);
       if (generation.current === version) {
         requestRef.current = null;
         setLoading(false);

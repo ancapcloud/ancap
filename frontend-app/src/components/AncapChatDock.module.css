@@ -1,4 +1,4 @@
-.root { position: relative; z-index: 110; color: #edf4ff; }
+.root { position: relative; z-index: 125; color: #edf4ff; }
 .launcher { position: fixed; right: 24px; bottom: max(22px,env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 13px 19px 13px 15px; border: 1px solid #abf6df66; border-radius: 28px; background: linear-gradient(135deg,#9aedcf,#59cfb2); color: #082b23; box-shadow: 0 10px 35px #0005,inset 0 1px 0 #ffffff50; font-size: 13px; font-weight: 650; cursor: pointer; transition: transform .2s,box-shadow .2s; }
 .launcher svg { width: 25px; height: 25px; flex-shrink: 0; }
 .launcher:hover { transform: translateY(-2px); box-shadow: 0 13px 40px #0006,0 0 24px #5bdebc12; }
