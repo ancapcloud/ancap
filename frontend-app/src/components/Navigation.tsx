@@ -66,6 +66,7 @@ const exploreAuthGroups: NavGroup[] = [
     { label: "Builder", href: "/strategy-builder", i18nKey: "nav.builder" },
     { label: "Agents", href: "/agents", i18nKey: "nav.agents" },
     { label: "Organizations", href: "/organizations", i18nKey: "nav.organizations" },
+    { label: "Devices and AI", href: "/dashboard/devices" },
     { label: "Billing", href: "/billing", i18nKey: "nav.billing" },
     { label: "Analytics", href: "/dashboard/analytics", i18nKey: "nav.analytics" },
     { label: "Notifications", href: "/notifications", i18nKey: "nav.notifications" },

@@ -20,6 +20,7 @@ Users buy useful AI execution with ACP, creators publish paid workflows, and eve
 - ${SITE_URL}/developers - paid API endpoints for AI agents.
 - ${SITE_URL}/computer-help - free full ANCAP install, unique installer files, computer or server setup help, and the existing path to connect unused capacity.
 - ${SITE_URL}/dashboard/seller - seller dashboard for workflow creators.
+- ${SITE_URL}/dashboard/devices - signed-in cabinet list of stored computers, compute nodes, and connected AI.
 - ${SITE_URL}/proof-center - public proof and receipt center.
 - ${SITE_URL}/wallet/acp - custodial ACP wallet after sign-in.
 - ${SITE_URL}/markets - official rACP information and active token list.

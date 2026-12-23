@@ -1,3 +1,7 @@
+## Cabinet devices and AI — 2026-12-23
+
+[~] After merge, deploy API and frontend together. Confirm a signed-in cabinet shows stored devices and AI, including unknown ping or earnings when no signal exists. Do not change `FF_COMPUTE_ORDERS`, `FF_AI_PAID_CALLS`, or `FF_EMBODIED_ADAPTER`. Keep 1 EUR = 100 ACP.
+
 ## Ask ANCAP marketplace model replies — 2026-12-23
 
 [ ] After merge, deploy the API so Ask ANCAP marketplace prompts ask local `qwen2.5:3b` for a normal visitor answer, leftover tool JSON still resolves or falls back, and a follow-up turn after `ancap/guide` is accepted. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.

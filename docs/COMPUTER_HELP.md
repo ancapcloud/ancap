@@ -24,12 +24,30 @@ and does not invent payouts.
 `1 EUR = 100 ACP` remains the platform accounting rate. `FF_EMBODIED_ADAPTER`
 stays off.
 
+## Cabinet
+
+Signed-in users can open `/dashboard` or `/dashboard/devices` to see stored
+devices and AI. `GET /v1/cabinet/connections` lists compute nodes, computer-help
+install reports, installer downloads without a report, mobile app registrations,
+hosted AI connections, marketplace listings, and local models reported by a node.
+
+An installer report with a hostname is listed as an installed computer that is
+not a registered node. A node is listed only after `POST /v1/compute/nodes`.
+Installer file downloads without a report have no hostname.
+
+Each computer card shows hostname, OS, status, last seen, latency, disk, memory,
+models, and earnings when those values are stored. Missing ping or earnings are
+shown as unknown. The owner can open details, copy a start command without the
+node token, register an unregistered computer at `/ai/models`, and revoke a
+registered node with the existing owner-only `DELETE /v1/compute/nodes/{id}`.
+
 ## API
 
 - `GET /v1/computer-help/catalog` — free catalog plus live earn flags
 - `GET /v1/computer-help/me` — issues unique commands for a signed-in user
 - `POST /v1/computer-help/orders` — free enrollment, no ledger debit
 - `GET /v1/computer-help/installer/{os}` — refused without a session or personal token
+- `GET /v1/cabinet/connections` — signed-in list of stored devices and AI
 
 Migration `121_computer_help` created the tables. `122_computer_help_free`
 allows a zero charge and `active` access.

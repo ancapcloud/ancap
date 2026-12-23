@@ -1,3 +1,7 @@
+## Cabinet devices and AI — 2026-12-23
+
+[x] Signed-in `/dashboard` and `/dashboard/devices` list stored computers, compute nodes, mobile apps, and connected AI from `GET /v1/cabinet/connections`. An installer report is distinct from a registered node. Computer cards show stored hostname, OS, status, last seen, latency, disk, memory, models, and earnings, or unknown when the backend has no signal. Paid flags were not changed. Accounting remains 1 EUR = 100 ACP.
+
 ## Ask ANCAP marketplace chat — 2026-12-23
 
 [~] Homepage chat prefers a published marketplace model and pays the seller a small ACP reward from the platform account. Guests get 5 answers by IP and guest cookie; signed-in users get 30 per UTC day. Marketplace replies resolve lookup tool JSON before answering. If no marketplace listing can answer, the previous free OpenRouter path is used and no marketplace reward is paid. Visitors are not charged. Paid flags are not enabled by this change.
