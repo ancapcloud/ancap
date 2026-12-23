@@ -1,7 +1,9 @@
-"""Homepage dialog via OpenRouter.
+"""Homepage dialog fallback via OpenRouter free models.
 
-The API key never leaves this process. The first turn picks a free model; later
-turns reuse `session_model` so one dialog stays on one free model. Paid ids are
+The API key never leaves this process. Marketplace answers are preferred by the
+router; this module remains the previous free path when no marketplace listing
+can answer. The first fallback turn picks a free model; later turns reuse
+`session_model` so one dialog stays on one free model. Paid OpenRouter ids are
 rejected. If the pinned free model fails, another free catalog model is used.
 """
 from __future__ import annotations
@@ -87,10 +89,11 @@ _LOCAL_GUIDE = {
 
 
 class HomeChatError(Exception):
-    def __init__(self, code: str, status_code: int):
+    def __init__(self, code: str, status_code: int, message: str | None = None):
         super().__init__(code)
         self.code = code
         self.status_code = status_code
+        self.message = message or "Home chat is unavailable."
 
 
 @dataclass(frozen=True)
@@ -104,16 +107,25 @@ def clear_home_chat_state() -> None:
     _router_state["disabled"] = False
 
 
-def home_chat_status() -> dict[str, Any]:
+def home_chat_status(*, marketplace_label: str | None = None, marketplace_ready: bool = False) -> dict[str, Any]:
     settings = get_settings()
     enabled = bool(settings.home_chat_enabled)
-    configured = enabled and bool((settings.openrouter_api_key or "").strip())
+    fallback_ready = bool((settings.openrouter_api_key or "").strip())
+    configured = enabled and (marketplace_ready or fallback_ready)
+    if marketplace_ready:
+        provider = "marketplace"
+        label = marketplace_label or "Marketplace"
+    else:
+        provider = "openrouter"
+        label = "Free auto"
     return {
         "enabled": enabled,
         "configured": configured,
         "selection": "automatic",
-        "provider": "openrouter",
-        "label": "Free auto",
+        "provider": provider,
+        "label": label,
+        "guest_limit": int(getattr(settings, "home_chat_guest_limit", 5) or 5),
+        "signed_in_daily_limit": int(getattr(settings, "home_chat_signed_in_daily_limit", 30) or 30),
     }
 
 

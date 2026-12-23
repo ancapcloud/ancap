@@ -1,8 +1,9 @@
-"""Homepage dialog. Paid models cannot be requested; a free session model may be pinned."""
+"""Homepage dialog. Session pin may be a marketplace listing or a free fallback model."""
 from __future__ import annotations
 
 import re
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -35,20 +36,24 @@ class HomeChatRequest(BaseModel):
     messages: list[HomeChatMessageIn] = Field(min_length=1, max_length=8)
     mode: ChatMode = "chat"
     lang: ChatLang = "en"
-    # Concrete free model returned by a previous turn. Keeps one model for the whole dialog.
+    # Marketplace listing UUID or a free OpenRouter model from the previous turn.
     session_model: str | None = Field(default=None, max_length=128)
 
     @field_validator("session_model")
     @classmethod
-    def _free_session_only(cls, value: str | None) -> str | None:
+    def _session_model_allowed(cls, value: str | None) -> str | None:
         if value is None:
             return None
         text = value.strip()
         if not text:
             return None
-        if text.lower() == "openrouter/free" or not _SESSION_MODEL.fullmatch(text):
-            raise ValueError("session_model must be a free OpenRouter model id")
-        return text
+        try:
+            return str(UUID(text))
+        except ValueError:
+            pass
+        if text.lower() == "openrouter/free" or _SESSION_MODEL.fullmatch(text):
+            return text
+        raise ValueError("session_model must be a marketplace listing id or a free OpenRouter model id")
 
     @model_validator(mode="after")
     def _last_message_is_user(self) -> "HomeChatRequest":
@@ -62,11 +67,14 @@ class HomeChatResponse(BaseModel):
     model: str
     label: str
     selection: str = "automatic"
+    provider: str = "marketplace"
 
 
 class HomeChatStatus(BaseModel):
     enabled: bool
     configured: bool
     selection: str = "automatic"
-    provider: str = "openrouter"
-    label: str = "Free auto"
+    provider: str = "marketplace"
+    label: str = "Marketplace"
+    guest_limit: int = 5
+    signed_in_daily_limit: int = 30

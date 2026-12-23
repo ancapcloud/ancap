@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from uuid import uuid4
 
 import anyio
 import pytest
@@ -104,6 +105,13 @@ def test_client_cannot_choose_paid_model():
     )
     assert pinned.session_model == "google/gemma-3-12b-it:free"
     assert pinned.mode == "howto"
+    listing = HomeChatRequest.model_validate(
+        {
+            "messages": [{"role": "user", "content": "hi"}],
+            "session_model": "21965845-e8d9-4dfd-bccb-93d1ff4dea38",
+        }
+    )
+    assert listing.session_model == "21965845-e8d9-4dfd-bccb-93d1ff4dea38"
 
 
 def test_build_messages_uses_language_and_hides_secrets():
@@ -278,47 +286,49 @@ def test_refuses_off_host_base_url(monkeypatch):
     anyio.run(_run)
 
 
-def test_missing_key_is_503(monkeypatch):
-    from app.api.routers.home_chat import post_home_chat
-
-    monkeypatch.setattr(
-        "app.api.routers.home_chat.get_settings",
-        lambda: _settings(openrouter_api_key=""),
-    )
-    payload = HomeChatRequest.model_validate({"messages": [{"role": "user", "content": "hi"}]})
-
-    async def _run() -> None:
-        with pytest.raises(HTTPException) as caught:
-            await post_home_chat(payload, _request())
-        assert caught.value.status_code == 503
-        assert caught.value.detail["code"] == "NOT_CONFIGURED"
-
-    anyio.run(_run)
-
-
-def test_rate_limit_and_automatic_reply(monkeypatch):
-    from app.api.routers.home_chat import post_home_chat
+def test_missing_fallback_is_503_when_marketplace_unavailable(client, monkeypatch):
+    from app.config import get_settings
 
     clear_rate_limit_state()
-    monkeypatch.setattr("app.api.routers.home_chat.get_settings", lambda: _settings(home_chat_ip_limit=2))
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", False)
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "")
+    response = client.post(
+        "/v1/home-chat/messages",
+        headers={"Authorization": "", "X-Forwarded-For": f"missing-{uuid4().hex}"},
+        json={"messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "NOT_CONFIGURED"
+    clear_rate_limit_state()
+
+
+def test_rate_limit_and_automatic_reply(client, monkeypatch):
+    from app.config import get_settings
+    from app.services.home_chat import HomeChatResult
+
+    clear_rate_limit_state()
+    monkeypatch.setattr(get_settings(), "home_chat_ip_limit", 2)
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", False)
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
 
     async def fake_complete(**kwargs: object) -> HomeChatResult:
         assert "model" not in kwargs
         return HomeChatResult(reply="ok", model="google/gemma-3-12b-it:free", label="Gemma 3 12B")
 
+    async def no_marketplace(*args: object, **kwargs: object):
+        return None
+
     monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", fake_complete)
-    payload = HomeChatRequest.model_validate({"messages": [{"role": "user", "content": "hi"}], "mode": "earn"})
-
-    async def _run() -> None:
-        first = await post_home_chat(payload, _request())
-        assert first.selection == "automatic"
-        assert first.model.endswith(":free")
-        await post_home_chat(payload, _request())
-        with pytest.raises(HTTPException) as caught:
-            await post_home_chat(payload, _request())
-        assert caught.value.status_code == 429
-
-    anyio.run(_run)
+    monkeypatch.setattr("app.api.routers.home_chat.answer_with_marketplace", no_marketplace)
+    headers = {"Authorization": "", "X-Forwarded-For": f"limit-{uuid4().hex}"}
+    payload = {"messages": [{"role": "user", "content": "hi"}], "mode": "earn"}
+    first = client.post("/v1/home-chat/messages", headers=headers, json=payload)
+    assert first.status_code == 200
+    assert first.json()["selection"] == "automatic"
+    assert first.json()["model"].endswith(":free")
+    assert client.post("/v1/home-chat/messages", headers=headers, json=payload).status_code == 200
+    limited = client.post("/v1/home-chat/messages", headers=headers, json=payload)
+    assert limited.status_code == 429
     clear_rate_limit_state()
 
 

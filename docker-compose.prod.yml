@@ -113,7 +113,7 @@ services:
       SMART_PAY_WEVISONE_API_KEY: ${SMART_PAY_WEVISONE_API_KEY:-}
       SMART_PAY_WEVISONE_CA_FILE: ${SMART_PAY_WEVISONE_CA_FILE:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      # Homepage dialog — free OpenRouter models only. Key stays on the host .env.
+      # Homepage dialog — marketplace models first; OpenRouter free models are the fallback. Key stays on the host .env.
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
       HOME_CHAT_ENABLED: ${HOME_CHAT_ENABLED:-true}
