@@ -295,6 +295,8 @@ Write-Host "Validating docker-compose.prod.yml interpolation and required vars w
 docker compose -f $compose config --quiet
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+$env:DOCKER_BUILDKIT = "1"
+$env:COMPOSE_DOCKER_CLI_BUILD = "1"
 $buildArgs = @("-f", $compose, "build") + $args
 Write-Host ("Running: docker compose " + ($buildArgs -join ' '))
 docker compose @buildArgs

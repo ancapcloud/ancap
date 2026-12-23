@@ -15,8 +15,9 @@ def test_backend_ci_keeps_honest_bandit_and_docker_build_guards():
     assert 'persist-credentials: false' in workflow_text
     assert 'python -m bandit -r app/ -ll -f txt 2>&1 | tee bandit-report.txt' in workflow_text
     assert 'set -o pipefail' in workflow_text
-    assert 'docker buildx build --load -t ancap:build-check' in workflow_text
-    assert '--cache-from type=gha,scope=ancap-api' in workflow_text
+    assert 'docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc' in workflow_text
+    assert 'tags: ancap:build-check' in workflow_text
+    assert 'cache-from: type=gha,scope=ancap-api' in workflow_text
     assert '.githooks/**' in workflow_text
     assert 'scripts/check_secret_hygiene.py' in workflow_text
     assert 'scripts/install_git_hooks.py' in workflow_text

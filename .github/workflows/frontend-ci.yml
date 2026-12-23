@@ -129,20 +129,21 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          driver: docker
 
       - name: Build API image
-        working-directory: .
-        run: |
-          docker buildx build --load -t ancap-e2e-api:latest \
-            --cache-from type=gha,scope=ancap-api \
-            --cache-to type=gha,mode=max,scope=ancap-api \
-            .
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          load: true
+          tags: ancap-api
+          provenance: false
+          cache-from: type=gha,scope=ancap-api
+          cache-to: type=gha,mode=max,scope=ancap-api
 
       - name: Start backend services (api + postgres + redis)
         working-directory: .
-        run: PARTICIPATION_GATES_ENABLED=false docker compose up -d postgres redis api
+        run: PARTICIPATION_GATES_ENABLED=false docker compose up -d --no-build postgres redis api
 
       - name: Wait for API liveness
         working-directory: .

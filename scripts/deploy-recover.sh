@@ -22,6 +22,9 @@ done
 
 if [ "$healthy" -eq 0 ]; then
   echo "== rebuild api (health check failed)"
+  # Cache mounts in the API Dockerfile need BuildKit.
+  export DOCKER_BUILDKIT=1
+  export COMPOSE_DOCKER_CLI_BUILD=1
   timeout 900 $COMPOSE build api
   timeout 120 $COMPOSE up -d api frontend acp-node proxy
 fi
