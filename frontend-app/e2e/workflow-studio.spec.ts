@@ -130,6 +130,46 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   expect(saved.test_cases).toEqual(definition.test_cases);
 });
 
+test("manual runs show the published version and require fresh consent", async ({page}) => {
+  const definition = { name: "Published report", project_id: project.id, steps: [{slug:"token-listing-pack",inputs:{}}], inputs:{},coin_ids:[],require_review:true,connection_ids:[],provider_connection_id:null,test_cases:[] };
+  const automation = { id:"33333333-3333-4333-8333-333333333333",owner_user_id:owner,project_id:project.id,name:definition.name,versions:[{version:1,definition,hash:"first"}, {version:2,definition:{...definition,steps:[...definition.steps,...definition.steps]},hash:"second"}],published_version:1,enabled:false,interval_minutes:1440,monthly_budget_acp:"0",spent_acp:"0" };
+  const queued: unknown[] = [];
+  await page.route("**/v1/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    const ok = (json:unknown) => route.fulfill({json});
+    if (path.endsWith("/users/me")) return ok({id:owner,email:"ui@example.test",display_name:"Owner"});
+    if (path.endsWith("/workflow-ops/capabilities")) return ok({workflow_slugs:["token-listing-pack"]});
+    if (path.endsWith("/workflow-store/templates")) return ok({items:[{slug:"token-listing-pack",title:"Listing pack",price:{amount:"10",currency:"ACP"}}]});
+    if (path.endsWith("/workflow-ops")) return ok({user_id:owner,projects:[project],connections:[],automations:[automation],runs:[]});
+    if (path.endsWith("/publish")) {automation.published_version=2; return ok(automation);}
+    if (path.endsWith("/runs") && route.request().method()==="POST") {queued.push(route.request().postDataJSON()); return ok({});}
+    return ok([]);
+  });
+  await page.goto("/ai/studio");
+  await page.getByRole("button",{name:"Builder",exact:true}).click();
+  await page.getByRole("button",{name:definition.name,exact:true}).click();
+  await expect(page.getByText(/Paid run uses saved published version 1.*10 ACP/)).toBeVisible();
+  const maxCost=page.getByLabel("Maximum total cost (ACP)");
+  const consent=page.getByLabel(/I authorize ACP spending/);
+  const queue=page.getByRole("button",{name:"Queue paid run",exact:true});
+  await maxCost.fill("100");
+  await consent.check();
+  await expect(queue).toBeEnabled();
+  await page.getByLabel("Version",{exact:true}).selectOption("2");
+  await expect(page.getByText(/Paid run uses saved published version 1.*10 ACP/)).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await page.getByRole("button",{name:"Publish / Select / roll back",exact:true}).click();
+  await expect(page.getByText(/Paid run uses saved published version 2.*20 ACP/)).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await expect(queue).toBeDisabled();
+  expect(queued).toHaveLength(0);
+  await consent.check();
+  await queue.click();
+  expect(queued).toHaveLength(1);
+  expect(queued[0]).toMatchObject({kind:"manual",max_cost_acp:"100",expected_version:2,rows:[]});
+});
+
 test("review edits stay isolated to their report", async ({ page }) => {
   const runs = ["report-one", "report-two"].map(id => ({ id, owner_user_id: owner, automation_id: null, state: "awaiting_review", kind: "manual", cost_acp: "10", progress: {} }));
   const reviews: { path: string; body: Record<string, unknown> }[] = [];
