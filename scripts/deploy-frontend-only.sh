@@ -18,6 +18,9 @@ if [[ "$fetched" -ne 1 ]]; then
 fi
 git reset --hard origin/master
 docker compose -f docker-compose.prod.yml config --quiet
+# Cache mounts in frontend-app/Dockerfile need BuildKit.
+export DOCKER_BUILDKIT=1
+export COMPOSE_DOCKER_CLI_BUILD=1
 
 export APP_BUILD_ID="$(git rev-parse --short HEAD)"
 echo "APP_BUILD_ID=$APP_BUILD_ID"
