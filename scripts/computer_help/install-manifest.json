@@ -4,22 +4,25 @@
   "destination_windows": "%LOCALAPPDATA%\\ANCAP",
   "confirm_phrase": "YES",
   "installs": [
+    "Python 3.12 when Python 3 is missing",
+    "Docker when Docker is missing",
+    "Ollama when Ollama is missing",
     "ANCAP client files from the ANCAP server and nodes",
     "Python virtual environment in the ANCAP folder",
     "Compute-agent Python packages from requirements-compute-agent.txt",
-    "python:3.12-slim when Docker is already installed",
+    "python:3.12-slim",
     "Compute-node registration for the signed-in account",
     "Computer-help check, cleanup, and report helpers",
-    "Agent start using the node token stored only on this computer"
+    "Agent start as a user service or background process so the window can be closed"
   ],
   "does_not": [
     "Read or store wallet seeds, SSH keys, browser passwords, or other credentials",
-    "Add hidden autostart, services, or remote control",
+    "Add remote control",
     "Print or publish the node token"
   ],
   "cannot_do_automatically": [
-    "Install Python if no Python 3 is present",
-    "Install Docker Desktop or Docker Engine",
-    "Install optional Ollama or download a local model"
+    "Finish Python or Docker install if the operating system refuses admin or sudo rights",
+    "Finish Docker Desktop first-run, WSL setup, or a required reboot",
+    "Download a local model until the owner later requests that model"
   ]
 }

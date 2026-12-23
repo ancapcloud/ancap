@@ -1,20 +1,22 @@
 # Computer and server help
 
 `/computer-help` is free. A signed-in person receives one unique Windows, Linux,
-or macOS install command. Pasting that command once downloads the ANCAP client,
-creates the Python environment, installs compute-agent packages, pulls
-`python:3.12-slim` when Docker is already present, registers this computer for
-the signed-in account, and starts the agent. There is no 1 EUR / 100 ACP charge
-and no paid order gate before the installer.
+or macOS install command. Pasting that command once installs Python, Docker,
+and Ollama when they are missing, downloads the ANCAP client, creates the
+Python environment, installs compute-agent packages, pulls `python:3.12-slim`,
+registers this computer for the signed-in account, and starts the agent as a
+user service or background process. The window can be closed. There is no
+1 EUR / 100 ACP charge and no paid order gate before the installer.
 
 Each account still gets a unique `command_code` and token so usage can be
 attributed. The installer is started by the owner, verifies SHA-256 checksums,
-and does not harvest credentials, hide itself, or enable remote control.
+and does not harvest credentials or enable remote control.
 The compute-node token is written only to the local ANCAP folder. It is not
 shown on `/computer-help` and is not placed in the pasteable command.
 
-The command cannot install Python when no Python 3 is present, cannot install
-Docker Desktop or Docker Engine, and does not install optional Ollama.
+The command cannot finish Python or Docker installation if the operating system
+refuses admin or sudo rights. Docker Desktop may still need a first start or
+reboot. A local model is downloaded later, when the owner requests it.
 
 ## Earn from unused capacity
 

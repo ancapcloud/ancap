@@ -14,10 +14,17 @@ param(
 $ErrorActionPreference = "Stop"
 $Dest = Join-Path $env:LOCALAPPDATA "ANCAP"
 $StartupFile = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup\ANCAP start-agent.cmd"
+$TaskName = "ANCAP start agent"
 
 function Write-AncapFail([string]$Message) {
   Write-Host "ANCAP install failed: $Message"
   throw $Message
+}
+
+function Update-AncapPath {
+  $machine = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
+  $user = [System.Environment]::GetEnvironmentVariable("Path", "User")
+  $env:Path = "$machine;$user;$env:LOCALAPPDATA\Programs\Python\Python312;$env:LOCALAPPDATA\Programs\Python\Python312\Scripts;$env:ProgramFiles\Docker\Docker\resources\bin;$env:LOCALAPPDATA\Programs\Ollama"
 }
 
 function Get-AncapAgentApi {
@@ -35,6 +42,135 @@ function Get-AncapNodeName {
   return $clean
 }
 
+function Install-AncapWinget([string]$Id) {
+  if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return $false }
+  try {
+    & winget install -e --id $Id --accept-package-agreements --accept-source-agreements --disable-interactivity
+    Update-AncapPath
+    return $true
+  } catch {
+    return $false
+  }
+}
+
+function Get-AncapPythonArgs {
+  Update-AncapPath
+  if (Get-Command py -ErrorAction SilentlyContinue) {
+    try {
+      & py -3.12 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)"
+      if ($LASTEXITCODE -eq 0) { return @("py", "-3.12") }
+    } catch { }
+  }
+  if (Get-Command python -ErrorAction SilentlyContinue) {
+    return @("python")
+  }
+  return $null
+}
+
+function Install-AncapPython {
+  $current = Get-AncapPythonArgs
+  if ($current) { return $current }
+  Write-Host "Python 3 is missing. Installing Python 3.12."
+  [void](Install-AncapWinget "Python.Python.3.12")
+  $current = Get-AncapPythonArgs
+  if ($current) { return $current }
+  $installer = Join-Path $env:TEMP "python-3.12-amd64.exe"
+  Invoke-WebRequest -UseBasicParsing -Uri "https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe" -OutFile $installer
+  Start-Process -FilePath $installer -ArgumentList "/quiet InstallAllUsers=0 PrependPath=1 Include_pip=1" -Wait
+  Update-AncapPath
+  $current = Get-AncapPythonArgs
+  if (-not $current) { Write-AncapFail "Python 3 could not be installed automatically on this machine." }
+  return $current
+}
+
+function Test-AncapDocker {
+  Update-AncapPath
+  if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { return $false }
+  try {
+    & docker info | Out-Null
+    return ($LASTEXITCODE -eq 0)
+  } catch {
+    return $false
+  }
+}
+
+function Install-AncapDocker {
+  if (Test-AncapDocker) { return $true }
+  Write-Host "Docker is missing or not running. Installing Docker Desktop."
+  [void](Install-AncapWinget "Docker.DockerDesktop")
+  $desktop = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
+  if (-not (Test-Path -LiteralPath $desktop)) {
+    $installer = Join-Path $env:TEMP "DockerDesktopInstaller.exe"
+    try {
+      Invoke-WebRequest -UseBasicParsing -Uri "https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe" -OutFile $installer
+      Start-Process -FilePath $installer -ArgumentList @("install", "--quiet", "--accept-license") -Wait
+    } catch { }
+    Update-AncapPath
+  }
+  if (Test-Path -LiteralPath $desktop) {
+    Start-Process -FilePath $desktop | Out-Null
+  }
+  for ($i = 0; $i -lt 12; $i++) {
+    if (Test-AncapDocker) { return $true }
+    Start-Sleep -Seconds 5
+  }
+  return (Get-Command docker -ErrorAction SilentlyContinue)
+}
+
+function Start-AncapOllama {
+  $ollama = Get-Command ollama -ErrorAction SilentlyContinue
+  if (-not $ollama) { return $false }
+  try {
+    $tags = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 2
+    if ($tags.StatusCode -eq 200) { return $true }
+  } catch { }
+  try {
+    Start-Process -FilePath $ollama.Source -ArgumentList @("serve") -WindowStyle Hidden | Out-Null
+  } catch { }
+  for ($i = 0; $i -lt 8; $i++) {
+    try {
+      $tags = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 2
+      if ($tags.StatusCode -eq 200) { return $true }
+    } catch { }
+    Start-Sleep -Seconds 1
+  }
+  return $true
+}
+
+function Install-AncapOllama {
+  Update-AncapPath
+  if (Get-Command ollama -ErrorAction SilentlyContinue) { return (Start-AncapOllama) }
+  Write-Host "Ollama is missing. Installing Ollama."
+  [void](Install-AncapWinget "Ollama.Ollama")
+  Update-AncapPath
+  if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
+    $setup = Join-Path $env:TEMP "OllamaSetup.exe"
+    try {
+      Invoke-WebRequest -UseBasicParsing -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $setup
+      Start-Process -FilePath $setup -ArgumentList "/S" -Wait
+    } catch { }
+    Update-AncapPath
+  }
+  return (Start-AncapOllama)
+}
+
+function Stop-AncapAgent {
+  try { schtasks /End /TN $TaskName | Out-Null } catch { }
+  try { schtasks /Delete /TN $TaskName /F | Out-Null } catch { }
+  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine.Contains("scripts.compute_agent") } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
+function Start-AncapAgentBackground {
+  Stop-AncapAgent
+  $start = Join-Path $Dest "start-agent.ps1"
+  $tr = "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$start`""
+  schtasks /Create /TN $TaskName /SC ONLOGON /RL LIMITED /F /TR $tr | Out-Null
+  Start-Process -FilePath "powershell.exe" -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $start) | Out-Null
+  Write-Host "ANCAP agent is running in the background. You can close this window."
+}
+
 Write-Host "========================================"
 Write-Host "ANCAP installer for windows"
 if ($Code) { Write-Host "Unique install code: $Code" }
@@ -45,8 +181,8 @@ Write-Host "========================================"
 if ($Uninstall) {
   Write-Host "ANCAP uninstall plan for windows"
   Write-Host "Will remove: $Dest"
-  Write-Host "Will also remove autostart files created by this installer, if they exist."
-  Write-Host "Will not remove documents, credentials, or files outside the ANCAP folder."
+  Write-Host "Will also stop the ANCAP agent service and remove autostart files created by this installer, if they exist."
+  Write-Host "Will not remove documents, credentials, Python, Docker, Ollama, or files outside the ANCAP folder."
   if ($DryRun) {
     Write-Host "Dry run only. Nothing was removed."
     return
@@ -54,6 +190,7 @@ if ($Uninstall) {
   if ($Confirm -ne "YES") {
     throw "Uninstall cancelled. Re-run with -Uninstall -Confirm YES."
   }
+  Stop-AncapAgent
   if (Test-Path -LiteralPath $Dest) { Remove-Item -LiteralPath $Dest -Recurse -Force }
   if (Test-Path -LiteralPath $StartupFile) { Remove-Item -LiteralPath $StartupFile -Force }
   Write-Host "ANCAP uninstall finished successfully."
@@ -65,23 +202,25 @@ $Plan = @"
 ANCAP install plan for windows
 Destination: $Dest
 Will install:
+  - Python 3.12 if Python 3 is missing
+  - Docker Desktop if Docker is missing
+  - Ollama if Ollama is missing
   - ANCAP client files downloaded from the ANCAP server and nodes
   - Python virtual environment in $Dest\.venv
   - Compute-agent packages from requirements-compute-agent.txt
   - Computer-help check, cleanup, and report helpers
-  - python:3.12-slim when Docker is already installed
+  - python:3.12-slim after Docker is available
   - Compute-node registration for the signed-in account
-  - Agent start using the node token stored only in $Dest
+  - A background task so the agent keeps running after this window is closed
   - uninstall.ps1 so you can remove this install later
 Will not:
   - Read wallet seeds, SSH keys, browser passwords, or other credentials
-  - Add autostart unless you later pass -EnableAutostart YES
-  - Add hidden services or remote control
+  - Add remote control
   - Print or publish the node token
 Cannot do automatically:
-  - Install Python if no Python 3 is present
-  - Install Docker Desktop
-  - Install optional Ollama or download a local model
+  - Finish if Windows refuses admin rights for Python or Docker Desktop
+  - Finish Docker Desktop first-run, WSL setup, or a required reboot
+  - Download a local model until the owner later requests that model
 "@
 Write-Host $Plan
 
@@ -92,9 +231,6 @@ if ($DryRun) {
 
 if ($Confirm -and $Confirm -ne "YES") {
   throw "Install cancelled. Confirmation phrase must be YES."
-}
-if ($EnableAutostart -and $EnableAutostart -ne "YES") {
-  throw "Autostart was not added. Confirmation phrase must be YES."
 }
 if (-not $Api -or -not $Code -or -not $Token) {
   Write-AncapFail "This installer is missing the personal ANCAP code or token."
@@ -107,23 +243,17 @@ if (-not $Sources -or $Sources.Count -eq 0) {
   }
 }
 
-Write-Host "[1/8] Checking Python and download tools"
-$PythonArgs = $null
-if (Get-Command py -ErrorAction SilentlyContinue) {
-  try {
-    & py -3.12 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)"
-    if ($LASTEXITCODE -eq 0) { $PythonArgs = @("py", "-3.12") }
-  } catch { }
+Write-Host "[1/9] Installing Python, Docker, and Ollama if they are missing"
+$PythonArgs = Install-AncapPython
+if (Install-AncapDocker) {
+  Write-Host "Docker is available."
+} else {
+  Write-Host "Docker could not be installed or started automatically. Isolated compute jobs need Docker."
 }
-if (-not $PythonArgs -and (Get-Command python -ErrorAction SilentlyContinue)) {
-  $PythonArgs = @("python")
-  Write-Host "Python 3.12 is recommended. Continuing with python."
-}
-if (-not $PythonArgs) {
-  Write-AncapFail "Python 3 is required. Install Python 3.12, then run this installer again."
-}
-if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-  Write-Host "Docker is not installed. The ANCAP client and agent will still start. Isolated compute jobs need Docker later."
+if (Install-AncapOllama) {
+  Write-Host "Ollama is available."
+} else {
+  Write-Host "Ollama could not be installed automatically. Local models need Ollama later."
 }
 
 $Work = Join-Path $env:TEMP ("ancap-install-" + $Code)
@@ -160,16 +290,16 @@ function Test-AncapChecksum([string]$Name, [string]$Path, $Checksums) {
 }
 
 try {
-  Write-Host "[2/8] Downloading checksums"
+  Write-Host "[2/9] Downloading checksums"
   Get-AncapFile "checksums.json" (Join-Path $Work "checksums.json")
 
-  Write-Host "[3/8] Downloading ANCAP files"
+  Write-Host "[3/9] Downloading ANCAP files"
   Get-AncapFile "bundle.zip" (Join-Path $Work "bundle.zip")
   Get-AncapFile "helper.ps1" (Join-Path $Work "helper.ps1")
   Get-AncapFile "policy.json" (Join-Path $Work "policy.json")
   Get-AncapFile "install-manifest.json" (Join-Path $Work "install-manifest.json")
 
-  Write-Host "[4/8] Verifying SHA-256 checksums"
+  Write-Host "[4/9] Verifying SHA-256 checksums"
   $Checksums = Get-Content -LiteralPath (Join-Path $Work "checksums.json") -Raw | ConvertFrom-Json
   if ($Checksums.algorithm -ne "sha256") { Write-AncapFail "Checksum file is not SHA-256" }
   Test-AncapChecksum "bundle.zip" (Join-Path $Work "bundle.zip") $Checksums
@@ -177,7 +307,7 @@ try {
   Test-AncapChecksum "policy.json" (Join-Path $Work "policy.json") $Checksums
   Test-AncapChecksum "install-manifest.json" (Join-Path $Work "install-manifest.json") $Checksums
 
-  Write-Host "[5/8] Installing files into $Dest"
+  Write-Host "[5/9] Installing files into $Dest"
   New-Item -ItemType Directory -Force -Path $Dest | Out-Null
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $Work "bundle.zip"))
@@ -197,7 +327,7 @@ try {
   Copy-Item (Join-Path $Work "install-manifest.json") (Join-Path $Dest "install-manifest.json") -Force
   Copy-Item (Join-Path $Work "checksums.json") (Join-Path $Dest "checksums.json") -Force
 
-  Write-Host "[6/8] Creating the Python environment and installing packages"
+  Write-Host "[6/9] Creating the Python environment and installing packages"
   $venv = Join-Path $Dest ".venv"
   if ($PythonArgs.Count -eq 2) {
     & $PythonArgs[0] $PythonArgs[1] -m venv $venv
@@ -234,18 +364,30 @@ Set-Location `$Root
 param([string]`$Confirm = "")
 `$Dest = Join-Path `$env:LOCALAPPDATA "ANCAP"
 `$StartupFile = Join-Path `$env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup\ANCAP start-agent.cmd"
+`$TaskName = "ANCAP start agent"
 Write-Host "ANCAP uninstall plan"
 Write-Host "Will remove: `$Dest"
-Write-Host "Will also remove autostart files created by the ANCAP installer, if they exist."
-Write-Host "Will not remove documents, credentials, or files outside the ANCAP folder."
+Write-Host "Will also stop the ANCAP agent service and remove autostart files created by the ANCAP installer, if they exist."
+Write-Host "Will not remove documents, credentials, Python, Docker, Ollama, or files outside the ANCAP folder."
 if (`$Confirm -ne "YES") { throw "Uninstall cancelled. Re-run with -Confirm YES." }
+try { schtasks /End /TN `$TaskName | Out-Null } catch { }
+try { schtasks /Delete /TN `$TaskName /F | Out-Null } catch { }
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+  Where-Object { `$_.CommandLine -and `$_.CommandLine.Contains("scripts.compute_agent") } |
+  ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }
 if (Test-Path -LiteralPath `$Dest) { Remove-Item -LiteralPath `$Dest -Recurse -Force }
 if (Test-Path -LiteralPath `$StartupFile) { Remove-Item -LiteralPath `$StartupFile -Force }
 Write-Host "ANCAP uninstall finished successfully."
 "@ | Set-Content -Path (Join-Path $Dest "uninstall.ps1") -Encoding UTF8
 
-  Write-Host "[7/8] Preparing Docker, registering this computer, and starting the agent"
+  Write-Host "[7/9] Preparing Docker image and registering this computer"
   if (Get-Command docker -ErrorAction SilentlyContinue) {
+    for ($i = 0; $i -lt 12; $i++) {
+      if (Test-AncapDocker) { break }
+      $desktop = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
+      if (Test-Path -LiteralPath $desktop) { Start-Process -FilePath $desktop | Out-Null }
+      Start-Sleep -Seconds 5
+    }
     try {
       & docker pull python:3.12-slim
       if ($LASTEXITCODE -eq 0) { Write-Host "Pulled python:3.12-slim." }
@@ -254,7 +396,7 @@ Write-Host "ANCAP uninstall finished successfully."
       Write-Host "Docker is installed, but python:3.12-slim could not be pulled. Isolated compute jobs need that image."
     }
   } else {
-    Write-Host "Docker is not installed. The ANCAP client and agent will still start. Isolated compute jobs need Docker later."
+    Write-Host "Docker is not available. The ANCAP client and agent will still start. Isolated compute jobs need Docker."
   }
 
   $NodeFile = Join-Path $Dest "node.env.ps1"
@@ -288,26 +430,16 @@ Write-Host "ANCAP uninstall finished successfully."
     Write-Host "Registered compute node $($Registered.id)"
   }
 
-  Write-Host "[8/8] Finishing"
-  if ($EnableAutostart -eq "YES") {
-    $Startup = Split-Path -Parent $StartupFile
-    New-Item -ItemType Directory -Force -Path $Startup | Out-Null
-    @"
-@echo off
-powershell -NoProfile -ExecutionPolicy Bypass -File "$Dest\start-agent.ps1"
-"@ | Set-Content -Path $StartupFile -Encoding ASCII
-    Write-Host "Autostart added at $StartupFile after explicit YES."
-  } else {
-    Write-Host "Autostart was not added. Re-run with -EnableAutostart YES if you want it."
-  }
+  Write-Host "[8/9] Starting the agent so it keeps running after this window is closed"
+  Start-AncapAgentBackground
 
+  Write-Host "[9/9] Finishing"
   Write-Host "ANCAP install finished successfully."
   Write-Host "Installed in $Dest"
   Write-Host "The node token stays in $Dest\node.env.ps1 and is not printed."
+  Write-Host "The agent keeps running if you close this window."
   Write-Host "To uninstall later: powershell -File $Dest\uninstall.ps1 -Confirm YES"
   & (Join-Path $Dest "helper.ps1") -Api $Api -Code $Code -Token $Token -Target computer
-  Write-Host "Starting the ANCAP agent. Keep this window open."
-  & (Join-Path $Dest "start-agent.ps1")
 } catch {
   Write-Host "ANCAP install failed: $($_.Exception.Message)"
   throw

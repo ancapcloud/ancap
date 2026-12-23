@@ -65,14 +65,15 @@ INSTALL_README = """ANCAP client install
 This folder was created by a personal ANCAP install command.
 It contains the compute-agent files needed to connect this computer to ANCAP.
 
-The install command downloads these files, creates the Python environment,
-installs compute-agent packages, pulls python:3.12-slim when Docker is already
-available, registers this computer for the signed-in account, and starts the
-agent. Keep that window open. The node token is stored only in this folder.
+The install command installs Python, Docker, and Ollama when they are missing,
+downloads these files, creates the Python environment, installs compute-agent
+packages, pulls python:3.12-slim, registers this computer for the signed-in
+account, and starts the agent as a user service or background process. The
+window can be closed. The node token is stored only in this folder.
 
 Paid compute orders stay behind FF_COMPUTE_ORDERS. This install does not
 invent payouts. Wallet seeds and other credentials are not collected.
-Autostart and remote control are not added.
+Remote control is not added.
 """
 FORBIDDEN_PATH_MARKERS = (
     "documents",
@@ -176,10 +177,11 @@ def catalog() -> dict[str, Any]:
         "includes": [
             "One unique install command for Windows, Linux, or macOS",
             "ANCAP client files downloaded from the ANCAP server and nodes",
+            "Python, Docker, and Ollama when they are missing",
             "Python virtual environment and compute-agent packages in the ANCAP folder",
-            "Docker image pull when Docker is already installed",
+            "Docker image python:3.12-slim",
             "Compute-node registration for the signed-in account, with the token kept only on this computer",
-            "Agent start after install",
+            "Agent start as a user service or background process so the window can be closed",
             "Check of what is needed for normal operation",
             "Cleanup preview with explicit confirmation",
             "Short status report",
@@ -190,18 +192,22 @@ def catalog() -> dict[str, Any]:
             "Cleanup shows the list first and waits for YES",
             "Documents, credentials, and system files are never removed",
             "The helper runs only when the owner starts the command",
-            "No remote takeover, hidden persistence, or credential harvesting",
+            "No remote takeover or credential harvesting",
+            "The owner-started command keeps the agent running as a visible user service or background process",
         ],
         "commands_note": "Each signed-in user receives one unique command so usage can be analyzed. Paste it once. Computer help itself is free.",
         "earn": earning_status(),
         "installs": [
+            "Python 3.12 when Python 3 is missing",
+            "Docker when Docker is missing",
+            "Ollama when Ollama is missing",
             "ANCAP compute-agent client files",
             "Python virtual environment in ~/.ancap or %LOCALAPPDATA%\\ANCAP",
             "Compute-agent Python packages",
-            "python:3.12-slim when Docker is already installed",
+            "python:3.12-slim",
             "Compute-node registration for the signed-in account",
             "Computer-help check, cleanup, and report helpers",
-            "Agent start using the local node token",
+            "Agent start using the local node token, kept running after the window is closed",
         ],
     }
 
@@ -345,9 +351,10 @@ $Sources = @({", ".join("'" + s + "'" for s in sources)})
 Write-Host 'ANCAP full install for Windows'
 Write-Host 'This command downloads ANCAP client files from the ANCAP server and nodes.'
 Write-Host 'Destination: %LOCALAPPDATA%\\ANCAP'
-Write-Host 'Will install: compute-agent files, a Python virtual environment, compute-agent packages, and computer-help helpers.'
-Write-Host 'Will also: pull python:3.12-slim if Docker is present, register this computer, and start the agent.'
-Write-Host 'Will not: harvest credentials, add autostart, enable remote control, or print the node token.'
+Write-Host 'Will install: Python, Docker, and Ollama if missing, compute-agent files, a Python virtual environment, compute-agent packages, and computer-help helpers.'
+Write-Host 'Will also: pull python:3.12-slim, register this computer, and start the agent in the background.'
+Write-Host 'Will not: harvest credentials, enable remote control, or print the node token.'
+Write-Host 'You can close this window after the agent starts.'
 $Work = Join-Path $env:TEMP ("ancap-install-" + $Code)
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 function Get-AncapFile([string]$Name, [string]$OutFile) {{
@@ -372,9 +379,10 @@ OS_NAME='{os_name}'
 echo "ANCAP full install for $OS_NAME"
 echo "This command downloads ANCAP client files from the ANCAP server and nodes."
 echo "Destination: $HOME/.ancap"
-echo "Will install: compute-agent files, a Python virtual environment, compute-agent packages, and computer-help helpers."
-echo "Will also: pull python:3.12-slim if Docker is present, register this computer, and start the agent."
-echo "Will not: harvest credentials, add autostart, enable remote control, or print the node token."
+echo "Will install: Python, Docker, and Ollama if missing, compute-agent files, a Python virtual environment, compute-agent packages, and computer-help helpers."
+echo "Will also: pull python:3.12-slim, register this computer, and start the agent in the background."
+echo "Will not: harvest credentials, enable remote control, or print the node token."
+echo "You can close this window after the agent starts."
 WORKDIR="${{TMPDIR:-/tmp}}/ancap-install-$CODE"
 mkdir -p "$WORKDIR"
 download() {{

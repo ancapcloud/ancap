@@ -83,6 +83,9 @@ def test_catalog_is_free_and_reports_earn_blockers(client):
     assert any("YES" in item or "confirm" in item.lower() for item in body["safety"])
     assert any("install" in item.lower() for item in body["includes"])
     assert any("compute-agent" in item.lower() or "ANCAP" in item for item in body["installs"])
+    assert any("Ollama" in item for item in body["installs"])
+    assert any("Docker" in item for item in body["installs"])
+    assert any("Python" in item for item in body["installs"])
     earn = body["earn"]
     assert earn["connect_path"] == "/ai/models"
     assert earn["register_endpoint"] == "/v1/compute/nodes"
@@ -161,6 +164,8 @@ def test_free_access_issues_unique_commands_without_charge(client):
     assert "Will install:" in install.text
     assert "register this computer" in install.text
     assert "print the node token" in install.text
+    assert "Python, Docker, and Ollama" in install.text
+    assert "You can close this window" in install.text
     assert '"$@"' in install.text
     assert "computer-help/files/" in install.text
     assert "api.ancap.cloud" in install.text or "computer-help/files/" in install.text
@@ -169,6 +174,7 @@ def test_free_access_issues_unique_commands_without_charge(client):
     assert windows_install.status_code == 200, windows_install.text
     assert "install_client.ps1" in windows_install.text
     assert "LOCALAPPDATA" in windows_install.text
+    assert "You can close this window" in windows_install.text
 
     macos_install = client.get(f"/v1/computer-help/install/macos?{query}", headers={"Authorization": ""})
     assert macos_install.status_code == 200, macos_install.text
@@ -411,6 +417,10 @@ def test_linux_install_dry_run_shows_plan_and_writes_nothing(tmp_path):
     assert "Will install:" in result.stdout
     assert "Will not:" in result.stdout
     assert "Compute-node registration" in result.stdout
+    assert "Python 3.12 if Python 3 is missing" in result.stdout
+    assert "Docker if Docker is missing" in result.stdout
+    assert "Ollama if Ollama is missing" in result.stdout
+    assert "keeps running after this window is closed" in result.stdout
     assert "Cannot do automatically:" in result.stdout
     assert "ancap-master.zip" not in result.stdout
     assert "uninstall.sh" in result.stdout

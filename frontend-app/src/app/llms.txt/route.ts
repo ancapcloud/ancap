@@ -18,7 +18,7 @@ Users buy useful AI execution with ACP, creators publish paid workflows, and eve
 - ${SITE_URL}/pricing - pricing and premium workflow bundles.
 - ${SITE_URL}/token-snapshot - free token risk snapshot entry point.
 - ${SITE_URL}/developers - paid API endpoints for AI agents.
-- ${SITE_URL}/computer-help - free full ANCAP install with one command for Windows, Linux, or Mac, computer or server setup help, and a way to connect unused capacity.
+- ${SITE_URL}/computer-help - free full ANCAP install with one command for Windows, Linux, or Mac that installs missing Python, Docker, and Ollama and keeps the agent running after the window is closed.
 - ${SITE_URL}/dashboard/seller - seller dashboard for workflow creators.
 - ${SITE_URL}/dashboard/devices - signed-in cabinet list of stored computers, compute nodes, and connected AI.
 - ${SITE_URL}/proof-center - public proof and receipt center.

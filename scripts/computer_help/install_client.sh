@@ -35,6 +35,9 @@ fi
 DEST="${HOME}/.ancap"
 AUTOSTART_LINUX="${HOME}/.config/autostart/ancap-start-agent.desktop"
 AUTOSTART_MACOS="${HOME}/Library/LaunchAgents/cloud.ancap.start-agent.plist"
+SYSTEMD_USER_UNIT="${HOME}/.config/systemd/user/ancap-agent.service"
+AGENT_LOG="${DEST}/agent.log"
+AGENT_PID="${DEST}/agent.pid"
 
 fail() {
   echo "ANCAP install failed: $*" >&2
@@ -42,7 +45,309 @@ fail() {
 }
 
 progress() {
-  echo "[$1/8] $2"
+  echo "[$1/9] $2"
+}
+
+refresh_path() {
+  hash -r 2>/dev/null || true
+  export PATH="/usr/local/bin:/opt/homebrew/bin:${HOME}/.local/bin:${HOME}/.docker/bin:${PATH}"
+}
+
+run_root() {
+  if [[ "$(id -u)" -eq 0 ]]; then
+    "$@"
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo "$@"
+  else
+    return 1
+  fi
+}
+
+have_python() {
+  command -v python3.12 >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1
+}
+
+select_python() {
+  PYTHON=""
+  if command -v python3.12 >/dev/null 2>&1; then
+    PYTHON="python3.12"
+  elif command -v python3 >/dev/null 2>&1; then
+    PYTHON="python3"
+  fi
+}
+
+ensure_brew() {
+  refresh_path
+  if command -v brew >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "Homebrew is missing. Installing it so Python, Docker, and Ollama can be installed."
+  NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+  refresh_path
+  command -v brew >/dev/null 2>&1
+}
+
+ensure_python() {
+  refresh_path
+  if have_python; then
+    select_python
+    return 0
+  fi
+  echo "Python 3 is missing. Installing Python 3.12."
+  if [[ "$OS_NAME" == "macos" ]]; then
+    ensure_brew || return 1
+    brew install python@3.12
+  elif command -v apt-get >/dev/null 2>&1; then
+    run_root apt-get update
+    run_root apt-get install -y python3.12 python3.12-venv python3-pip curl || \
+      run_root apt-get install -y python3 python3-venv python3-pip curl
+  elif command -v dnf >/dev/null 2>&1; then
+    run_root dnf install -y python3.12 python3-pip curl || run_root dnf install -y python3 python3-pip curl
+  elif command -v yum >/dev/null 2>&1; then
+    run_root yum install -y python3 python3-pip curl
+  elif command -v pacman >/dev/null 2>&1; then
+    run_root pacman -Sy --noconfirm python python-pip curl
+  elif command -v zypper >/dev/null 2>&1; then
+    run_root zypper --non-interactive install python3 python3-pip curl
+  else
+    return 1
+  fi
+  refresh_path
+  select_python
+  [[ -n "$PYTHON" ]]
+}
+
+docker_ready() {
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    return 0
+  fi
+  if command -v docker >/dev/null 2>&1 && run_root docker info >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
+}
+
+start_docker_daemon() {
+  if docker_ready; then
+    return 0
+  fi
+  run_root systemctl enable --now docker >/dev/null 2>&1 || true
+  run_root service docker start >/dev/null 2>&1 || true
+  if ! docker_ready && command -v dockerd >/dev/null 2>&1; then
+    run_root mkdir -p /var/run
+    run_root sh -c 'nohup dockerd >/tmp/ancap-dockerd.log 2>&1 &'
+  fi
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    if docker_ready; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+ensure_docker() {
+  refresh_path
+  if docker_ready; then
+    grant_docker_access
+    return 0
+  fi
+  echo "Docker is missing or not running. Installing Docker."
+  if [[ "$OS_NAME" == "macos" ]]; then
+    ensure_brew || return 1
+    brew install --cask docker || true
+    open -a Docker >/dev/null 2>&1 || true
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      refresh_path
+      if docker_ready; then
+        return 0
+      fi
+      sleep 3
+    done
+  else
+    if ! command -v docker >/dev/null 2>&1; then
+      if command -v apt-get >/dev/null 2>&1; then
+        run_root apt-get update || true
+        run_root apt-get install -y docker.io || true
+      fi
+    fi
+    if ! command -v docker >/dev/null 2>&1; then
+      curl -fsSL https://get.docker.com | run_root sh || return 1
+    fi
+    start_docker_daemon || true
+    grant_docker_access
+  fi
+  refresh_path
+  docker_ready || command -v docker >/dev/null 2>&1
+}
+
+ensure_ollama() {
+  refresh_path
+  if command -v ollama >/dev/null 2>&1; then
+    start_ollama || true
+    return 0
+  fi
+  echo "Ollama is missing. Installing Ollama."
+  if [[ "$OS_NAME" != "macos" ]]; then
+    if ! command -v zstd >/dev/null 2>&1; then
+      if command -v apt-get >/dev/null 2>&1; then
+        run_root apt-get install -y zstd || true
+      elif command -v dnf >/dev/null 2>&1; then
+        run_root dnf install -y zstd || true
+      elif command -v yum >/dev/null 2>&1; then
+        run_root yum install -y zstd || true
+      elif command -v pacman >/dev/null 2>&1; then
+        run_root pacman -Sy --noconfirm zstd || true
+      elif command -v zypper >/dev/null 2>&1; then
+        run_root zypper --non-interactive install zstd || true
+      fi
+    fi
+  fi
+  if [[ "$OS_NAME" == "macos" ]] && command -v brew >/dev/null 2>&1; then
+    brew install ollama || curl -fsSL https://ollama.com/install.sh | sh
+  else
+    curl -fsSL https://ollama.com/install.sh | sh
+  fi
+  refresh_path
+  if command -v ollama >/dev/null 2>&1; then
+    start_ollama || true
+    return 0
+  fi
+  return 1
+}
+
+grant_docker_access() {
+  if [[ "$(id -u)" -eq 0 ]]; then
+    return 0
+  fi
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    return 0
+  fi
+  run_root usermod -aG docker "$(id -un)" >/dev/null 2>&1 || true
+  if ! command -v setfacl >/dev/null 2>&1; then
+    if command -v apt-get >/dev/null 2>&1; then
+      run_root apt-get install -y acl >/dev/null 2>&1 || true
+    elif command -v dnf >/dev/null 2>&1; then
+      run_root dnf install -y acl >/dev/null 2>&1 || true
+    elif command -v yum >/dev/null 2>&1; then
+      run_root yum install -y acl >/dev/null 2>&1 || true
+    fi
+  fi
+  if command -v setfacl >/dev/null 2>&1 && [[ -S /var/run/docker.sock ]]; then
+    run_root setfacl -m "u:$(id -un):rw" /var/run/docker.sock >/dev/null 2>&1 || true
+  fi
+}
+
+run_docker() {
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    docker "$@"
+  elif command -v sg >/dev/null 2>&1 && sg docker -c "docker info" >/dev/null 2>&1; then
+    sg docker -c "docker $(printf '%q ' "$@")"
+  else
+    run_root docker "$@"
+  fi
+}
+
+ollama_ready() {
+  command -v ollama >/dev/null 2>&1 && curl -fsS --max-time 2 http://127.0.0.1:11434/api/tags >/dev/null 2>&1
+}
+
+start_ollama() {
+  refresh_path
+  if ollama_ready; then
+    return 0
+  fi
+  if [[ "$OS_NAME" == "macos" ]]; then
+    open -a Ollama >/dev/null 2>&1 || true
+  else
+    run_root systemctl enable --now ollama >/dev/null 2>&1 || true
+    run_root service ollama start >/dev/null 2>&1 || true
+  fi
+  if ! ollama_ready && command -v ollama >/dev/null 2>&1; then
+    nohup ollama serve >/tmp/ancap-ollama.log 2>&1 &
+  fi
+  local i
+  for i in 1 2 3 4 5 6 7 8; do
+    if ollama_ready; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+stop_agent() {
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user stop ancap-agent.service >/dev/null 2>&1 || true
+    systemctl --user disable ancap-agent.service >/dev/null 2>&1 || true
+  fi
+  if [[ "$OS_NAME" == "macos" ]]; then
+    launchctl unload "$AUTOSTART_MACOS" >/dev/null 2>&1 || true
+  fi
+  if [[ -f "$AGENT_PID" ]]; then
+    local pid
+    pid="$(cat "$AGENT_PID" 2>/dev/null || true)"
+    if [[ -n "$pid" ]]; then
+      kill "$pid" >/dev/null 2>&1 || true
+    fi
+    rm -f "$AGENT_PID"
+  fi
+}
+
+start_agent_background() {
+  mkdir -p "$DEST"
+  if [[ "$OS_NAME" == "macos" ]]; then
+    mkdir -p "${HOME}/Library/LaunchAgents"
+    cat >"$AUTOSTART_MACOS" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>cloud.ancap.start-agent</string>
+  <key>ProgramArguments</key>
+  <array><string>$DEST/start-agent.sh</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>$AGENT_LOG</string>
+  <key>StandardErrorPath</key><string>$AGENT_LOG</string>
+</dict>
+</plist>
+EOF
+    launchctl unload "$AUTOSTART_MACOS" >/dev/null 2>&1 || true
+    launchctl load "$AUTOSTART_MACOS"
+    echo "ANCAP agent is running as a macOS LaunchAgent. You can close this window."
+    return 0
+  fi
+  if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+    mkdir -p "${HOME}/.config/systemd/user"
+    cat >"$SYSTEMD_USER_UNIT" <<EOF
+[Unit]
+Description=ANCAP compute agent
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=$DEST
+ExecStart=$DEST/start-agent.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+    systemctl --user daemon-reload
+    systemctl --user enable --now ancap-agent.service
+    if command -v loginctl >/dev/null 2>&1; then
+      loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || run_root loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || true
+    fi
+    echo "ANCAP agent is running as a systemd user service. You can close this window."
+    return 0
+  fi
+  setsid bash "$DEST/start-agent.sh" </dev/null >>"$AGENT_LOG" 2>&1 &
+  echo $! >"$AGENT_PID"
+  echo "ANCAP agent is running in the background. You can close this window."
 }
 
 agent_api() {
@@ -88,8 +393,8 @@ echo "========================================"
 if [[ "$UNINSTALL" -eq 1 ]]; then
   echo "ANCAP uninstall plan for ${OS_NAME}"
   echo "Will remove: ${DEST}"
-  echo "Will also remove autostart files created by this installer, if they exist."
-  echo "Will not remove documents, credentials, or files outside the ANCAP folder."
+  echo "Will also stop the ANCAP agent service and remove autostart files created by this installer, if they exist."
+  echo "Will not remove documents, credentials, Python, Docker, Ollama, or files outside the ANCAP folder."
   if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "Dry run only. Nothing was removed."
     exit 0
@@ -98,8 +403,9 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
     echo "Uninstall cancelled. Re-run with --uninstall --confirm YES." >&2
     exit 3
   fi
+  stop_agent
   rm -rf "$DEST"
-  rm -f "$AUTOSTART_LINUX" "$AUTOSTART_MACOS"
+  rm -f "$AUTOSTART_LINUX" "$AUTOSTART_MACOS" "$SYSTEMD_USER_UNIT"
   echo "ANCAP uninstall finished successfully."
   echo "Removed ${DEST}."
   exit 0
@@ -109,23 +415,25 @@ PLAN=$(cat <<EOF
 ANCAP install plan for ${OS_NAME}
 Destination: ${DEST}
 Will install:
+  - Python 3.12 if Python 3 is missing
+  - Docker if Docker is missing
+  - Ollama if Ollama is missing
   - ANCAP client files downloaded from the ANCAP server and nodes
   - Python virtual environment in ${DEST}/.venv
   - Compute-agent packages from requirements-compute-agent.txt
   - Computer-help check, cleanup, and report helpers
-  - python:3.12-slim when Docker is already installed
+  - python:3.12-slim after Docker is available
   - Compute-node registration for the signed-in account
-  - Agent start using the node token stored only in ${DEST}
+  - A user service or background process so the agent keeps running after this window is closed
   - uninstall.sh so you can remove this install later
 Will not:
   - Read wallet seeds, SSH keys, browser passwords, or other credentials
-  - Add autostart unless you later pass --enable-autostart YES
-  - Add hidden services or remote control
+  - Add remote control
   - Print or publish the node token
 Cannot do automatically:
-  - Install Python if no Python 3 is present
-  - Install Docker Desktop or Docker Engine
-  - Install optional Ollama or download a local model
+  - Finish if the operating system refuses admin or sudo rights for Python or Docker
+  - Finish Docker Desktop first-run or a required reboot on some Macs
+  - Download a local model until the owner later requests that model
 EOF
 )
 printf '%s\n' "$PLAN"
@@ -140,11 +448,6 @@ if [[ -n "$CONFIRM" && "$CONFIRM" != "YES" ]]; then
   exit 3
 fi
 
-if [[ -n "$ENABLE_AUTOSTART" && "$ENABLE_AUTOSTART" != "YES" ]]; then
-  echo "Autostart was not added. Confirmation phrase must be YES." >&2
-  exit 3
-fi
-
 if [[ -z "$API" || -z "$CODE" || -z "$TOKEN" ]]; then
   fail "This installer is missing the personal ANCAP code or token."
 fi
@@ -153,27 +456,35 @@ if [[ -z "$SOURCES" ]]; then
   SOURCES="$API"
 fi
 
-progress 1 "Checking Python and download tools"
-PYTHON=""
-if command -v python3.12 >/dev/null 2>&1; then
-  PYTHON="python3.12"
-elif command -v python3 >/dev/null 2>&1; then
-  PYTHON="python3"
-  echo "Python 3.12 is recommended. Continuing with $($PYTHON --version 2>/dev/null || echo python3)."
-else
-  fail "Python 3 is required. Install Python 3.12, then run this installer again."
+progress 1 "Installing Python, Docker, and Ollama if they are missing"
+if ! command -v curl >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    run_root apt-get update && run_root apt-get install -y curl || true
+  fi
 fi
 if ! command -v curl >/dev/null 2>&1; then
   fail "curl is required to download ANCAP files."
 fi
-if ! command -v docker >/dev/null 2>&1; then
-  echo "Docker is not installed. The ANCAP client and agent will still start. Isolated compute jobs need Docker later."
+ensure_python || fail "Python 3 could not be installed automatically on this machine."
+if [[ -z "${PYTHON:-}" ]]; then
+  select_python
+fi
+echo "Using $($PYTHON --version 2>/dev/null || echo "$PYTHON")."
+if ensure_docker; then
+  echo "Docker is available."
+else
+  echo "Docker could not be installed or started automatically. Isolated compute jobs need Docker."
+fi
+if ensure_ollama; then
+  echo "Ollama is available."
+else
+  echo "Ollama could not be installed automatically. Local models need Ollama later."
 fi
 
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/ancap-install-${CODE}.XXXXXX")"
 cleanup() { rm -rf "$WORKDIR"; }
 trap cleanup EXIT
-trap 'echo "ANCAP install failed. No autostart was added unless you confirmed YES." >&2' ERR
+trap 'echo "ANCAP install failed." >&2' ERR
 
 download() {
   local name="$1"
@@ -298,28 +609,39 @@ done
 DEST="${HOME}/.ancap"
 echo "ANCAP uninstall plan"
 echo "Will remove: ${DEST}"
-echo "Will also remove autostart files created by the ANCAP installer, if they exist."
-echo "Will not remove documents, credentials, or files outside the ANCAP folder."
+echo "Will also stop the ANCAP agent service and remove autostart files created by the ANCAP installer, if they exist."
+echo "Will not remove documents, credentials, Python, Docker, Ollama, or files outside the ANCAP folder."
 if [[ "$CONFIRM" != "YES" ]]; then
   echo "Uninstall cancelled. Re-run with --confirm YES." >&2
   exit 3
 fi
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl --user stop ancap-agent.service >/dev/null 2>&1 || true
+  systemctl --user disable ancap-agent.service >/dev/null 2>&1 || true
+fi
+launchctl unload "${HOME}/Library/LaunchAgents/cloud.ancap.start-agent.plist" >/dev/null 2>&1 || true
+if [[ -f "${DEST}/agent.pid" ]]; then
+  kill "$(cat "${DEST}/agent.pid")" >/dev/null 2>&1 || true
+fi
 rm -rf "$DEST"
 rm -f "${HOME}/.config/autostart/ancap-start-agent.desktop"
 rm -f "${HOME}/Library/LaunchAgents/cloud.ancap.start-agent.plist"
+rm -f "${HOME}/.config/systemd/user/ancap-agent.service"
 echo "ANCAP uninstall finished successfully."
 EOF
 chmod +x "$DEST/uninstall.sh"
 
-progress 7 "Preparing Docker, registering this computer, and starting the agent"
+progress 7 "Preparing Docker image and registering this computer"
 if command -v docker >/dev/null 2>&1; then
-  if docker pull python:3.12-slim; then
+  start_docker_daemon || true
+  grant_docker_access
+  if run_docker pull python:3.12-slim; then
     echo "Pulled python:3.12-slim."
   else
     echo "Docker is installed, but python:3.12-slim could not be pulled. Isolated compute jobs need that image."
   fi
 else
-  echo "Docker is not installed. The ANCAP client and agent will still start. Isolated compute jobs need Docker later."
+  echo "Docker is not available. The ANCAP client and agent will still start. Isolated compute jobs need Docker."
 fi
 
 AGENT_API="$(agent_api)"
@@ -365,42 +687,13 @@ print(f"Registered compute node {node_id}")
 PY
 fi
 
-progress 8 "Finishing"
-if [[ "$ENABLE_AUTOSTART" == "YES" ]]; then
-  if [[ "$OS_NAME" == "macos" ]]; then
-    mkdir -p "${HOME}/Library/LaunchAgents"
-    cat >"$AUTOSTART_MACOS" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>cloud.ancap.start-agent</string>
-  <key>ProgramArguments</key>
-  <array><string>$DEST/start-agent.sh</string></array>
-  <key>RunAtLoad</key><true/>
-</dict>
-</plist>
-EOF
-    echo "Autostart added at $AUTOSTART_MACOS after explicit YES."
-  else
-    mkdir -p "${HOME}/.config/autostart"
-    cat >"$AUTOSTART_LINUX" <<EOF
-[Desktop Entry]
-Type=Application
-Name=ANCAP start agent
-Exec=$DEST/start-agent.sh
-X-GNOME-Autostart-enabled=true
-EOF
-    echo "Autostart added at $AUTOSTART_LINUX after explicit YES."
-  fi
-else
-  echo "Autostart was not added. Re-run with --enable-autostart YES if you want it."
-fi
+progress 8 "Starting the agent so it keeps running after this window is closed"
+start_agent_background
 
+progress 9 "Finishing"
 echo "ANCAP install finished successfully."
 echo "Installed in $DEST"
 echo "The node token stays in $DEST/node.env and is not printed."
+echo "The agent keeps running if you close this window."
 echo "To uninstall later: bash $DEST/uninstall.sh --confirm YES"
 bash "$DEST/helper.sh" --api "$API" --code "$CODE" --token "$TOKEN" --os "$OS_NAME" --target computer
-echo "Starting the ANCAP agent. Keep this window open."
-exec bash "$DEST/start-agent.sh"
