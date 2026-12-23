@@ -21,6 +21,8 @@ def clear_rate_limit_state() -> None:
 def get_request_ip(request: Request) -> str:
     return (
         (request.headers.get("cf-connecting-ip") or "").split(",")[0].strip()
+        or (request.headers.get("true-client-ip") or "").split(",")[0].strip()
+        or (request.headers.get("x-real-ip") or "").split(",")[0].strip()
         or (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
         or (request.client.host if request.client else "")
         or "unknown"
