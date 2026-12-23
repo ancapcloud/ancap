@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("guest can open computer help and see the 1 EUR price", async ({ page }) => {
+test("guest can open computer help and see the free install path", async ({ page }) => {
   await page.route("**/v1/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/users/me")) return route.fulfill({ status: 401, json: {} });
@@ -8,9 +8,20 @@ test("guest can open computer help and see the 1 EUR price", async ({ page }) =>
       return route.fulfill({
         json: {
           title: "Computer and server help",
-          price_eur: "1.00",
-          charge_acp: "100.00",
+          free: true,
+          price_eur: "0.00",
+          charge_acp: "0.00",
           accounting_rate: "1 EUR = 100 ACP",
+          earn: {
+            connect_path: "/ai/models",
+            register_endpoint: "/v1/compute/nodes",
+            ff_compute_orders: false,
+            ff_ai_paid_calls: false,
+            node_registration_available: true,
+            paid_compute_orders_available: false,
+            blockers: ["Paid compute orders are off because FF_COMPUTE_ORDERS is false."],
+            note: "This page does not invent payouts.",
+          },
         },
       });
     }
@@ -20,6 +31,10 @@ test("guest can open computer help and see the 1 EUR price", async ({ page }) =>
   const cookies = page.getByRole("button", { name: "Necessary only", exact: true });
   if (await cookies.isVisible().catch(() => false)) await cookies.click();
   await expect(page.getByRole("heading", { name: "Computer and server help" })).toBeVisible();
+  await expect(page.getByText("Free: a full ANCAP install")).toBeVisible();
   await expect(page.getByText("1 EUR = 100 ACP")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Sign in to pay" })).toHaveAttribute("href", "/login?next=/computer-help");
+  await expect(page.getByRole("link", { name: "Sign in to get commands" })).toHaveAttribute("href", "/login?next=/computer-help");
+  await expect(page.getByRole("heading", { name: "Connect this computer and earn from unused capacity" })).toBeVisible();
+  await expect(page.getByText("FF_COMPUTE_ORDERS = false")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open computer connection" })).toHaveAttribute("href", "/ai/models");
 });

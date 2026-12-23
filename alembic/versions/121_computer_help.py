@@ -1,4 +1,4 @@
-"""Paid computer and server help orders, commands, usage, and reports.
+"""Computer and server help access, commands, usage, and reports.
 
 Revision ID: 121_computer_help
 Revises: 120_home_chat_quotas

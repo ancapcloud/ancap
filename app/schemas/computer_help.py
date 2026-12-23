@@ -1,4 +1,4 @@
-"""Paid computer and server help schemas."""
+"""Free computer and server help schemas."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -7,9 +7,21 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
+class ComputerHelpEarnPublic(BaseModel):
+    connect_path: str
+    register_endpoint: str
+    ff_compute_orders: bool
+    ff_ai_paid_calls: bool
+    node_registration_available: bool
+    paid_compute_orders_available: bool
+    blockers: list[str]
+    note: str
+
+
 class ComputerHelpCatalogPublic(BaseModel):
     title: str
     summary: str
+    free: bool = True
     price_eur: str
     charge_acp: str
     accounting_rate: str
@@ -17,6 +29,7 @@ class ComputerHelpCatalogPublic(BaseModel):
     safety: list[str]
     commands_note: str
     installs: list[str] = []
+    earn: ComputerHelpEarnPublic
 
 
 class ComputerHelpOrderCreate(BaseModel):
@@ -119,10 +132,12 @@ class ComputerHelpUsagePublic(BaseModel):
 
 
 class ComputerHelpMePublic(BaseModel):
-    paid: bool
+    has_access: bool
+    paid: bool = False
     latest_order: ComputerHelpOrderPublic | None
     latest_report: ComputerHelpReportPublic | None
     usage: list[ComputerHelpUsagePublic]
+    earn: ComputerHelpEarnPublic
 
 
 class ComputerHelpManifestPublic(BaseModel):

@@ -4250,9 +4250,9 @@ class ComputerHelpOrder(Base):
     paid_at = Column(DateTime(timezone=True), nullable=True)
     __table_args__ = (
         CheckConstraint("target IN ('computer', 'server')", name="ck_computer_help_order_target"),
-        CheckConstraint("status IN ('paid', 'failed')", name="ck_computer_help_order_status"),
-        CheckConstraint("price_eur = 1.00", name="ck_computer_help_order_price_eur"),
-        CheckConstraint("charge_acp = 100.00", name="ck_computer_help_order_charge_acp"),
+        CheckConstraint("status IN ('active', 'paid', 'failed')", name="ck_computer_help_order_status"),
+        CheckConstraint("price_eur >= 0", name="ck_computer_help_order_price_eur"),
+        CheckConstraint("charge_acp >= 0", name="ck_computer_help_order_charge_acp"),
         CheckConstraint("status <> 'paid' OR paid_at IS NOT NULL", name="ck_computer_help_order_paid_at"),
     )
 

@@ -10,10 +10,10 @@ import { computerHelp } from "@/lib/api";
 const copy = {
   ru: {
     title: "Помощь с компьютером и сервером",
-    lead: "Платная функция: полная установка ANCAP на компьютер или сервер, проверка того, что нужно для нормальной работы, очистка и краткий отчёт. Цена 1 EUR = 100 ACP.",
-    pay: "Оплатить 1 EUR (100 ACP)",
-    paying: "Оплата…",
-    signIn: "Войти, чтобы оплатить",
+    lead: "Бесплатно: полная установка ANCAP на компьютер или сервер, проверка того, что нужно для нормальной работы, очистка и краткий отчёт. На остальной платформе по-прежнему 1 EUR = 100 ACP.",
+    start: "Получить бесплатные команды",
+    starting: "Выдаём команды…",
+    signIn: "Войти, чтобы получить команды",
     computer: "Компьютер",
     server: "Сервер",
     commands: "Ваши команды и установщики",
@@ -28,13 +28,23 @@ const copy = {
     report: "Последний отчёт",
     usage: "Использование",
     safety: "Установка сначала показывает, что будет установлено. Очистка сначала показывает список и ждёт YES. Документы и учётные данные не читаются и не удаляются. Автозапуск и удалённое управление не добавляются.",
+    earn: "Подключить этот компьютер и получать доход с неиспользуемой мощности",
+    earnLead: "После установки откройте существующий путь ANCAP для вычислительных узлов. Страница не обещает выплат: доход появляется только если существующий рынок запишет проверенную работу.",
+    earnOpen: "Открыть подключение компьютера",
+    flags: "Текущие флаги",
+    computeOn: "Платные вычислительные заказы включены.",
+    computeOff: "Платные вычислительные заказы выключены: FF_COMPUTE_ORDERS = false.",
+    aiOn: "Платные вызовы AI включены.",
+    aiOff: "Платные вызовы AI выключены: FF_AI_PAID_CALLS = false.",
+    registerOk: "Регистрация узла доступна. Владелец может подключить компьютер даже если платные заказы выключены.",
+    noPayout: "Выплаты не обещаются и не начисляются этой страницей.",
   },
   en: {
     title: "Computer and server help",
-    lead: "Paid extra: a full ANCAP install on a computer or server, a check of what normal operation needs, cleanup, and a short status report. Price 1 EUR = 100 ACP.",
-    pay: "Pay 1 EUR (100 ACP)",
-    paying: "Paying…",
-    signIn: "Sign in to pay",
+    lead: "Free: a full ANCAP install on a computer or server, a check of what normal operation needs, cleanup, and a short status report. The rest of the platform still uses 1 EUR = 100 ACP.",
+    start: "Get free install commands",
+    starting: "Issuing commands…",
+    signIn: "Sign in to get commands",
     computer: "Computer",
     server: "Server",
     commands: "Your commands and installers",
@@ -49,6 +59,16 @@ const copy = {
     report: "Latest report",
     usage: "Usage",
     safety: "The install prints what will be installed first. Cleanup shows the list first and waits for YES. Documents and credentials are not read or deleted. Autostart and remote takeover are not added.",
+    earn: "Connect this computer and earn from unused capacity",
+    earnLead: "After install, open the existing ANCAP compute-node flow. This page does not promise payouts. Earnings appear only if the existing marketplace records verified work.",
+    earnOpen: "Open computer connection",
+    flags: "Current flags",
+    computeOn: "Paid compute orders are on.",
+    computeOff: "Paid compute orders are off: FF_COMPUTE_ORDERS = false.",
+    aiOn: "Paid AI calls are on.",
+    aiOff: "Paid AI calls are off: FF_AI_PAID_CALLS = false.",
+    registerOk: "Node registration is available. The owner can connect the computer even if paid orders are off.",
+    noPayout: "This page does not invent or issue payouts.",
   },
 } as const;
 
@@ -62,10 +82,12 @@ export default function ComputerHelpPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [me, setMe] = useState<any>(null);
+  const [catalog, setCatalog] = useState<any>(null);
   const [check, setCheck] = useState<any>(null);
   const [cleanup, setCleanup] = useState<any>(null);
 
   async function refresh() {
+    setCatalog(await computerHelp.catalog());
     if (!isAuthenticated) return;
     setMe(await computerHelp.me());
   }
@@ -74,14 +96,14 @@ export default function ComputerHelpPage() {
     void refresh().catch((err) => setError(err instanceof Error ? err.message : "Failed to load"));
   }, [isAuthenticated]);
 
-  async function pay() {
+  async function startHelp() {
     setBusy(true);
     setError("");
     try {
-      await computerHelp.order({ confirm_charge: true, target });
+      await computerHelp.order({ target });
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Payment failed");
+      setError(err instanceof Error ? err.message : "Could not issue commands");
     } finally {
       setBusy(false);
     }
@@ -89,6 +111,7 @@ export default function ComputerHelpPage() {
 
   const commands = me?.latest_order?.commands;
   const installers = me?.latest_order?.installers;
+  const earn = me?.earn || catalog?.earn;
 
   async function downloadInstaller(os: "windows" | "linux" | "macos") {
     setError("");
@@ -126,11 +149,11 @@ export default function ComputerHelpPage() {
           <Link href="/login?next=/computer-help" className="mt-6 inline-flex rounded-full bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950">
             {text.signIn}
           </Link>
-        ) : (
-          <button type="button" disabled={busy || isLoading} onClick={() => void pay()} className="mt-6 rounded-full bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-60">
-            {busy ? text.paying : text.pay}
+        ) : !commands ? (
+          <button type="button" disabled={busy || isLoading} onClick={() => void startHelp()} className="mt-6 rounded-full bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950 disabled:opacity-60">
+            {busy ? text.starting : text.start}
           </button>
-        )}
+        ) : null}
 
         {error ? <p className="mt-4 text-amber-200">{error}</p> : null}
 
@@ -176,6 +199,28 @@ export default function ComputerHelpPage() {
             </div>
           </section>
         ) : null}
+
+        <section className="mt-8 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          <h2 className="text-xl font-semibold">{text.earn}</h2>
+          <p className="mt-2 text-sm leading-7 text-white/72">{text.earnLead}</p>
+          <p className="mt-2 text-sm text-white/72">{text.registerOk}</p>
+          {earn ? (
+            <div className="mt-3 space-y-2 text-sm">
+              <p className="font-semibold">{text.flags}</p>
+              <p>{earn.ff_compute_orders ? text.computeOn : text.computeOff}</p>
+              <p>{earn.ff_ai_paid_calls ? text.aiOn : text.aiOff}</p>
+              {(earn.blockers || []).map((item: string) => (
+                <p key={item} className="text-amber-100">{item}</p>
+              ))}
+              <p className="text-white/65">{earn.note || text.noPayout}</p>
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-white/65">{text.noPayout}</p>
+          )}
+          <Link href="/ai/models" className="mt-4 inline-flex rounded-full border border-white/15 px-4 py-2 text-sm">
+            {text.earnOpen}
+          </Link>
+        </section>
 
         {check ? (
           <section className="mt-6 rounded-2xl border border-white/10 p-4 text-sm">

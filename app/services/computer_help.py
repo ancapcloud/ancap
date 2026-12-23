@@ -1,4 +1,4 @@
-"""Paid computer and server help: setup check, confirmed cleanup, status report."""
+"""Free computer and server help: setup check, confirmed cleanup, status report."""
 from __future__ import annotations
 
 import hashlib
@@ -10,32 +10,23 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from fastapi import HTTPException, Request
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.constants import PLATFORM_ACCOUNT_OWNER_ID
+from app.config import get_settings
 from app.db.models import (
     ComputerHelpCommand,
     ComputerHelpOrder,
     ComputerHelpReport,
     ComputerHelpUsage,
     ComputeNode,
-    LedgerEventTypeEnum,
-)
-from app.services.eur_pricing import eur_to_acp
-from app.services.ledger import (
-    append_event,
-    balance_for_account,
-    get_or_create_account,
-    is_ledger_invariant_halted,
-    lock_account_for_spend,
 )
 
-PRICE_EUR = Decimal("1.00")
-CHARGE_ACP = Decimal("100.00")
+PRICE_EUR = Decimal("0.00")
+CHARGE_ACP = Decimal("0.00")
 CONFIRM_PHRASE = "YES"
 SCRIPT_DIR = Path(__file__).resolve().parents[2] / "scripts" / "computer_help"
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -81,6 +72,9 @@ Next steps:
 4. Set ANCAP_NODE_ID and ANCAP_NODE_TOKEN from that page.
 5. Run start-agent.sh on Linux/macOS or start-agent.ps1 on Windows.
 
+Connecting unused capacity uses that same existing node flow. Paid compute
+orders stay behind FF_COMPUTE_ORDERS. This install does not invent payouts.
+
 The install does not store node tokens, wallet seeds, or other credentials.
 It does not add autostart or remote control.
 """
@@ -121,10 +115,39 @@ NEEDED_SERVER = NEEDED_COMPUTER + [
 
 
 def charge_acp() -> Decimal:
-    amount = eur_to_acp(PRICE_EUR)
-    if amount != CHARGE_ACP:
-        raise HTTPException(status_code=500, detail="Computer help price must stay 1 EUR = 100 ACP")
-    return amount
+    return CHARGE_ACP
+
+
+def earning_status() -> dict[str, Any]:
+    settings = get_settings()
+    compute_orders = bool(settings.ff_compute_orders)
+    ai_paid_calls = bool(settings.ff_ai_paid_calls)
+    blockers: list[str] = []
+    if not compute_orders:
+        blockers.append(
+            "Paid compute orders are off because FF_COMPUTE_ORDERS is false. "
+            "The owner can still register the computer and run the public sample, "
+            "but the node cannot take paid marketplace work until that flag is on."
+        )
+    if not ai_paid_calls:
+        blockers.append(
+            "Paid AI workflow calls are off because FF_AI_PAID_CALLS is false. "
+            "That flag is separate from compute-node earning and was left unchanged."
+        )
+    return {
+        "connect_path": "/ai/models",
+        "register_endpoint": "/v1/compute/nodes",
+        "ff_compute_orders": compute_orders,
+        "ff_ai_paid_calls": ai_paid_calls,
+        "node_registration_available": True,
+        "paid_compute_orders_available": compute_orders,
+        "blockers": blockers,
+        "note": (
+            "Connect the computer through the existing ANCAP node flow. "
+            "This page does not invent payouts. Earnings appear only after the "
+            "existing compute marketplace records verified work."
+        ),
+    }
 
 
 def hash_token(token: str) -> str:
@@ -149,8 +172,9 @@ def download_sources(api_base: str) -> list[str]:
 def catalog() -> dict[str, Any]:
     return {
         "title": "Computer and server help",
-        "summary": "Paid full ANCAP install for a computer or server, plus a setup check, safe cleanup preview, and a short status report.",
-        "price_eur": "1.00",
+        "summary": "Free full ANCAP install for a computer or server, plus a setup check, safe cleanup preview, a short status report, and the existing path to connect unused capacity.",
+        "free": True,
+        "price_eur": "0.00",
         "charge_acp": str(charge_acp()),
         "accounting_rate": "1 EUR = 100 ACP",
         "includes": [
@@ -160,6 +184,7 @@ def catalog() -> dict[str, Any]:
             "Check of what is needed for normal operation",
             "Cleanup preview with explicit confirmation",
             "Short status report",
+            "The existing ANCAP node flow to connect this computer and offer unused capacity",
         ],
         "safety": [
             "The install command and installer file print what will be installed before writing files",
@@ -169,7 +194,8 @@ def catalog() -> dict[str, Any]:
             "The helper runs only when the owner starts the command",
             "No remote takeover, hidden persistence, or credential harvesting",
         ],
-        "commands_note": "Each paid order issues a unique command for that signed-in user so usage can be analyzed.",
+        "commands_note": "Each signed-in user receives a unique command so usage can be analyzed. Computer help itself is free.",
+        "earn": earning_status(),
         "installs": [
             "ANCAP compute-agent client files",
             "Python virtual environment in ~/.ancap or %LOCALAPPDATA%\\ANCAP",
@@ -407,12 +433,15 @@ async def resolve_command(session: AsyncSession, *, code: str, token: str) -> Co
     return row
 
 
-async def latest_paid_order(session: AsyncSession, user_id: str) -> ComputerHelpOrder | None:
+async def latest_access_order(session: AsyncSession, user_id: str) -> ComputerHelpOrder | None:
     return (
         await session.execute(
             select(ComputerHelpOrder)
-            .where(ComputerHelpOrder.user_id == user_id, ComputerHelpOrder.status == "paid")
-            .order_by(desc(ComputerHelpOrder.paid_at))
+            .where(
+                ComputerHelpOrder.user_id == user_id,
+                ComputerHelpOrder.status.in_(("active", "paid")),
+            )
+            .order_by(desc(ComputerHelpOrder.created_at))
             .limit(1)
         )
     ).scalar_one_or_none()
@@ -505,63 +534,34 @@ def order_public(order: ComputerHelpOrder, command: ComputerHelpCommand, api_bas
     }
 
 
-async def place_paid_order(
+async def issue_access(
     session: AsyncSession,
     *,
     user_id: str,
     target: str,
-    confirm_charge: bool,
     api_base: str,
 ) -> dict[str, Any]:
-    if not confirm_charge:
-        raise HTTPException(status_code=400, detail="confirm_charge must be true after the user confirms 1 EUR / 100 ACP")
     if target not in {"computer", "server"}:
         raise HTTPException(status_code=400, detail="target must be computer or server")
-    if await is_ledger_invariant_halted(session):
-        raise HTTPException(status_code=503, detail="Ledger invariant violated; operations temporarily blocked")
 
-    amount = charge_acp()
-    user_uuid = UUID(str(user_id))
-    payer = await get_or_create_account(session, "user", user_uuid)
-    await lock_account_for_spend(session, payer.id)
-    platform = await get_or_create_account(session, "system", PLATFORM_ACCOUNT_OWNER_ID)
-    available = (await balance_for_account(session, payer.id, "ACP")).get("ACP") or Decimal("0")
-    if available < amount:
-        raise HTTPException(
-            status_code=402,
-            detail={
-                "message": "Insufficient ACP for computer help",
-                "required": str(amount),
-                "available": str(available),
-                "price_eur": "1.00",
-            },
-        )
+    existing = await latest_access_order(session, user_id)
+    if existing is not None:
+        command = await command_for_order(session, str(existing.id))
+        if command is None:
+            raise HTTPException(status_code=404, detail="Installer command is missing")
+        return order_public(existing, command, api_base)
 
-    event = await append_event(
-        session,
-        LedgerEventTypeEnum.fee,
-        "ACP",
-        amount,
-        src_account_id=payer.id,
-        dst_account_id=platform.id,
-        metadata={
-            "type": "computer_help_order",
-            "user_id": str(user_id),
-            "target": target,
-            "price_eur": "1.00",
-        },
-    )
     now = datetime.now(UTC)
     order = ComputerHelpOrder(
         id=uuid4(),
         user_id=user_id,
         target=target,
-        status="paid",
+        status="active",
         price_eur=PRICE_EUR,
-        charge_acp=amount,
-        ledger_event_id=str(event.id),
+        charge_acp=CHARGE_ACP,
+        ledger_event_id=None,
         created_at=now,
-        paid_at=now,
+        paid_at=None,
     )
     session.add(order)
     await session.flush()
@@ -581,11 +581,11 @@ async def place_paid_order(
     await record_usage(
         session,
         user_id=user_id,
-        action="order_paid",
+        action="access_issued",
         source="site",
         command=command,
         order_id=str(order.id),
-        details={"price_eur": "1.00", "charge_acp": str(amount), "target": target},
+        details={"price_eur": "0.00", "charge_acp": "0.00", "target": target, "free": True},
     )
     return order_public(order, command, api_base)
 
@@ -669,8 +669,13 @@ async def save_report(
     return row
 
 
-async def require_paid_user(session: AsyncSession, user_id: str) -> ComputerHelpOrder:
-    order = await latest_paid_order(session, user_id)
+async def require_access(session: AsyncSession, user_id: str, *, api_base: str = "") -> ComputerHelpOrder:
+    order = await latest_access_order(session, user_id)
+    if order is not None:
+        return order
+    issued = await issue_access(session, user_id=user_id, target="computer", api_base=api_base)
+    order = await latest_access_order(session, user_id)
     if order is None:
-        raise HTTPException(status_code=402, detail="Pay 1 EUR / 100 ACP before using computer help")
+        raise HTTPException(status_code=500, detail="Computer help access could not be issued")
+    _ = issued
     return order

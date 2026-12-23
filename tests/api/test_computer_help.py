@@ -1,4 +1,4 @@
-"""Paid computer and server help."""
+"""Free computer and server help."""
 from __future__ import annotations
 
 import hashlib
@@ -69,71 +69,74 @@ def test_computer_help_routes_registered():
     assert "/v1/computer-help/reports" in paths
 
 
-def test_catalog_price_is_one_euro_and_hundred_acp(client):
+def test_catalog_is_free_and_reports_earn_blockers(client):
     assert eur_to_acp("1.00") == Decimal("100.00")
     res = client.get("/v1/computer-help/catalog", headers={"Authorization": ""})
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["price_eur"] == "1.00"
-    assert body["charge_acp"] == "100.00"
+    assert body["free"] is True
+    assert body["price_eur"] == "0.00"
+    assert body["charge_acp"] == "0.00"
     assert body["accounting_rate"] == "1 EUR = 100 ACP"
+    assert "1 EUR" not in body["summary"]
     assert any("YES" in item or "confirm" in item.lower() for item in body["safety"])
     assert any("install" in item.lower() for item in body["includes"])
     assert any("compute-agent" in item.lower() or "ANCAP" in item for item in body["installs"])
+    earn = body["earn"]
+    assert earn["connect_path"] == "/ai/models"
+    assert earn["register_endpoint"] == "/v1/compute/nodes"
+    assert earn["ff_compute_orders"] is False
+    assert earn["ff_ai_paid_calls"] is False
+    assert earn["node_registration_available"] is True
+    assert earn["paid_compute_orders_available"] is False
+    assert any("FF_COMPUTE_ORDERS" in item for item in earn["blockers"])
+    assert any("FF_AI_PAID_CALLS" in item for item in earn["blockers"])
 
 
-def test_order_requires_auth_and_confirm_and_does_not_charge_on_failure(client):
+def test_order_requires_auth_and_does_not_charge(client):
     user, headers = _register_user(client)
     unauth = client.post(
         "/v1/computer-help/orders",
-        json={"confirm_charge": True, "target": "computer"},
+        json={"target": "computer"},
         headers={"Authorization": ""},
     )
     assert unauth.status_code in (401, 403), unauth.text
 
-    no_confirm = client.post(
+    free = client.post(
         "/v1/computer-help/orders",
-        json={"confirm_charge": False, "target": "computer"},
+        json={"target": "computer"},
         headers=headers,
     )
-    assert no_confirm.status_code == 400, no_confirm.text
+    assert free.status_code == 201, free.text
+    assert free.json()["price_eur"] == "0.00"
+    assert Decimal(free.json()["charge_acp"]) == Decimal("0.00")
+    assert free.json()["status"] == "active"
     assert _user_balance(client, user["id"], headers) == Decimal("0")
 
-    unpaid = client.post(
-        "/v1/computer-help/orders",
-        json={"confirm_charge": True, "target": "computer"},
-        headers=headers,
-    )
-    assert unpaid.status_code == 402, unpaid.text
-    assert _user_balance(client, user["id"], headers) == Decimal("0")
-    me = client.get("/v1/computer-help/me", headers=headers)
-    assert me.status_code == 200, me.text
-    assert me.json()["paid"] is False
-    assert me.json()["latest_order"] is None
+    installer = client.get("/v1/computer-help/installer/linux", headers={"Authorization": ""})
+    assert installer.status_code == 401, installer.text
 
 
-def test_paid_order_issues_unique_commands_and_charges_once(client):
+def test_free_access_issues_unique_commands_without_charge(client):
     user_a, headers_a = _register_user(client)
     user_b, headers_b = _register_user(client)
-    _deposit(client, user_a["id"], headers_a, "150")
-    _deposit(client, user_b["id"], headers_b, "150")
 
     order_a = client.post(
         "/v1/computer-help/orders",
-        json={"confirm_charge": True, "target": "computer"},
+        json={"target": "computer"},
         headers=headers_a,
     )
     order_b = client.post(
         "/v1/computer-help/orders",
-        json={"confirm_charge": True, "target": "server"},
+        json={"target": "server"},
         headers=headers_b,
     )
     assert order_a.status_code == 201, order_a.text
     assert order_b.status_code == 201, order_b.text
     body_a = order_a.json()
     body_b = order_b.json()
-    assert body_a["price_eur"] == "1.00"
-    assert Decimal(body_a["charge_acp"]) == Decimal("100.00")
+    assert body_a["price_eur"] == "0.00"
+    assert Decimal(body_a["charge_acp"]) == Decimal("0.00")
     assert body_a["commands"]["command_code"] != body_b["commands"]["command_code"]
     assert body_a["commands"]["linux"] != body_b["commands"]["linux"]
     assert body_a["installers"]["linux"]["filename"] != body_b["installers"]["linux"]["filename"]
@@ -142,8 +145,8 @@ def test_paid_order_issues_unique_commands_and_charges_once(client):
     assert "computer-help/install/windows" in body_a["commands"]["windows"]
     assert "computer-help/install/linux" in body_a["commands"]["linux"]
     assert "computer-help/install/macos" in body_a["commands"]["macos"]
-    assert _user_balance(client, user_a["id"], headers_a) == Decimal("50.000000000000000000")
-    assert _user_balance(client, user_b["id"], headers_b) == Decimal("50.000000000000000000")
+    assert _user_balance(client, user_a["id"], headers_a) == Decimal("0")
+    assert _user_balance(client, user_b["id"], headers_b) == Decimal("0")
 
     linux = body_a["commands"]["linux"]
     query = linux.split("install/linux?", 1)[1].split("'", 1)[0]
@@ -218,10 +221,12 @@ def test_paid_order_issues_unique_commands_and_charges_once(client):
     me = client.get("/v1/computer-help/me", headers=headers_a)
     assert me.status_code == 200, me.text
     payload = me.json()
-    assert payload["paid"] is True
+    assert payload["has_access"] is True
+    assert payload["paid"] is False
+    assert payload["earn"]["ff_compute_orders"] is False
     assert payload["latest_report"]["id"] == report.json()["id"]
     actions = {row["action"] for row in payload["usage"]}
-    assert "order_paid" in actions
+    assert "access_issued" in actions
     assert "install_download" in actions
     assert "file_download" in actions
     assert "report_submitted" in actions
@@ -234,16 +239,20 @@ def test_paid_order_issues_unique_commands_and_charges_once(client):
 
 def test_site_check_and_cleanup_share_backend_and_require_confirmation(client):
     user, headers = _register_user(client)
-    blocked = client.post("/v1/computer-help/check", json={"target": "computer"}, headers=headers)
-    assert blocked.status_code == 402, blocked.text
+    guest = client.post(
+        "/v1/computer-help/check",
+        json={"target": "computer"},
+        headers={"Authorization": ""},
+    )
+    assert guest.status_code in (401, 403), guest.text
 
-    _deposit(client, user["id"], headers, "100")
-    paid = client.post(
+    enrolled = client.post(
         "/v1/computer-help/orders",
-        json={"confirm_charge": True, "target": "server"},
+        json={"target": "server"},
         headers=headers,
     )
-    assert paid.status_code == 201, paid.text
+    assert enrolled.status_code == 201, enrolled.text
+    assert _user_balance(client, user["id"], headers) == Decimal("0")
 
     check = client.post(
         "/v1/computer-help/check",
@@ -430,10 +439,9 @@ def test_checksums_match_published_install_files():
 
 def test_generated_linux_installer_is_self_contained_and_dry_runs(client, tmp_path):
     user, headers = _register_user(client)
-    _deposit(client, user["id"], headers, "100")
     order = client.post(
         "/v1/computer-help/orders",
-        json={"confirm_charge": True, "target": "computer"},
+        json={"target": "computer"},
         headers=headers,
     )
     assert order.status_code == 201, order.text

@@ -1,4 +1,4 @@
-"""Paid computer and server help HTTP surface."""
+"""Free computer and server help HTTP surface."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -53,11 +53,10 @@ async def create_computer_help_order(
     session: DbSession,
     user_id: str = Depends(require_auth),
 ):
-    raw = await svc.place_paid_order(
+    raw = await svc.issue_access(
         session,
         user_id=user_id,
         target=body.target,
-        confirm_charge=body.confirm_charge,
         api_base=svc.public_api_base(request),
     )
     return ComputerHelpOrderPublic(**raw)
@@ -69,14 +68,10 @@ async def computer_help_me(
     session: DbSession,
     user_id: str = Depends(require_auth),
 ):
-    order = await svc.latest_paid_order(session, user_id)
-    latest_order = None
-    if order is not None:
-        command = await svc.command_for_order(session, str(order.id))
-        if command is not None:
-            latest_order = ComputerHelpOrderPublic(
-                **svc.order_public(order, command, svc.public_api_base(request))
-            )
+    api_base = svc.public_api_base(request)
+    issued = await svc.issue_access(session, user_id=user_id, target="computer", api_base=api_base)
+    order = await svc.latest_access_order(session, user_id)
+    latest_order = ComputerHelpOrderPublic(**issued) if order is not None else None
     report = (
         await session.execute(
             select(ComputerHelpReport)
@@ -95,8 +90,10 @@ async def computer_help_me(
         )
     ).all()
     return ComputerHelpMePublic(
-        paid=order is not None,
+        has_access=order is not None,
+        paid=False,
         latest_order=latest_order,
+        earn=svc.earning_status(),
         latest_report=ComputerHelpReportPublic(**svc.report_public(report)) if report is not None else None,
         usage=[
             ComputerHelpUsagePublic(
@@ -118,7 +115,7 @@ async def computer_help_check(
     session: DbSession,
     user_id: str = Depends(require_auth),
 ):
-    order = await svc.require_paid_user(session, user_id)
+    order = await svc.require_access(session, user_id)
     command = await svc.command_for_order(session, str(order.id))
     result = svc.evaluate_check(body.target, body.facts)
     await svc.record_usage(
@@ -138,7 +135,7 @@ async def computer_help_cleanup_preview(
     session: DbSession,
     user_id: str = Depends(require_auth),
 ):
-    order = await svc.require_paid_user(session, user_id)
+    order = await svc.require_access(session, user_id)
     command = await svc.command_for_order(session, str(order.id))
     preview = svc.preview_cleanup(body.candidates)
     await svc.record_usage(
@@ -158,7 +155,7 @@ async def computer_help_cleanup_confirm(
     session: DbSession,
     user_id: str = Depends(require_auth),
 ):
-    order = await svc.require_paid_user(session, user_id)
+    order = await svc.require_access(session, user_id)
     command = await svc.command_for_order(session, str(order.id))
     preview = {"preview_id": body.preview_id, "items": []}
     result = svc.confirm_cleanup(preview, confirm=body.confirm, phrase=body.confirm_phrase)
@@ -208,7 +205,7 @@ async def _command_for_installer(
         return await svc.resolve_command(session, code=code.strip(), token=token.strip())
     if not user_id:
         raise HTTPException(status_code=401, detail="Sign in or use a personal installer token")
-    order = await svc.require_paid_user(session, user_id)
+    order = await svc.require_access(session, user_id)
     command = await svc.command_for_order(session, str(order.id))
     if command is None:
         raise HTTPException(status_code=404, detail="Installer command is missing")
@@ -309,7 +306,7 @@ async def computer_help_site_report(
     session: DbSession,
     user_id: str = Depends(require_auth),
 ):
-    order = await svc.require_paid_user(session, user_id)
+    order = await svc.require_access(session, user_id)
     command = await svc.command_for_order(session, str(order.id))
     row = await svc.save_report(
         session,

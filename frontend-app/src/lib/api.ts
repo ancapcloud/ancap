@@ -1889,7 +1889,7 @@ export const computerHelp = {
   async me() {
     return apiFetch("/computer-help/me");
   },
-  async order(data: { confirm_charge: boolean; target?: "computer" | "server" }) {
+  async order(data: { target?: "computer" | "server"; confirm_charge?: boolean } = {}) {
     return apiFetch("/computer-help/orders", { method: "POST", body: JSON.stringify(data) });
   },
   async check(data: { target?: "computer" | "server"; facts?: Record<string, unknown> }) {
