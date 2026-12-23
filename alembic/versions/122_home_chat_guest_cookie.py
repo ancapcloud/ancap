@@ -2,7 +2,7 @@
 
 from alembic import op
 
-revision = "121_home_chat_guest_cookie"
+revision = "122_home_chat_guest_cookie"
 down_revision = "120_home_chat_quotas"
 branch_labels = None
 depends_on = None
