@@ -210,6 +210,31 @@ export function HomePage() {
             </Link>
           </div>
         </section>
+
+        <section
+          className={s.section}
+          id="robots-plan"
+          aria-labelledby="robots-plan-title"
+        >
+          <p className={s.eyebrow}>
+            {c.robotsPlanEyebrow}
+          </p>
+
+          <h2
+            id="robots-plan-title"
+            className={s.heading}
+          >
+            {c.robotsPlanTitle}
+          </h2>
+
+          <p className={s.lead}>
+            {c.robotsPlanLead}
+          </p>
+
+          <p className={s.note}>
+            {c.robotsPlanNote}
+          </p>
+        </section>
       </main>
 
       <WorkflowFooter />

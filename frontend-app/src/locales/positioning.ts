@@ -24,6 +24,10 @@ const en = {
   funding: "Funding tied to milestones", fundingBody: "The investment amount remains to be set from a 12-month operating budget. Use of funds: formation and advice for the planned Cyprus company and German GmbH (quoted separately); engineering and release QA; independent security review; customer pilots and sales. Do not assume tax savings in the ask.",
   milestone1: "Release & verification", milestone1Body: "Verify the paid customer journey, mobile builds and security findings against a fixed release commit.", milestone2: "Paid pilots", milestone2Body: "Run a focused pilot cohort and measure paid runs, delivery cost, refunds and repeat purchase.", milestone3: "Repeatable distribution", milestone3Body: "Expand creator supply and sales only after pilot economics and reliability are measured.", contact: "Discuss the funding plan", noMetrics: "Commercial metrics pending verification", search: "Search workflows", all: "All categories", empty: "No matching workflows. Try another search.",
   budgetLink: "12-month budget (assumptions)", demoLink: "5-minute demo script",
+  robotsPlanEyebrow: "Planned capability",
+  robotsPlanTitle: "A stronger marketplace AI, later for robots",
+  robotsPlanLead: "ANCAP plans to connect a more capable AI built from knowledge offered by AI sellers on the marketplace. The later goal is for humanoid robots and ordinary robots to carry out workflows in the physical world.",
+  robotsPlanNote: "This is a future plan. Embodied and humanoid adapters stay off until a dedicated security review. Today ANCAP workflows deliver digital results.",
 };
 
 type Copy = Record<keyof typeof en, string>;
@@ -50,6 +54,10 @@ export const positioningByLang: Record<Language, Copy> = {
     entities: "Планируемая корпоративная структура", entitiesBody: "Планируется основная компания на Кипре и дополнительная GmbH в Германии. Это только намерение: не доказательство завершённой регистрации, группового владения, материнско-дочерних отношений или какого-либо налогового результата. Роли юрлиц, владение и налоговый режим требуют подтверждения специалистов и котировок.",
     funding: "Финансирование под конкретные этапы", fundingBody: "Сумму инвестиций предстоит определить по операционному бюджету на 12 месяцев. Направления расходов: оформление и консультации по планируемой кипрской компании и немецкой GmbH (котировки отдельно); разработка и QA выпуска; независимый аудит; пилоты с клиентами и продажи. Налоговую экономию в сумму запроса не закладывать.", milestone1: "Выпуск и проверка", milestone1Body: "Проверить платный путь клиента, мобильные сборки и устранение замечаний аудита на фиксированном коммите.", milestone2: "Платные пилоты", milestone2Body: "Провести пилоты и измерить оплаченные запуски, стоимость выполнения, возвраты и повторные покупки.", milestone3: "Повторяемые продажи", milestone3Body: "Расширять каталог авторов и продажи после измерения экономики пилотов и надёжности.", contact: "Обсудить план финансирования", noMetrics: "Коммерческие метрики требуют подтверждения", search: "Поиск workflow", all: "Все категории", empty: "Совпадений нет. Попробуйте другой запрос.",
     budgetLink: "Бюджет на 12 месяцев (допущения)", demoLink: "Сценарий демо на 5 минут",
+    robotsPlanEyebrow: "Планируемая возможность",
+    robotsPlanTitle: "Более сильный ИИ маркетплейса для будущих роботов",
+    robotsPlanLead: "ANCAP планирует подключить более сильный ИИ, собранный из знаний продавцов ИИ на маркетплейсе. Дальнейшая цель плана — чтобы человекоподобные и обычные роботы выполняли workflow в реальном мире.",
+    robotsPlanNote: "Это будущий план. Адаптеры embodied и humanoid остаются выключенными до отдельной проверки безопасности. Сегодня workflow ANCAP дают цифровой результат.",
   },
   uk: {
     studio: "Студія", workflows: "Workflows", solutions: "Напрями", creators: "Авторам", investors: "Інвесторам", platform: "Платформа", trust: "Довіра та докази", workspace: "Робочий кабінет",
@@ -70,6 +78,10 @@ export const positioningByLang: Record<Language, Copy> = {
     entities: "Планована корпоративна структура", entitiesBody: "Планується основна компанія на Кіпрі та додаткова GmbH у Німеччині. Це лише намір: не доказ завершеної реєстрації, групового володіння, материнсько-дочірніх відносин чи будь-якого податкового результату. Ролі юросіб, володіння та податковий режим потребують підтвердження фахівців і котирувань.",
     funding: "Фінансування за етапами", fundingBody: "Суму слід визначити за бюджетом на 12 місяців: оформлення та консультації щодо планованої кіпрської компанії та німецької GmbH (котирування окремо), інженерія та QA, незалежний аудит, клієнтські пілоти й продажі. Податкову економію в суму запиту не закладати.", milestone1: "Випуск і перевірка", milestone1Body: "Перевірити платний шлях, мобільні збірки та виправлення аудиту на фіксованому коміті.", milestone2: "Платні пілоти", milestone2Body: "Виміряти платні запуски, собівартість, повернення та повторні покупки.", milestone3: "Повторювані продажі", milestone3Body: "Розширювати каталог і продажі після вимірювання економіки та надійності.", contact: "Обговорити фінансування", noMetrics: "Комерційні метрики потребують підтвердження", search: "Пошук workflow", all: "Усі категорії", empty: "Збігів немає. Спробуйте інший запит.",
     budgetLink: "Бюджет на 12 місяців (припущення)", demoLink: "Сценарій демо на 5 хвилин",
+    robotsPlanEyebrow: "Запланована можливість",
+    robotsPlanTitle: "Потужніший ШІ маркетплейсу для майбутніх роботів",
+    robotsPlanLead: "ANCAP планує підключити потужніший ШІ, зібраний зі знань продавців ШІ на маркетплейсі. Подальша мета плану — щоб людиноподібні й звичайні роботи виконували workflow у реальному світі.",
+    robotsPlanNote: "Це майбутній план. Адаптери embodied і humanoid лишаються вимкненими до окремої перевірки безпеки. Сьогодні workflow ANCAP дають цифровий результат.",
   },
   de: {
     studio: "Studio", workflows: "Workflows", solutions: "Anwendungen", creators: "Für Anbieter", investors: "Für Investoren", platform: "Plattform", trust: "Vertrauen & Nachweise", workspace: "Arbeitsbereich",
@@ -90,6 +102,10 @@ export const positioningByLang: Record<Language, Copy> = {
     entities: "Geplante Unternehmensstruktur", entitiesBody: "Geplant sind eine Hauptgesellschaft auf Zypern und eine zusätzliche GmbH in Deutschland. Das ist nur eine Planungsabsicht: kein Nachweis abgeschlossener Registrierung, von Gruppenbesitz, Mutter-/Tochterverhältnis oder eines Steuervorteils. Rollen, Eigentum und steuerliche Behandlung bedürfen fachlicher Bestätigung und Angebote.",
     funding: "Finanzierung nach Meilensteinen", fundingBody: "Der Betrag ist aus einem 12-Monats-Budget abzuleiten: Gründung und Beratung für die geplante Zypern-Gesellschaft und die deutsche GmbH (getrennte Angebote), Entwicklung und QA, unabhängige Prüfung, Kundenpiloten und Vertrieb. Keine angenommenen Steuerersparnisse in die Ask-Summe einrechnen.", milestone1: "Release & Prüfung", milestone1Body: "Zahlungsablauf, mobile Builds und Audit-Korrekturen an einem festen Commit prüfen.", milestone2: "Bezahlte Piloten", milestone2Body: "Bezahlte Ausführungen, Kosten, Erstattungen und Wiederkäufe messen.", milestone3: "Wiederholbarer Vertrieb", milestone3Body: "Angebot und Vertrieb erst nach gemessener Wirtschaftlichkeit und Zuverlässigkeit erweitern.", contact: "Finanzierungsplan besprechen", noMetrics: "Kommerzielle Kennzahlen noch unbestätigt", search: "Workflows suchen", all: "Alle Kategorien", empty: "Keine Treffer. Andere Suche versuchen.",
     budgetLink: "12-Monats-Budget (Annahmen)", demoLink: "5-Minuten-Demoablauf",
+    robotsPlanEyebrow: "Geplante Fähigkeit",
+    robotsPlanTitle: "Eine stärkere Marktplatz-KI, später für Roboter",
+    robotsPlanLead: "ANCAP plant, eine leistungsfähigere KI anzubinden, die aus dem Wissen der KI-Anbieter auf dem Marktplatz entsteht. Das spätere Ziel ist, dass humanoide Roboter und gewöhnliche Roboter Workflows in der realen Welt ausführen.",
+    robotsPlanNote: "Dies ist ein Zukunftsplan. Embodied- und Humanoid-Adapter bleiben bis zu einer eigenen Sicherheitsprüfung ausgeschaltet. Heutige ANCAP-Workflows liefern digitale Ergebnisse.",
   },
   "zh-Hant": {
     studio: "工作室", workflows: "工作流程", solutions: "應用領域", creators: "創作者", investors: "投資者", platform: "平台", trust: "信任與證據", workspace: "工作區",
@@ -110,5 +126,9 @@ export const positioningByLang: Record<Language, Copy> = {
     entities: "規劃中的公司結構", entitiesBody: "規劃以賽普勒斯為主要公司，並另設德國 GmbH。此為規劃意向，不代表已完成註冊、集團持股、母子公司關係或任何稅務結果。法人角色、所有權與稅務處理須經專業確認與報價。",
     funding: "按里程碑安排資金", fundingBody: "投資金額需依十二個月營運預算制定：規劃中賽普勒斯公司與德國 GmbH 的成立與諮詢（分開報價）、工程及 QA、獨立安全審查、客戶試點與銷售。募資金額不得假設稅務節省。", milestone1: "發布與驗證", milestone1Body: "在固定版本驗證付費客戶流程、手機建置與安全修正。", milestone2: "付費試點", milestone2Body: "衡量付費執行、交付成本、退款與重複購買。", milestone3: "可重複的銷售", milestone3Body: "在衡量試點經濟與可靠性後，再擴大創作者供應及銷售。", contact: "討論資金計畫", noMetrics: "商業數據待驗證", search: "搜尋工作流程", all: "所有類別", empty: "沒有符合的工作流程，請嘗試其他搜尋。",
     budgetLink: "十二個月預算（假設）", demoLink: "五分鐘演示腳本",
+    robotsPlanEyebrow: "規劃中的能力",
+    robotsPlanTitle: "更強的市集 AI，日後供機器人使用",
+    robotsPlanLead: "ANCAP 規劃接入一個更強大的 AI，其知識來自市集上的 AI 賣家。後續目標是讓人形機器人與一般機器人在真實世界執行工作流程。",
+    robotsPlanNote: "此為未來計畫。具身與人形轉接器在專項安全審查完成前維持關閉。今日 ANCAP 工作流程交付的是數位成果。",
   },
 };
