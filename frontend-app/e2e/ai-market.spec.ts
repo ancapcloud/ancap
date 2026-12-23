@@ -177,7 +177,7 @@ test("compute seller grants one job and buyer confirms public input",async ({pag
     return ok([]);
   });
   await page.goto("/ai/models");
-  await page.getByText("My compute nodes").click();
+  await page.getByRole("heading", { name: "My compute nodes" }).click();
   await expect(page.getByText("Repeat runs · 3 · 78 ACP")).toBeVisible();
   await page.getByLabel(/Load-based floor/).fill("0.02");
   await page.getByLabel("Price in EUR · fee 5%").fill("0.04");
@@ -216,7 +216,7 @@ test("node owner can register, review telemetry and revoke", async ({page})=>{
     return ok([]);
   });
   await page.goto("/ai/models");
-  await page.getByText("My compute nodes").click();
+  await page.getByRole("heading", { name: "My compute nodes" }).click();
   await page.getByLabel("Node name").fill("Desktop");
   await page.getByRole("button",{name:"Register",exact:true}).click();
   await expect(page.getByText(/ANCAP_NODE_TOKEN=one-time-secret/)).toBeVisible();
@@ -269,14 +269,18 @@ test("guest sees estimates and can page through the mobile catalog", async ({ pa
     if (url.pathname.endsWith("/ai-models")) {
       const offset = Number(url.searchParams.get("offset"));
       return route.fulfill({ json: Array.from({length: 13 - offset}, (_, i) =>
-        ({...offer, id: String(i + offset), model: "Model " + (i + offset)})) });
+        ({...offer, id: String(i + offset), model: "Model " + (i + offset), paid_available: true})) });
     }
     return route.fulfill({ json: { items: [] } });
   });
   await page.goto("/ai/models");
   await expect(page.getByText("11.70 ACP").first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in to list a model" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in to order" }).first()).toBeVisible();
   await expect(page.locator("main article")).toHaveCount(12);
+  const firstCard = await page.locator("main article").first().boundingBox();
+  const comparison = await page.getByText("Local answer comparison · free").boundingBox();
+  expect(firstCard && comparison && firstCard.y < comparison.y).toBeTruthy();
   await page.getByRole("button", {name: "Next", exact: true}).click();
   await expect(page.getByRole("heading", { name: "Model 12" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -375,7 +379,7 @@ test("buyer approves a local summary of a paid workflow",async ({page})=>{
     return ok([]);
   });
   await page.goto("/ai/models");
-  await page.getByText("My compute nodes").click();
+  await page.getByRole("heading", { name: "My compute nodes" }).click();
   await page.locator('select[name=operation]').last().selectOption("qwen");
   await page.getByRole("button",{name:"Find node"}).click();
   await page.locator("select").filter({has:page.locator('option[value=source]')}).selectOption("source");
@@ -563,6 +567,39 @@ test("buyer creates an account API key on the marketplace", async ({ page }) => 
   await page.getByRole("button", { name: "Hide key" }).click();
   await expect(page.getByText("ancap_buy_secret_once")).toHaveCount(0);
   await expect(page.getByText("ancap_buy••••••••")).toBeVisible();
+});
+
+test("guest can open computer setup and sign in to order", async ({ page }) => {
+  await page.route("**/v1/**", route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/users/me")) return route.fulfill({ status: 401, json: {} });
+    if (url.pathname.endsWith("/ai-models")) return route.fulfill({ json: [{ ...offer, paid_available: true }] });
+    if (url.pathname.endsWith("/ai-models/market") || url.pathname.endsWith("/market")) {
+      return route.fulfill({ json: [{
+        id: "recipe", publication: "pub", title: "Краткое содержание текста", mode: "sequential",
+        author: { paid: 1, refunded: 0, rating: 100 }, author_eur: "0.01", total_acp: "3.00",
+        input_label: "Вставьте статью", available: true, steps: 2,
+        providers: [{ model: "qwen2.5:3b", paid: 1, refunded: 0, rating: 100 }],
+      }] });
+    }
+    if (url.pathname.endsWith("/network-income")) {
+      return route.fulfill({ json: { turnover_acp: "2", payout_acp: "1.900000000000000000", fee_acp: "0.100000000000000000", paid_orders: 1, refunded_orders: 0 } });
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.goto("/ai/models");
+  await expect(page.locator("main article")).toContainText("Sign in to order");
+  await page.getByRole("link", { name: "Connect a computer", exact: true }).click();
+  await expect(page).toHaveURL(/#compute$/);
+  await expect(page.locator("#compute")).toBeVisible();
+  await expect(page.locator("#compute").getByRole("heading", { name: "Connect a computer", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in to register a computer" })).toHaveAttribute("href", "/login?next=%2Fai%2Fmodels%23compute");
+  await expect(page.getByRole("link", { name: "Download ancap-master.zip" }).first()).toBeVisible();
+  await expect(page.locator("#recipes")).toContainText("Краткое содержание текста");
+  await expect(page.locator("#recipes")).toContainText("Вставьте статью");
+  await expect(page.getByRole("link", { name: "Sign in to run this workflow" })).toHaveAttribute("href", "/login?next=%2Fai%2Fmodels%23recipes");
+  await expect(page.locator("#recipes")).toContainText("1.90 ACP");
+  await expect(page.locator("#recipes")).toContainText("0.10 ACP");
 });
 
 test("computer connection is shown before the seller key form", async ({ page }) => {
