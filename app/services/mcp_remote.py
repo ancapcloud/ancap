@@ -508,6 +508,16 @@ async def dispatch_tool(
             "or send Authorization: Bearer ancap_… / X-API-Key."
         )
 
+    if name in {"ancap.quote_model", "ancap.ask_model"}:
+        # Remote MCP projects arguments into request models instead of validating
+        # the advertised JSON schema. Fail closed before quote lookup/creation or
+        # sending any prompt when a caller requests an unsupported data scope.
+        # Missing scope preserves the historical public-only contract.
+        if arguments.get("data_scope", "public") != "public":
+            raise ValueError("Only Public data processing is supported; Private and Local are unavailable")
+        if arguments.keys() - meta["inputSchema"]["properties"].keys():
+            raise ValueError("Unknown marketplace argument; use the advertised Public-only tool schema")
+
     if name == "ancap.check_payment_status":
         code = str(arguments.get("code") or "").strip()
         if not code:
@@ -524,16 +534,6 @@ async def dispatch_tool(
             api_key=api_key,
             query=_page_args(arguments, 25),
         )
-
-    if name in {"ancap.quote_model", "ancap.ask_model"}:
-        # Remote MCP projects arguments into request models instead of validating
-        # the advertised JSON schema. Fail closed before quote lookup/creation or
-        # sending any prompt when a caller requests an unsupported data scope.
-        # Missing scope preserves the historical public-only contract.
-        if arguments.get("data_scope", "public") != "public":
-            raise ValueError("Only Public data processing is supported; Private and Local are unavailable")
-        if arguments.keys() - meta["inputSchema"]["properties"].keys():
-            raise ValueError("Unknown marketplace argument; use the advertised Public-only tool schema")
 
     if name == "ancap.quote_model":
         return await _quote_model(app, arguments, api_key)
