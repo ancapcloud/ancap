@@ -14,6 +14,14 @@ sample links without creating a run. Quote EUR first, then ACP at
 1 EUR = 100 ACP. Seller Anthropic or other provider keys are stored
 by ANCAP and are never issued as buyer credentials.
 
+The marketplace MCP quote and ask tools support Public processing only.
+The optional `data_scope` field accepts `"public"` (the legacy default).
+Requests specifying Private, Local or unknown fields fail before any quote
+lookup, quote creation or inference request. These are server-side checks,
+not a device-local execution feature; MCP messages still reach ANCAP.
+Do not transmit confidential inputs to these tools. The web marketplace's
+page-level selection is not a setting for MCP or for other API operations.
+
 - `GET /v1/keys/account`: status, prefix, creation/last-use times and lifetime
   request/success/error counters. The secret is never returned by this read.
 - `POST /v1/keys/account`: explicit issuance, with the secret returned once.
