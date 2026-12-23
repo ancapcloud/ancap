@@ -122,6 +122,39 @@ def test_version_export_is_explicit_owner_only_and_strips_bindings(client):
     assert stored["published_version"] == 1 and len(stored["versions"]) == 2
 
 
+def test_enqueue_version_guard_preserves_exact_replay_after_publish(client):
+    _, owner = register(client)
+    _, automation, definition = create(client, owner)
+    root = f"/v1/workflow-ops/automations/{automation['id']}"
+    publish(client, owner, automation, 1)
+    body = {"idempotency_key": "version-guard-first", "expected_version": 1, "max_cost_acp": "100"}
+    first = client.post(root + "/runs", json=body, headers=owner)
+    assert first.status_code == 202, first.text
+    assert client.post(root + "/versions", json={**definition, "name": "Second"}, headers=owner).status_code == 201
+    publish(client, owner, automation, 2)
+    replay = client.post(root + "/runs", json=body, headers=owner)
+    assert replay.status_code == 202 and replay.json()["id"] == first.json()["id"]
+    stale = client.post(root + "/runs", json={**body, "idempotency_key": "version-guard-stale"}, headers=owner)
+    assert stale.status_code == 409
+    assert "version changed" in stale.json()["detail"]
+    assert client.post(root + "/runs", json={**body, "expected_version": 2}, headers=owner).status_code == 409
+    assert client.post(root + "/runs", json={**body, "expected_version": 0}, headers=owner).status_code == 422
+    test = {"idempotency_key": "version-guard-test", "kind": "test", "max_cost_acp": "0", "expected_version": 1}
+    assert client.post(root + "/runs", json=test, headers=owner).status_code == 409
+    valid = client.post(root + "/runs", json={**test, "expected_version": 2}, headers=owner)
+    assert valid.status_code == 202, valid.text
+    legacy = client.post(root + "/runs", json={"idempotency_key": "version-guard-legacy", "max_cost_acp": "100"}, headers=owner)
+    assert legacy.status_code == 202, legacy.text
+    runs = client.get("/v1/workflow-ops", headers=owner).json()["runs"]
+    assert len(runs) == 3 and all(Decimal(run["cost_acp"]) == 0 for run in runs)
+    # The test database persists across tests and tick processes a global queue.
+    # Cancel these exact runs without executing them, so later tests cannot
+    # consume their queued work or record their provider calls.
+    for run in runs:
+        cancelled = client.post(f"/v1/workflow-ops/runs/{run['id']}/cancel", headers=owner)
+        assert cancelled.status_code == 200 and cancelled.json()["state"] == "cancelled"
+
+
 def test_connections_no_secret_echo_and_ssrf_denied(client):
     _, headers = register(client)
     _, other = register(client)

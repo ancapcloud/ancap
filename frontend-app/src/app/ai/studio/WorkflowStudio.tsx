@@ -179,7 +179,7 @@ export function WorkflowStudio() {
   const [interval, setIntervalMinutes] = useState(1440),
     [budget, setBudget] = useState(""),
     [maxCost, setMaxCost] = useState(""),
-    [spendConsent, setSpendConsent] = useState(false),
+    [confirmedRun, setConfirmedRun] = useState<string | null>(null),
     [batchRows, setBatchRows] = useState<Record<string, string>[]>([]),
     [trialName, setTrialName] = useState(""),
     [trialDescription, setTrialDescription] = useState(""),
@@ -201,9 +201,15 @@ export function WorkflowStudio() {
     !project ||
     project.owner_user_id === data.user_id ||
     project.members?.[data.user_id] === "editor";
+  const published = automation?.versions.find(v => v.version === automation.published_version);
+  // Manual/batch runs use the saved published revision, not the editor draft.
+  const runConsentKey = published && automation ? JSON.stringify([
+    data.user_id, automation.id, published.version, published.hash, maxCost, batchRows,
+  ]) : null;
+  const spendConsent = runConsentKey !== null && confirmedRun === runConsentKey;
+  useEffect(() => { setConfirmedRun(null); }, [runConsentKey]);
   const estimate = quoteWorkflowPlan(
-    steps.map(
-      (slug) => catalog.find((t) => t.slug === slug)?.price.amount || "invalid",
+    (published?.definition.steps || []).map(({slug}) => catalog.find((t) => t.slug === slug)?.price.amount || "invalid",
     ),
     Math.max(1, batchRows.length),
   );
@@ -280,7 +286,7 @@ export function WorkflowStudio() {
     setProviderId(id ? d.provider_connection_id || "" : "");
     setLoadedTestCases(d.test_cases);
     setRequiredText(d.test_cases.flatMap((t) => t.required_text).join(", "));
-    setSpendConsent(false);
+    setConfirmedRun(null);
   }
   function selectAutomation(a: Automation) {
     applyDefinition(
@@ -354,14 +360,17 @@ export function WorkflowStudio() {
     setDocuments(next);
   }
   async function queue(mode: "manual" | "test" | "batch") {
+    const expectedVersion = mode === "test" ? automation?.versions.at(-1)?.version : published?.version;
+    if (!expectedVersion || (mode !== "test" && !spendConsent)) return;
+    setConfirmedRun(null);
     await request(`/automations/${automationId}/runs`, {
       idempotency_key: crypto.randomUUID(),
       max_cost_acp: mode === "test" ? "0" : maxCost,
       kind: mode,
+      expected_version: expectedVersion,
       inputs: {},
       rows: mode === "batch" ? batchRows : [],
     });
-    setSpendConsent(false);
     setTab("runs");
   }
   function label(text: string, control: React.ReactNode) {
@@ -908,7 +917,7 @@ export function WorkflowStudio() {
                     setLoadedTestCases(null);
                     setConnectionIds([]);
                     setProviderId("");
-                    setSpendConsent(false);
+                    setConfirmedRun(null);
                   }}
                 >
                   {c.builder} +
@@ -1303,7 +1312,7 @@ export function WorkflowStudio() {
               <section className={panel}>
                 <h2 className="mb-5 text-xl font-semibold">{c.run}</h2>
                 <p className="mb-4 text-sm">
-                  {c.estimated}: {estimate ?? "—"} ACP · {batchRows.length || 1}{" "}
+                  {c.publishedRun} {published?.version ?? "—"} · {c.estimated}: {estimate ?? "—"} ACP · {batchRows.length || 1}{" "}
                   {c.rows}
                 </p>
                 <div className="space-y-4">
@@ -1317,7 +1326,7 @@ export function WorkflowStudio() {
                       max="210000000"
                       onChange={(e) => {
                         setMaxCost(e.target.value);
-                        setSpendConsent(false);
+                        setConfirmedRun(null);
                       }}
                     />,
                   )}
@@ -1331,13 +1340,13 @@ export function WorkflowStudio() {
                         void action(async () => {
                           const f = e.target.files?.[0];
                           if (f) setBatchRows(parseWorkflowCsv(await f.text()));
-                          setSpendConsent(false);
+                          setConfirmedRun(null);
                         })
                       }
                     />,
                   )}
                   {batchRows.length > 0 && (
-                    <button className={button} onClick={() => setBatchRows([])}>
+                    <button className={button} onClick={() => { setBatchRows([]); setConfirmedRun(null); }}>
                       {c.remove} CSV ({batchRows.length})
                     </button>
                   )}
@@ -1345,7 +1354,8 @@ export function WorkflowStudio() {
                     <input
                       type="checkbox"
                       checked={spendConsent}
-                      onChange={(e) => setSpendConsent(e.target.checked)}
+                      disabled={!published}
+                      onChange={(e) => setConfirmedRun(e.target.checked ? runConsentKey : null)}
                     />
                     {c.confirmSpend}
                   </label>
@@ -1356,7 +1366,7 @@ export function WorkflowStudio() {
                         busy ||
                         !spendConsent ||
                         !maxCost ||
-                        !automation.published_version
+                        !published
                       }
                       onClick={() =>
                         action(() =>

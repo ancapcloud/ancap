@@ -68,12 +68,21 @@ async def enqueue(session, owner, automation, body: EnqueueRequest, *, scheduled
     project = await project_access(session, owner, automation.project_id)
     if project.created_at + timedelta(days=project.retention_days) <= now():
         project.context_json = {}
-    request_hash = digest({"automation_id": str(automation.id), **body.model_dump(mode="json")})
+    request_fields = body.model_dump(mode="json")
+    # Keep the original request hash for callers predating the optional guard.
+    if body.expected_version is None:
+        request_fields.pop("expected_version")
+    request_hash = digest({"automation_id": str(automation.id), **request_fields})
     existing = (await session.execute(select(WorkflowOperationRun).where(WorkflowOperationRun.owner_user_id == str(owner), WorkflowOperationRun.request_key == body.idempotency_key))).scalar_one_or_none()
     if existing:
         if existing.request_hash != request_hash:
             raise HTTPException(409, "Idempotency key used for different inputs")
         return await run_access(session, owner, existing.id)
+    # The router locks the automation before enqueue. A new request must not
+    # silently execute a revision published after the buyer confirmed. An
+    # exact replay above still returns the original snapshot.
+    if body.expected_version is not None and body.expected_version != version_number:
+        raise HTTPException(409, "Workflow version changed; refresh and confirm again")
     for step in revision["definition"]["steps"]:
         if step.get("model_offer_id"):
             await resolve_step_offer(session, owner, step["model_offer_id"])

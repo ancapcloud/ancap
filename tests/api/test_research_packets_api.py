@@ -223,7 +223,8 @@ def test_idempotent_enqueue_cannot_return_expired_packet(client, db_cursor, monk
     db_cursor.execute("SELECT automation_id FROM workflow_operation_runs WHERE id=%s", (op,))
     aid = str(db_cursor.fetchone()[0])
     body = EnqueueRequest(kind="test", idempotency_key="packet-"+op, max_cost_acp="1")
-    request_hash = digest({"automation_id": aid, **body.model_dump(mode="json")})
+    # Seed the original pre-version-guard request hash to verify backwards-compatible replay.
+    request_hash = digest({"automation_id": aid, **body.model_dump(mode="json", exclude={"expected_version"})})
     db_cursor.execute("UPDATE workflow_operation_runs SET kind='test',request_hash=%s WHERE id=%s", (request_hash, op))
     db_cursor.connection.commit()
     url = f'/v1/workflow-ops/automations/{aid}/runs'
