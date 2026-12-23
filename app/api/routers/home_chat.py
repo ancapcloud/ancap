@@ -186,6 +186,7 @@ async def post_home_chat(
             mode=payload.mode,
             lang=payload.lang,
             session_model=session_free,
+            web_search=True,
         )
         return HomeChatResponse(
             reply=result.reply,

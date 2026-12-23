@@ -117,6 +117,11 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
       HOME_CHAT_ENABLED: ${HOME_CHAT_ENABLED:-true}
+      HOME_CHAT_SEARCH_ENABLED: ${HOME_CHAT_SEARCH_ENABLED:-true}
+      HOME_CHAT_WEB_SEARCH_ENABLED: ${HOME_CHAT_WEB_SEARCH_ENABLED:-true}
+      HOME_CHAT_SEARXNG_ENABLED: ${HOME_CHAT_SEARXNG_ENABLED:-true}
+      SEARXNG_BASE_URL: ${SEARXNG_BASE_URL:-http://searxng:8080}
+      SEARXNG_TIMEOUT_SECONDS: ${SEARXNG_TIMEOUT_SECONDS:-4}
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-45}
       LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-1800}
       LLM_DAILY_BUDGET_ACP: ${LLM_DAILY_BUDGET_ACP:-250}
@@ -221,6 +226,27 @@ services:
     volumes:
       - ./Sicret/acp:/var/lib/acp-node
     restart: unless-stopped
+
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    volumes:
+      - ./infra/searxng/homepage.yml:/etc/searxng/settings.yml:ro
+    environment:
+      SEARXNG_BASE_URL: http://searxng:8080/
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-ancap-homepage-searxng-change-me}
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+      - DAC_OVERRIDE
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   proxy:
     image: nginx:1.27-alpine

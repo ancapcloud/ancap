@@ -538,6 +538,15 @@ def test_marketplace_prompt_asks_local_model_for_a_normal_answer():
     assert "Reply with a normal visitor answer only" in prompt
     assert "Read-only catalog notes" in prompt
     assert len(prompt) <= 2000
+    searched = pack_marketplace_prompt(
+        messages=[{"role": "user", "content": "Что такое ANCAP?"}],
+        mode="chat",
+        lang="ru",
+        search_evidence="- ANCAP: https://ancap.cloud — ACP-first workflows.",
+    )
+    assert "SearXNG" in searched
+    assert "https://ancap.cloud" in searched
+    assert len(searched) <= 2000
 
 
 def test_marketplace_normal_answer_uses_one_model_call(client, monkeypatch):

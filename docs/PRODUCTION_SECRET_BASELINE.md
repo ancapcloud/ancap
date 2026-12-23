@@ -22,7 +22,8 @@ Optional but production-relevant values that should also be reviewed when used:
 - `TURNSTILE_SECRET_KEY`
 - `SMTP_PASSWORD`
 - `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`
-- `OPENROUTER_API_KEY` (homepage dialog; newer free model with optional web search; never send this to the browser)
+- `OPENROUTER_API_KEY` (homepage dialog; newer free model; never send this to the browser)
+- `SEARXNG_SECRET` (internal homepage SearXNG cookie secret; generate on the host; do not publish the SearXNG port)
 - `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`
 - `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (login/register Google button)
 - `SECRET_KEY` is also required to encrypt OAuth identity, PKCE, and wallet-reveal rows at rest

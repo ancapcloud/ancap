@@ -57,6 +57,8 @@ services:
       ACP_RPC_URL: ${ACP_RPC_URL:-https://acp1.ancap.cloud/rpc}
       ETHEREUM_RPC_URL: ${ETHEREUM_RPC_URL:-}
       SOLANA_RPC_URL: ${SOLANA_RPC_URL:-}
+      SEARXNG_BASE_URL: ${SEARXNG_BASE_URL:-http://searxng:8080}
+      HOME_CHAT_SEARXNG_ENABLED: ${HOME_CHAT_SEARXNG_ENABLED:-true}
     depends_on:
       postgres:
         condition: service_healthy
@@ -71,6 +73,22 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    volumes:
+      - ./infra/searxng/homepage.yml:/etc/searxng/settings.yml:ro
+    environment:
+      SEARXNG_BASE_URL: http://searxng:8080/
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-ancap-homepage-searxng-change-me}
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+      - DAC_OVERRIDE
 
 volumes:
   pgdata:

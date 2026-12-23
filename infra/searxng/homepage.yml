@@ -1,0 +1,38 @@
+# Internal SearXNG for homepage chat. JSON API required.
+# The production compose service does not publish this port.
+use_default_settings: true
+
+general:
+  instance_name: "ANCAP homepage SearXNG"
+  enable_metrics: false
+
+search:
+  safe_search: 1
+  autocomplete: ""
+  default_lang: "auto"
+  formats:
+    - html
+    - json
+
+server:
+  limiter: false
+  image_proxy: false
+  bind_address: "0.0.0.0"
+  secret_key: "ancap-homepage-searxng-change-me"
+
+ui:
+  static_use_hash: true
+
+engines:
+  - name: duckduckgo
+    disabled: false
+  - name: wikipedia
+    disabled: false
+  - name: wikidata
+    disabled: false
+  - name: brave
+    disabled: false
+  - name: google
+    disabled: false
+  - name: bing
+    disabled: false

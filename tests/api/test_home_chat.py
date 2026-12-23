@@ -470,7 +470,7 @@ def test_upstream_rate_limit_uses_local_guide(monkeypatch):
     clear_home_chat_state()
 
 
-def test_search_chat_uses_newer_free_model_and_web_search(monkeypatch):
+def test_search_chat_uses_newer_free_model_and_searxng(monkeypatch):
     clear_home_chat_state()
     bodies: list[dict] = []
 
@@ -482,8 +482,12 @@ def test_search_chat_uses_newer_free_model_and_web_search(monkeypatch):
             "choices": [{"message": {"content": "Today's public docs say ANCAP uses EUR pricing."}}],
         }
 
+    async def fake_search(messages):
+        return "- ANCAP pricing: https://ancap.cloud — Services use EUR."
+
     monkeypatch.setattr("app.services.home_chat.get_settings", _settings)
     monkeypatch.setattr("app.services.home_chat._openrouter_request", fake_request)
+    monkeypatch.setattr("app.services.home_chat.lookup_chat_search", fake_search)
     result = anyio.run(
         lambda: complete_home_chat(
             messages=[{"role": "user", "content": "What is the current ANCAP pricing?"}],
@@ -494,36 +498,40 @@ def test_search_chat_uses_newer_free_model_and_web_search(monkeypatch):
     assert result.model == "z-ai/glm-5.3:free"
     assert "EUR pricing" in result.reply
     assert bodies[0]["model"] == "z-ai/glm-5.3:free"
-    assert bodies[0]["tools"][0]["type"] == "openrouter:web_search"
-    assert bodies[0]["tools"][0]["parameters"]["max_uses"] == 1
+    assert "tools" not in bodies[0]
+    notes = " ".join(item["content"] for item in bodies[0]["messages"] if item["role"] == "system")
+    assert "SearXNG" in notes
+    assert "https://ancap.cloud" in notes
     clear_home_chat_state()
 
 
-def test_search_chat_retries_without_web_search_when_credits_are_missing(monkeypatch):
+def test_search_chat_answers_when_searxng_is_down(monkeypatch):
     clear_home_chat_state()
-    calls: list[bool] = []
+    bodies: list[dict] = []
 
     async def fake_request(method: str, path: str, json_body: dict | None = None):
-        has_tools = bool((json_body or {}).get("tools"))
-        calls.append(has_tools)
-        if has_tools:
-            return 402, {"error": {"message": "Insufficient credits"}}
+        bodies.append(json_body or {})
         return 200, {
             "model": "z-ai/glm-5.3:free",
             "choices": [{"message": {"content": "ANCAP is an ACP-first workflow platform."}}],
         }
 
+    async def fake_search(messages):
+        return ""
+
     monkeypatch.setattr("app.services.home_chat.get_settings", _settings)
     monkeypatch.setattr("app.services.home_chat._openrouter_request", fake_request)
+    monkeypatch.setattr("app.services.home_chat.lookup_chat_search", fake_search)
     result = anyio.run(
         lambda: complete_home_chat(
             messages=[{"role": "user", "content": "What is ANCAP?"}],
             web_search=True,
         )
     )
-    assert calls == [True, False]
     assert result.model == "z-ai/glm-5.3:free"
     assert "workflow platform" in result.reply
+    notes = " ".join(item["content"] for item in bodies[0]["messages"] if item["role"] == "system")
+    assert "Live web search results from SearXNG" not in notes
     clear_home_chat_state()
 
 

@@ -232,6 +232,23 @@ jobs:
               printf 'PLATFORM_ADMIN_EMAILS=dragon.cat.trx@gmail.com\n' >> .env
             fi
 
+            echo "== ensure SEARXNG_SECRET is set for the internal homepage search instance"
+            touch .env
+            if ! grep -q '^SEARXNG_SECRET=.\+' .env; then
+              searx_secret="$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | xxd -p -c 64)"
+              if grep -q '^SEARXNG_SECRET=' .env; then
+                sed -i "s|^SEARXNG_SECRET=.*|SEARXNG_SECRET=${searx_secret}|" .env
+              else
+                printf 'SEARXNG_SECRET=%s\n' "$searx_secret" >> .env
+              fi
+              echo "== generated SEARXNG_SECRET on host (value redacted)"
+            else
+              echo "== SEARXNG_SECRET already present on host"
+            fi
+            if ! grep -q '^SEARXNG_BASE_URL=' .env; then
+              printf 'SEARXNG_BASE_URL=http://searxng:8080\n' >> .env
+            fi
+
             echo "== ensure ACP_RPC_TOKEN is set (required for acp-node fail-closed auth)"
             touch .env
             if ! grep -q '^ACP_RPC_TOKEN=.\+' .env; then

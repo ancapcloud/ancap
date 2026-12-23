@@ -539,10 +539,10 @@ class Settings(BaseSettings):
     ff_ai_paid_calls: bool = False
     ff_compute_orders: bool = False
     openai_api_key: str = ""
-    # Homepage dialog. When the OpenRouter key is set, a newer free model with
-    # bounded web search answers first. Marketplace listings remain the fallback.
-    # The key stays on the server. Search uses OpenRouter credits when a query
-    # actually needs live results.
+    # Homepage dialog. When the OpenRouter key is set, a newer free model
+    # answers first and can use self-hosted SearXNG for live facts.
+    # Marketplace listings remain the fallback. The OpenRouter key stays on
+    # the server. SearXNG needs no API key.
     openrouter_api_key: str = ""
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_site_url: str = "https://ancap.cloud"
@@ -553,6 +553,10 @@ class Settings(BaseSettings):
     home_chat_search_enabled: bool = True
     home_chat_web_search_enabled: bool = True
     home_chat_search_model: str = "z-ai/glm-5.3:free"
+    # Self-hosted SearXNG for homepage chat. Empty disables search. Public hosts are rejected.
+    home_chat_searxng_enabled: bool = True
+    searxng_base_url: str = ""
+    searxng_timeout_seconds: int = 4
     home_chat_ip_limit: int = 1000
     home_chat_ip_window_seconds: int = 86400
     # 0 disables the site-wide daily cap. Guest answers are no longer blocked

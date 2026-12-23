@@ -2,9 +2,10 @@
 
 ## Search chat — 2026-12-23
 
-- When `OPENROUTER_API_KEY` is set, homepage chat prefers the newer free model `z-ai/glm-5.3:free` and can call OpenRouter web search for live facts. The key stays on the server.
-- Web search is bounded: one search per reply, a few results, and a short timeout. Search uses OpenRouter credits even though the model itself is free. If credits or the search tool are unavailable, the same newer model retries without search.
-- If the search path cannot answer, chat falls back to a published marketplace listing (`qwen2.5:3b` / `qwen2.5:1.5b`) and then to the previous free OpenRouter path.
+- When `OPENROUTER_API_KEY` is set, homepage chat prefers the newer free model `z-ai/glm-5.3:free`. The key stays on the server.
+- Live facts come from a self-hosted SearXNG instance. Production compose runs that instance on the internal Docker network at `http://searxng:8080`. The API accepts only a controlled host (`searxng`, loopback, or `host.docker.internal`). Public SearXNG instances are rejected. Search needs no API key.
+- Search is bounded: one lookup per reply, at most three results, safe search on, and a short timeout. If SearXNG is down or unset, the same newer model answers without search.
+- If the search path cannot answer, chat falls back to a published marketplace listing (`qwen2.5:3b` / `qwen2.5:1.5b`) and then to the previous free OpenRouter path. Marketplace answers can also receive the same SearXNG notes.
 - Ordinary lawful questions should be answered directly. Safety refusals remain for illegal activity, sexual content involving minors, weapons, and other harmful requests. No jailbreak or uncensored system prompt is used.
 - Visitors are still not charged. Guest and signed-in caps stay 1000 answers per UTC day. `1 EUR = 100 ACP`. `FF_EMBODIED_ADAPTER` stays off.
 

@@ -1,6 +1,6 @@
 ## Homepage chat search model — 2026-12-23
 
-[ ] Homepage chat prefers newer free `z-ai/glm-5.3:free` with bounded OpenRouter web search when the existing server-side key is set. Marketplace `qwen2.5:3b` remains the fallback. Ordinary lawful questions are answered directly; refusals stay for illegal activity, sexual content involving minors, weapons, and other harmful requests. Do not merge or deploy until asked. Guest cap stays 1000/day. Keep `1 EUR = 100 ACP`. Do not enable `FF_EMBODIED_ADAPTER`.
+[ ] Homepage chat prefers newer free `z-ai/glm-5.3:free` and searches live facts through self-hosted SearXNG when the existing server-side OpenRouter key is set. Marketplace `qwen2.5:3b` remains the fallback. Ordinary lawful questions are answered directly; refusals stay for illegal activity, sexual content involving minors, weapons, and other harmful requests. Do not merge or deploy until asked. Guest cap stays 1000/day. Keep `1 EUR = 100 ACP`. Do not enable `FF_EMBODIED_ADAPTER`.
 
 ## Cabinet devices and AI — 2026-12-23
 
