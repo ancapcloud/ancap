@@ -1,6 +1,6 @@
 ## Ask ANCAP marketplace chat — 2026-12-23
 
-[~] After merge, apply migrations `120_home_chat_quotas` and `122_home_chat_guest_cookie`, then deploy API, nginx, and frontend together. Confirm a guest still gets at most 5 answers, a signed-in account can continue, marketplace replies are visitor answers rather than tool JSON, marketplace answers credit the seller from the platform ledger, and fallback replies do not. Do not turn on `FF_AI_PAID_CALLS` as part of this rollout if it is still off; without that flag the chat stays on the previous free path.
+[~] After merge, apply migration `123_home_chat_guest_cookie` after `122_computer_help_free`, then deploy API, nginx, and frontend together. Confirm a guest still gets at most 5 answers, a signed-in account can continue, marketplace replies are visitor answers rather than tool JSON, marketplace answers credit the seller from the platform ledger, and fallback replies do not. Do not turn on `FF_AI_PAID_CALLS` as part of this rollout if it is still off; without that flag the chat stays on the previous free path.
 
 ## Ask ANCAP chat reliability — 2026-12-23
 
