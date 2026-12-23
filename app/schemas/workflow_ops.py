@@ -59,6 +59,7 @@ class EnqueueRequest(BaseModel):
     inputs: dict[str, Any] = Field(default_factory=dict)
     rows: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
     kind: Literal["manual", "test", "batch"] = "manual"
+    expected_version: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def batch_rows(self):
