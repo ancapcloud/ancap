@@ -179,6 +179,7 @@ export function WorkflowStudio() {
     [version, setVersion] = useState(1);
   const [interval, setIntervalMinutes] = useState(1440),
     [budget, setBudget] = useState(""),
+    [confirmedSchedule, setConfirmedSchedule] = useState<string | null>(null),
     [maxCost, setMaxCost] = useState(""),
     [confirmedRun, setConfirmedRun] = useState<string | null>(null),
     [batchRows, setBatchRows] = useState<Record<string, string>[]>([]),
@@ -209,6 +210,13 @@ export function WorkflowStudio() {
   ]) : null;
   const spendConsent = runConsentKey !== null && confirmedRun === runConsentKey;
   useEffect(() => { setConfirmedRun(null); }, [runConsentKey]);
+  const scheduleConsentKey = published && automation && !automation.enabled &&
+    Number.isInteger(interval) && interval >= 60 && interval <= 43200 &&
+    !!budget && Number.isFinite(Number(budget)) && Number(budget) > 0 && Number(budget) <= 210000000
+    ? JSON.stringify([data.user_id, automation.id, published.version, published.hash, interval, budget])
+    : null;
+  const scheduleConsent = scheduleConsentKey !== null && confirmedSchedule === scheduleConsentKey;
+  useEffect(() => { setConfirmedSchedule(null); }, [scheduleConsentKey]);
   const estimate = quoteWorkflowPlan(
     (published?.definition.steps || []).map(({slug}) => catalog.find((t) => t.slug === slug)?.price.amount || "invalid",
     ),
@@ -276,6 +284,7 @@ export function WorkflowStudio() {
     setMaxCost("");
     setBatchRows([]);
     setConfirmedRun(null);
+    setConfirmedSchedule(null);
   }
   function applyDefinition(d: Definition, id = "") {
     // Switching plans must never carry an earlier plan's CSV or spend cap.
@@ -303,6 +312,7 @@ export function WorkflowStudio() {
     setLoadedTestCases(d.test_cases);
     setRequiredText(d.test_cases.flatMap((t) => t.required_text).join(", "));
     setConfirmedRun(null);
+    setConfirmedSchedule(null);
   }
   function selectAutomation(a: Automation) {
     applyDefinition(
@@ -1316,7 +1326,8 @@ export function WorkflowStudio() {
                     <input
                       className={field}
                       type="number"
-                      value={interval}
+                      value={automation.enabled ? automation.interval_minutes : interval}
+                      disabled={busy || automation.enabled}
                       min={60}
                       max={43200}
                       onChange={(e) =>
@@ -1331,7 +1342,8 @@ export function WorkflowStudio() {
                       type="number"
                       min="0.01"
                       max="210000000"
-                      value={budget}
+                      value={automation.enabled ? automation.monthly_budget_acp : budget}
+                      disabled={busy || automation.enabled}
                       onChange={(e) => setBudget(e.target.value)}
                     />,
                   )}
@@ -1340,22 +1352,31 @@ export function WorkflowStudio() {
                   {c.progress}: {automation.spent_acp} ACP ·{" "}
                   {automation.enabled ? c.enabled : c.paused}
                 </p>
+                <p className="my-3 text-sm">{c.scheduleVersion} {published?.version ?? "—"}</p>
+                {!automation.enabled && (
+                  <label className="my-4 flex items-start gap-3 text-sm">
+                    <input type="checkbox" checked={scheduleConsent}
+                      disabled={busy || !scheduleConsentKey}
+                      onChange={(e) => setConfirmedSchedule(e.target.checked ? scheduleConsentKey : null)} />
+                    {c.confirmSchedule}
+                  </label>
+                )}
                 <button
                   className={button}
-                  disabled={busy || !budget || !automation.published_version}
-                  onClick={() =>
-                    action(() =>
-                      request(
-                        `/automations/${automationId}/schedule`,
-                        {
-                          enabled: !automation.enabled,
-                          interval_minutes: interval,
-                          monthly_budget_acp: budget,
-                        },
-                        "PUT",
-                      ),
-                    )
-                  }
+                  disabled={busy || (!automation.enabled && !scheduleConsent)}
+                  onClick={() => action(async () => {
+                    if (!automation.enabled && (!scheduleConsent || !published)) return;
+                    setConfirmedSchedule(null);
+                    if (automation.enabled) {
+                      const paused = await request(`/automations/${automationId}/pause`, {});
+                      setBudget(paused.monthly_budget_acp === "0" ? "" : paused.monthly_budget_acp);
+                      setIntervalMinutes(paused.interval_minutes);
+                    } else {
+                      await request(`/automations/${automationId}/schedule`, {
+                        enabled:true, interval_minutes:interval, monthly_budget_acp:budget, expected_version:published?.version,
+                      }, "PUT");
+                    }
+                  })}
                 >
                   {automation.enabled ? c.pause : c.enabled}
                 </button>

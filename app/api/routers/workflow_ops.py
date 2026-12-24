@@ -196,8 +196,13 @@ async def publish(row_id: str, body: VersionSelect, session: DbSession, user_id:
     if revision is None:
         raise HTTPException(404, "Version not found")
     await ops.validate_definition(session, user_id, AutomationWrite.model_validate(revision["definition"]), draft=False)
+    # A running schedule was authorized for the previously published revision.
+    # Do not let a publication or rollback silently send new paid instructions.
+    if row.enabled and row.published_version != body.version:
+        row.enabled = False
+        row.next_run_at = None
     row.published_version = body.version
-    # Rollback changes future snapshots only; prior receipts stay immutable.
+    # Prior queued snapshots and receipts stay immutable.
     return ops.public_automation(row)
 
 
@@ -206,9 +211,20 @@ async def schedule(row_id: str, body: ScheduleWrite, session: DbSession, user_id
     row = await ops.owned(session, WorkflowAutomation, user_id, row_id, lock=True)
     if body.enabled and not row.published_version:
         raise HTTPException(409, "Publish first")
+    if body.enabled and body.expected_version is not None and body.expected_version != row.published_version:
+        raise HTTPException(409, "Workflow version changed; refresh and confirm schedule again")
     row.enabled, row.interval_minutes = body.enabled, body.interval_minutes
     row.monthly_budget_acp = body.monthly_budget_acp
     row.next_run_at = now()+timedelta(minutes=body.interval_minutes) if body.enabled else None
+    return ops.public_automation(row)
+
+
+@router.post("/automations/{row_id}/pause")
+async def pause_schedule(row_id: str, session: DbSession, user_id: str = Depends(require_auth)):
+    row = await ops.owned(session, WorkflowAutomation, user_id, row_id, lock=True)
+    # A pause never changes saved spending limits, even if another tab edited them.
+    row.enabled = False
+    row.next_run_at = None
     return ops.public_automation(row)
 
 

@@ -73,7 +73,9 @@ export const workflowOpsCopy = {
     trialNote:
       "One nontransferable trial per account; template fallback is explicitly labelled and is not live AI execution.",
     scheduleNote:
-      "Schedules use published versions and available ACP credits. Pausing prevents future scheduled work.",
+      "Publishing or rolling back to a different version pauses future scheduling. Already queued work is not cancelled. A provider may bill separately.",
+    scheduleVersion: "Scheduled version",
+    confirmSchedule: "I authorize recurring ACP spending up to this monthly cap for the displayed published version and interval.",
     qualityNote:
       "Checks cover structure and your declared criteria. Matching a required string does not prove report quality or truth.",
     byokNote:
@@ -189,7 +191,9 @@ export const workflowOpsCopy = {
     trialNote:
       "Одна непереводимая проба на аккаунт; шаблонная подстановка явно обозначается и не является живым AI-выполнением.",
     scheduleNote:
-      "Расписание использует опубликованную версию и доступные ACP. Пауза останавливает будущую работу по расписанию.",
+      "Публикация или откат на другую версию приостанавливает будущие запуски. Уже поставленные в очередь задания не отменяются. Провайдер может выставлять отдельный счёт.",
+    scheduleVersion: "Версия по расписанию",
+    confirmSchedule: "Разрешаю регулярные расходы ACP в пределах этого месячного лимита для указанной версии и интервала.",
     qualityNote:
       "Проверки оценивают структуру и ваши критерии. Совпадение обязательной строки не доказывает качество или истинность отчёта.",
     byokNote:
@@ -305,7 +309,9 @@ export const workflowOpsCopy = {
     trialNote:
       "Одна непереказувана проба на акаунт; шаблонна підстановка явно позначається і не є живим AI-виконанням.",
     scheduleNote:
-      "Розклад використовує опубліковану версію й доступні ACP. Пауза зупиняє майбутню роботу за розкладом.",
+      "Публікація або відкат до іншої версії призупиняє майбутні запуски. Уже поставлені в чергу завдання не скасовуються. Провайдер може виставляти окремий рахунок.",
+    scheduleVersion: "Версія за розкладом",
+    confirmSchedule: "Дозволяю регулярні витрати ACP у межах цього місячного ліміту для вказаної версії та інтервалу.",
     qualityNote:
       "Перевірки оцінюють структуру та ваші критерії. Збіг обов’язкового рядка не доводить якість або істинність звіту.",
     byokNote:
@@ -421,7 +427,9 @@ export const workflowOpsCopy = {
     trialNote:
       "Ein nicht übertragbarer Test pro Konto; Vorlagen-Fallback wird gekennzeichnet und ist keine echte AI-Ausführung.",
     scheduleNote:
-      "Zeitpläne verwenden veröffentlichte Versionen und vorhandene ACP. Pausieren stoppt zukünftige geplante Arbeit.",
+      "Veröffentlichen oder Zurücksetzen auf eine andere Version pausiert zukünftige Zeitplanläufe. Bereits eingereihte Aufträge werden nicht storniert. Anbieter können separat abrechnen.",
+    scheduleVersion: "Geplante Version",
+    confirmSchedule: "Ich genehmige wiederkehrende ACP-Ausgaben bis zu dieser Monatsgrenze für die angezeigte Version und das Intervall.",
     qualityNote:
       "Die Prüfung bewertet Struktur und Ihre Kriterien. Eine gefundene Pflichtzeichenfolge belegt weder Berichtsqualität noch Wahrheit.",
     byokNote:
@@ -535,7 +543,9 @@ export const workflowOpsCopy = {
     runTrial: "一次免費試用",
     trialNote:
       "每個帳戶一次不可轉讓試用；範本替代結果會明確標示，並非真實 AI 執行。",
-    scheduleNote: "排程使用已發佈版本及可用 ACP。暫停會停止未來的排程工作。",
+    scheduleNote: "發布或回退至其他版本會暫停未來排程。已排入佇列的工作不會取消。供應商可能另外收費。",
+    scheduleVersion: "排程版本",
+    confirmSchedule: "我授權按顯示的版本及間隔，在每月上限內定期支出 ACP。",
     qualityNote: "檢查評估結構及您指定的條件。符合必要字串並不能證明報告品質或真實性。",
     byokNote:
       "AI 供應商另外收費，現有 ACP 執行價格仍適用；不保證自動節省費用。",

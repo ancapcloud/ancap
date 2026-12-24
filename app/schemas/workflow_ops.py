@@ -51,6 +51,7 @@ class ScheduleWrite(BaseModel):
     enabled: bool = False
     interval_minutes: int = Field(default=1440, ge=60, le=43200)
     monthly_budget_acp: Decimal = Field(gt=0, le=210000000)
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class EnqueueRequest(BaseModel):

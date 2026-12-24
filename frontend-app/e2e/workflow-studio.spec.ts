@@ -172,6 +172,70 @@ test("manual runs show the published version and require fresh consent", async (
   expect(queued[0]).toMatchObject({kind:"manual",max_cost_acp:"100",expected_version:2,rows:[]});
 });
 
+test("schedule requires consent to the displayed version and pause never edits its cap", async ({page}) => {
+  const definition = {name:"Scheduled report",project_id:project.id,steps:[{slug:"token-listing-pack",inputs:{}}],inputs:{},coin_ids:[],require_review:true,connection_ids:[],provider_connection_id:null,test_cases:[]};
+  const automation = {id:"33333333-3333-4333-8333-333333333333",owner_user_id:owner,project_id:project.id,name:definition.name,
+    versions:[{version:1,definition,hash:"first"},{version:2,definition:{...definition,name:"Updated"},hash:"second"}],published_version:1,enabled:false,interval_minutes:1440,monthly_budget_acp:"0",spent_acp:"0"};
+  const requests: {path:string,body:unknown}[] = [];
+  await page.route("**/v1/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    const ok = (json:unknown) => route.fulfill({json});
+    if (path.endsWith("/users/me")) return ok({id:owner,email:"ui@example.test",display_name:"Owner"});
+    if (path.endsWith("/workflow-ops/capabilities")) return ok({workflow_slugs:["token-listing-pack"]});
+    if (path.endsWith("/workflow-store/templates")) return ok({items:[{slug:"token-listing-pack",title:"Listing pack",price:{amount:"10",currency:"ACP"}}]});
+    if (path.endsWith("/workflow-ops")) return ok({user_id:owner,projects:[project],connections:[],automations:[automation],runs:[]});
+    if (path.endsWith("/publish")) {automation.published_version=2;automation.enabled=false;return ok(automation);}
+    if (path.endsWith("/schedule")) {
+      const body=route.request().postDataJSON(); requests.push({path,body});
+      automation.enabled=body.enabled;automation.monthly_budget_acp=body.monthly_budget_acp;automation.interval_minutes=body.interval_minutes;
+      return ok(automation);
+    }
+    if (path.endsWith("/pause")) {requests.push({path,body:route.request().postDataJSON()});automation.enabled=false;return ok(automation);}
+    return ok([]);
+  });
+  await page.goto("/ai/studio");
+  await page.getByRole("button",{name:"Builder",exact:true}).click();
+  await page.getByRole("button",{name:definition.name,exact:true}).click();
+  const cap=page.getByLabel("Monthly spending cap (ACP)");
+  const interval=page.getByLabel("Interval (minutes)");
+  const consent=page.getByLabel(/I authorize recurring ACP spending/);
+  const enable=page.getByRole("button",{name:"Enable schedule",exact:true});
+  await expect(page.getByText("Scheduled version 1",{exact:true})).toBeVisible();
+  await cap.fill("50");
+  await consent.check();
+  await expect(enable).toBeEnabled();
+  await interval.fill("60");
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await cap.fill("75");
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await page.getByLabel("Version",{exact:true}).selectOption("2");
+  await expect(consent).not.toBeChecked();
+  await expect(page.getByText("Scheduled version 1",{exact:true})).toBeVisible();
+  await consent.check();
+  await page.getByRole("button",{name:"Publish / Select / roll back",exact:true}).click();
+  await expect(page.getByText("Scheduled version 2",{exact:true})).toBeVisible();
+  await expect(enable).toBeDisabled();
+  await expect(consent).not.toBeChecked();
+  expect(requests).toHaveLength(0);
+  await consent.check();
+  await enable.click();
+  await expect.poll(()=>requests.length).toBe(1);
+  expect(requests[0].body).toEqual({enabled:true,interval_minutes:60,monthly_budget_acp:"75",expected_version:2});
+  await expect(cap).toBeDisabled();
+  await expect(interval).toBeDisabled();
+  const pause=page.getByRole("button",{name:"Pause",exact:true});
+  await expect(pause).toBeEnabled();
+  await pause.click();
+  await expect.poll(()=>requests.length).toBe(2);
+  expect(requests[1].path).toMatch(/\/pause$/);
+  expect(requests[1].body).toEqual({});
+  await expect(cap).toHaveValue("75");
+  await expect(interval).toHaveValue("60");
+  await expect(enable).toBeDisabled();
+});
+
 test("switching saved plans clears run-only inputs and new drafts require review", async ({page}) => {
   const definition = { name: "First report", project_id: project.id, steps: [{slug:"token-listing-pack",inputs:{}}], inputs:{language:"de"},coin_ids:["bitcoin"],require_review:false,connection_ids:[],provider_connection_id:null,test_cases:[] };
   const makeAutomation = (id: string, name: string, language: string) => ({

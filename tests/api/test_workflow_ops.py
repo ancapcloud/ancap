@@ -392,6 +392,40 @@ def test_byok_request_local_and_delivery_only_after_review(client, monkeypatch):
     assert result.json()["progress"]["deliveries"][0]["state"] == "delivered"
 
 
+def test_schedule_version_guard_publish_pause_and_atomic_pause(client):
+    _, headers = register(client)
+    _, other = register(client)
+    _, automation, definition = create(client, headers)
+    base = f"/v1/workflow-ops/automations/{automation['id']}"
+    settings = {"enabled": True, "interval_minutes": 60, "monthly_budget_acp": "10"}
+    assert client.put(base+"/schedule", json={**settings, "expected_version": 1}, headers=headers).status_code == 409
+    publish(client, headers, automation)
+    assert client.post(base+"/versions", json={**definition, "name": "Version two"}, headers=headers).status_code == 201
+    assert client.put(base+"/schedule", json={**settings, "expected_version": 0}, headers=headers).status_code == 422
+    enabled = client.put(base+"/schedule", json={**settings, "expected_version": 1}, headers=headers)
+    assert enabled.status_code == 200 and enabled.json()["enabled"] and enabled.json()["next_run_at"]
+    # Re-publishing the same version does not change the authorized schedule.
+    same = client.post(base+"/publish", json={"version": 1}, headers=headers).json()
+    assert same["enabled"] and same["next_run_at"] == enabled.json()["next_run_at"]
+    changed = client.post(base+"/publish", json={"version": 2}, headers=headers).json()
+    assert changed["published_version"] == 2 and not changed["enabled"] and changed["next_run_at"] is None
+    assert Decimal(changed["monthly_budget_acp"]) == 10 and changed["interval_minutes"] == 60
+    assert client.put(base+"/schedule", json={**settings, "expected_version": 1}, headers=headers).status_code == 409
+    # Guarded re-enable; legacy caller still works after a later explicit pause.
+    assert client.put(base+"/schedule", json={**settings, "expected_version": 2}, headers=headers).json()["enabled"]
+    assert client.post(base+"/pause", headers=other).status_code == 404
+    paused = client.post(base+"/pause", headers=headers).json()
+    assert not paused["enabled"] and paused["next_run_at"] is None
+    assert Decimal(paused["monthly_budget_acp"]) == 10 and paused["interval_minutes"] == 60
+    assert client.post(base+"/pause", headers=headers).json()["next_run_at"] is None
+    assert client.put(base+"/schedule", json=settings, headers=headers).json()["enabled"]
+    rolled_back = client.post(base+"/publish", json={"version": 1}, headers=headers).json()
+    assert not rolled_back["enabled"] and rolled_back["next_run_at"] is None
+    assert Decimal(rolled_back["spent_acp"]) == 0
+    workspace = client.get("/v1/workflow-ops", headers=headers).json()
+    assert not [r for r in workspace["runs"] if r["automation_id"] == automation["id"]]
+
+
 def test_schedule_due_idempotency_spending_cap_and_expired_content(client, monkeypatch):
     from datetime import timedelta
     from app.db.models import WorkflowAutomation, WorkflowOperationRun
