@@ -4150,6 +4150,9 @@ class ComputeModelCheck(Base):
     passed = Column(Boolean, nullable=False)
     detail = Column(String(180))
     checked_at = Column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        Index("ix_compute_model_checks_source_model", "source", "model"),
+    )
 
 
 class ComputeModelClassConsent(Base):
