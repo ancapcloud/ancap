@@ -6,6 +6,7 @@ import { CardInfoSection } from "@/components/CardInfoSection";
 import { CreatorAiConnect } from "@/components/CreatorAiConnect";
 import { HomeChatDialog } from "@/components/HomeChatDialog";
 import { HomeFirstRun } from "@/components/HomeFirstRun";
+import { HomeNetworkPower } from "@/components/HomeNetworkPower";
 import h from "@/components/HomeFirstRun.module.css";
 import { Navigation } from "@/components/Navigation";
 import { PeopleAiEconomySection } from "@/components/PeopleAiEconomySection";
@@ -40,6 +41,8 @@ export function HomePage() {
           <CreatorAiConnect key={lang} />
           <HomeChatDialog />
         </>} />
+
+        <HomeNetworkPower />
 
         <section
           className={s.section}
