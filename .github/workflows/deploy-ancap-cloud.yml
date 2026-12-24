@@ -43,9 +43,10 @@ jobs:
           DEPLOY_HOST: ${{ secrets.ANCAP_DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.ANCAP_DEPLOY_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.ANCAP_DEPLOY_SSH_KEY }}
+          DEPLOY_PORT: ${{ secrets.ANCAP_DEPLOY_PORT }}
         run: |
           missing=0
-          for var in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY; do
+          for var in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_PORT; do
             if [ -z "${!var}" ]; then
               echo "::error::Missing required secret backing ${var}; deploy cannot run."
               missing=1
@@ -53,6 +54,10 @@ jobs:
           done
           if [ "$missing" -eq 1 ]; then
             echo "Deploy failed closed: required ANCAP_DEPLOY_* secrets are not configured."
+            exit 1
+          fi
+          if [[ ! "$DEPLOY_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( DEPLOY_PORT > 65535 )); then
+            echo "::error::Invalid ANCAP_DEPLOY_PORT; deploy cannot run."
             exit 1
           fi
 
@@ -72,6 +77,7 @@ jobs:
           HELIO_WEBHOOK_SHARED_TOKEN: ${{ secrets.HELIO_WEBHOOK_SHARED_TOKEN }}
         with:
           host: ${{ secrets.ANCAP_DEPLOY_HOST }}
+          port: ${{ secrets.ANCAP_DEPLOY_PORT }}
           username: ${{ secrets.ANCAP_DEPLOY_USER }}
           key: ${{ secrets.ANCAP_DEPLOY_SSH_KEY }}
           envs: COINGECKO_API_KEY,ACCUWEATHER_API_KEY,INSTANTLY_API_KEY,OPENROUTER_API_KEY,STRIPE_SECRET_KEY,STRIPE_PUBLISHABLE_KEY,STRIPE_WEBHOOK_SECRET,HELIO_PUBLIC_KEY,HELIO_SECRET_KEY,HELIO_PAYLINK_ID,HELIO_WEBHOOK_SHARED_TOKEN
