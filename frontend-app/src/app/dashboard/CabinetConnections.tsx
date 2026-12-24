@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
-import { NodeConsent } from "../ai/models/NodeConsent";
+import { NodeJoinPanel } from "../ai/models/NodeOwnerControls";
 
 type ModelRow = {
   id: string;
@@ -88,6 +88,7 @@ const copy = {
       registered_never_seen: "Зарегистрирован, агент ещё не выходил на связь",
       online: "В сети",
       offline: "Нет связи",
+      paused: "Пауза",
       revoked: "Отключён",
       configured: "Настроено",
       missing_credential: "Нет ключа",
@@ -162,6 +163,7 @@ const copy = {
       registered_never_seen: "Registered, agent has not checked in",
       online: "Online",
       offline: "Offline",
+      paused: "Paused",
       revoked: "Revoked",
       configured: "Configured",
       missing_credential: "Credential missing",
@@ -396,7 +398,7 @@ export function CabinetConnections({ compact = false }: { compact?: boolean }) {
       <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>
         {text.lead}
       </p>
-      <NodeConsent />
+      <NodeJoinPanel />
       {error ? <p className="mt-3 text-amber-200">{error}</p> : null}
       {!data && !error ? <p className="mt-3 text-sm" style={{ color: "var(--text-muted)" }}>…</p> : null}
       {data?.empty ? <p className="mt-3 text-sm" style={{ color: "var(--text-muted)" }}>{text.empty}</p> : null}

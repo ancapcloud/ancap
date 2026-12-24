@@ -1,3 +1,7 @@
+## Node join, pause, and capacity ceiling — 2026-12-24
+
+[x] Stage 2 reuses the `ComputeNode` registry, heartbeat, and `enabled` flag. After stage 1 consent, the owner can join, pause, set a spare-capacity ceiling (CPU load, RAM left for the owner, jobs per day, UTC hours), and leave. While paused, the node gets no new jobs and can still heartbeat. A busy owner machine is not taken. The node talks only to ANCAP and does not copy itself, scan the local network, or change the owner system. `/ai/models`, `/dashboard/devices`, and `/computer-help` show join, pause, ceiling, and leave. Stages 3-9 are not in this change. Do not merge or deploy until asked.
+
 ## Node terms and recorded consent — 2026-12-24
 
 [x] `/legal/terms` includes compute-node rules and node reward terms: unified system, spare capacity, ACP only for completed useful work, checked model classes, pause, ceiling, and reassembly only from nodes whose owners still consented. The terms do not authorize infection, hidden agents, or taking power without consent. A node registers only after `POST /v1/compute/node-consent` stores an explicit record. `/ai/models`, the cabinet, and `/computer-help` show the terms before join. Silence and installing the agent alone are not consent. Stages 2-9 are not in this change. Do not merge or deploy until asked.

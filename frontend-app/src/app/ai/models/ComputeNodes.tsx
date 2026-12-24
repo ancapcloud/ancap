@@ -9,6 +9,7 @@ import { ComputeOrders, computeLabels } from "./ComputeOrders";
 import {Operation,Reliability,TrialPanel,useTools,kinds,type Rating} from "./ComputeTools";
 import { ConnectComputer } from "./ConnectComputer";
 import { NodeConsent } from "./NodeConsent";
+import { NodeControls, NodeSafetyNote } from "./NodeOwnerControls";
 
 const labels = {
   en: ["My compute nodes","Node name","Register","Revoke access","Online","Offline","Revoked","Copy the secret now. It is shown only once.","Hide","Queue public sample","Verified","Estimated reward","Pilot only. No payouts. Nodes report their own metrics.","Queued","No signal"],
@@ -22,7 +23,9 @@ type NodeRow = Rating & {
   floor_eur?:string;current_eur?:string;operation?:string;model?:string|null;
   loads?:{id:string;source:string;model:string;status:string;detail?:string|null}[];
   trading_enabled?: boolean; latency_ms?:number; valid_until?:string; price_eur?:string; earned_acp?:string;
-  id:string; name:string; enabled:boolean; online:boolean; seen_at:string|null;
+  id:string; name:string; enabled:boolean; paused?:boolean; online:boolean; seen_at:string|null;
+  ceiling_cpu_percent?:number; ceiling_ram_spare_mb?:number; ceiling_jobs_per_day?:number|null;
+  ceiling_jobs_remaining?:number|null; ceiling_hour_start?:number|null; ceiling_hour_end?:number|null;
   metrics:null|{coder?:boolean;qwen?:boolean;catalog_v2?:boolean;models?:{id:string;source:string;name:string}[];cpu_percent:number;cpu_count:number;gpu_percent:number|null;gpu_count:number|null;ram_total_mb:number;ram_used_mb:number};
   verified_jobs:number; estimated_acp:string;
 };
@@ -94,6 +97,7 @@ export function ComputeNodes() {
     <p className="mt-2 text-sm text-[var(--text-muted)]">{lang==="ru"?"Подключите компьютер, запустите агент и продавайте CPU, GPU или локальную модель. Это основной способ предложить мощности на этой странице.":lang==="de"?"Computer verbinden, Agent starten und CPU, GPU oder ein lokales Modell anbieten. Das ist der Hauptweg, Kapazität auf dieser Seite anzubieten.":lang==="uk"?"Підключіть комп’ютер, запустіть агент і продавайте CPU, GPU або локальну модель. Це основний спосіб запропонувати потужності на цій сторінці.":lang==="zh-Hant"?"連接電腦、啟動代理程式，並出售 CPU、GPU 或本機模型。這是本頁提供算力的主要方式。":"Connect a computer, start the agent, and sell CPU, GPU or a local model. This is the primary way to offer capacity on this page."}</p>
     <p className="my-3 text-sm text-[var(--text-muted)]">{trading[9]}</p>
     <ConnectComputer/>
+    <NodeSafetyNote/>
     {opened&&network&&<NetworkPanel data={network} ru={lang==="ru"}/>}
     {opened && <><ComputeOrders/><TrialPanel/></>}
     <NodeConsent onAccepted={setConsent}/>
@@ -119,7 +123,8 @@ export function ComputeNodes() {
     {job && <p role="status" className="mt-2 break-all text-sm">{job.status==="verified"?t[10]:job.status==="queued"?t[13]:job.status==="running"?aiMarket[lang].loading:c.error} · {job.id} · {job.attempts}/3</p>}
     <div className="mt-4 grid gap-3 md:grid-cols-2">
       {rows.map(n=><div key={n.id} className="min-w-0 rounded-xl bg-[var(--bg)] p-4">
-        <h3 className="break-words font-semibold">{n.name} · {!n.enabled?t[6]:n.online?t[4]:t[5]}</h3>
+        <h3 className="break-words font-semibold">{n.name} · {!n.enabled?t[6]:n.paused?(lang==="ru"?"Пауза":"Paused"):n.online?t[4]:t[5]}</h3>
+        <NodeControls node={n} onChanged={()=>refresh(v=>v+1)}/>
         <p className="text-xs text-[var(--text-muted)]">{n.seen_at?new Date(n.seen_at).toLocaleString(lang):t[14]}</p>
         {n.metrics && <div className="my-3 grid gap-1 text-sm tabular-nums">
           <span>CPU × {n.metrics.cpu_count} · {n.metrics.cpu_percent}%</span>

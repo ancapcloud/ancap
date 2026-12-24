@@ -6,7 +6,7 @@ import { Navigation } from "@/components/Navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
 import { computerHelp } from "@/lib/api";
-import { NodeConsent } from "@/app/ai/models/NodeConsent";
+import { NodeJoinPanel } from "@/app/ai/models/NodeOwnerControls";
 
 const copy = {
   ru: {
@@ -210,7 +210,7 @@ export default function ComputerHelpPage() {
           <p className="mt-2 text-sm">
             <Link href="/legal/terms" className="underline">{text.terms}</Link>
           </p>
-          {isAuthenticated ? <NodeConsent /> : null}
+          <NodeJoinPanel />
           {earn ? (
             <div className="mt-3 space-y-2 text-sm">
               <p className="font-semibold">{text.flags}</p>

@@ -17,8 +17,8 @@ describe("node consent before join", () => {
     expect(consent).toContain("Молчание, одна установка агента");
     expect(nodes).toContain("NodeConsent");
     expect(nodes).toContain("!consent");
-    expect(cabinet).toContain("NodeConsent");
-    expect(help).toContain("NodeConsent");
+    expect(cabinet).toContain("NodeJoinPanel");
+    expect(help).toContain("NodeJoinPanel");
     expect(help).toContain("/legal/terms");
     expect(views).toContain("length: 23");
     expect(terms).toContain("t22Title");
