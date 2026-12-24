@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from app.main import app
 from app.services.eur_pricing import eur_to_acp
+from tests.compute_consent import grant_node_consent
 
 
 def _register_user(client):
@@ -132,6 +133,7 @@ def test_install_report_is_distinct_from_registered_node(client):
     assert not any(row["kind"] == "compute_node" for row in listed["devices"])
     assert token not in str(listed)
 
+    grant_node_consent(client, headers)
     node = client.post("/v1/compute/nodes", json={"name": "office-pc"}, headers=headers)
     assert node.status_code == 201, node.text
     after = client.get("/v1/cabinet/connections", headers=headers).json()
@@ -161,6 +163,7 @@ def test_install_report_is_distinct_from_registered_node(client):
 
 def test_registered_node_heartbeat_and_ai_connection(client):
     _user, headers = _register_user(client)
+    grant_node_consent(client, headers)
     node = client.post("/v1/compute/nodes", json={"name": "gpu-box"}, headers=headers)
     assert node.status_code == 201, node.text
     node_id = node.json()["id"]

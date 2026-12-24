@@ -85,6 +85,9 @@ def test_catalog_is_free_and_reports_earn_blockers(client):
     earn = body["earn"]
     assert earn["connect_path"] == "/ai/models"
     assert earn["register_endpoint"] == "/v1/compute/nodes"
+    assert earn["consent_required"] is True
+    assert earn["consent_endpoint"] == "/v1/compute/node-consent"
+    assert earn["terms_url"] == "/legal/terms"
     assert earn["ff_compute_orders"] is False
     assert earn["ff_ai_paid_calls"] is False
     assert earn["node_registration_available"] is True

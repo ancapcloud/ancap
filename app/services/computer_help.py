@@ -137,6 +137,9 @@ def earning_status() -> dict[str, Any]:
     return {
         "connect_path": "/ai/models",
         "register_endpoint": "/v1/compute/nodes",
+        "consent_required": True,
+        "consent_endpoint": "/v1/compute/node-consent",
+        "terms_url": "/legal/terms",
         "ff_compute_orders": compute_orders,
         "ff_ai_paid_calls": ai_paid_calls,
         "node_registration_available": True,
@@ -144,8 +147,10 @@ def earning_status() -> dict[str, Any]:
         "blockers": blockers,
         "note": (
             "Connect the computer through the existing ANCAP node flow. "
-            "This page does not invent payouts. Earnings appear only after the "
-            "existing compute marketplace records verified work."
+            "A node joins only after the owner records consent to the terms of "
+            "use and node reward terms. Silence and installing the agent alone "
+            "are not consent. This page does not invent payouts. Earnings appear "
+            "only after the existing compute marketplace records verified work."
         ),
     }
 

@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 
 from app.services import ai_providers as providers
+from tests.compute_consent import grant_node_consent
 
 ROOT = "/v1/ai-providers"
 CONNECTIONS = "/v1/workflow-ops/connections"
@@ -21,7 +22,9 @@ def register(client):
         },
     )
     assert response.status_code == 201
-    return {"Authorization": "Bearer " + response.json()["access_token"]}
+    headers = {"Authorization": "Bearer " + response.json()["access_token"]}
+    grant_node_consent(client, headers)
+    return headers
 
 
 @pytest.fixture

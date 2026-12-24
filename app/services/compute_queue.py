@@ -25,6 +25,9 @@ def digest(token):
 
 
 async def register(s, user, name):
+    from app.services.compute_consent import require_active
+
+    await require_active(s, user)
     token = secrets.token_urlsafe(32)
     row = Node(owner_id=str(user), name=name, token_digest=digest(token))
     s.add(row)

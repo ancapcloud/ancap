@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from app.services import compute_queue
 from app.services.compute_pilot import word_counts
+from tests.compute_consent import grant_node_consent
 
 
 def test_compute_leases(client, monkeypatch):
@@ -16,7 +17,9 @@ def test_compute_leases(client, monkeypatch):
                 "display_name": "Tester",
             },
         )
-        return {"Authorization": "Bearer " + r.json()["access_token"]}
+        headers = {"Authorization": "Bearer " + r.json()["access_token"]}
+        grant_node_consent(client, headers)
+        return headers
 
     owner = register()
     other = register()
@@ -110,6 +113,7 @@ def test_agent_tick(client):
 
     if not importlib.util.find_spec("psutil"):
         pytest.skip("Optional node telemetry dependency not installed")
+    grant_node_consent(client)
     registered = client.post("/v1/compute/nodes", json={"name": "local-agent"}).json()
     job = client.post("/v1/compute/jobs", json={"request_id": str(uuid4())}).json()
 

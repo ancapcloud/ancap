@@ -4,7 +4,7 @@ type Tree = { [key: string]: string | Tree };
 
 export const legalByLang: Record<Language, Tree> = {
   en: {
-    lastUpdated: "Last updated: 12 September 2026.",
+    lastUpdated: "Last updated: 24 December 2026.",
     privacyLink: "Privacy Notice",
     cookiesLink: "Cookie Policy",
     termsLink: "User Agreement",
@@ -1146,6 +1146,12 @@ export const legalByLang: Record<Language, Tree> = {
     t21Title: "21. Humanitarian aid desk",
     t21Body:
       "The /humanitarian desk sells ACP-settled aid briefs and partner handoffs (food, water, nutrition, warm clothing, medical supplies via licensed channels, livelihood matching), including Africa-focused corridors listed on /humanitarian. ANCAP is not a charitable organisation under RF 135-FZ and is not a tax-exempt charity in the EU, UK, or US. A listing of IFRC or a national Red Cross / Red Crescent society is not a signed partnership, not an emblem licence, and not an ICRC endorsement. ACP paid on this desk is not a tax-deductible donation unless a registered charity separately receipts funds. Distinct from the 100 ACP welcome grant. See /legal/humanitarian.",
+    t22Title: "22. Compute nodes and the unified system",
+    t22Body:
+      "A computer, server, or smaller network part joins ANCAP as a node only after the owner explicitly accepts these Terms and the platform records that consent. Silence, installing the agent alone, and a machine merely being online are not consent. After recorded consent the node enters one ANCAP system of many small joined nodes. ANCAP may use spare capacity of that node within the owner's ceiling. Models from the internet may be placed on the node only after source, license, and safety checks and a separate owner consent for that model class. The owner may pause the node and set a ceiling. If some nodes drop, reassembly uses only nodes whose owners still consented. These Terms do not authorize infection of machines, hidden agents, copying the agent to other computers, scanning the local network, changing the owner's system, or taking capacity without this recorded consent. The owner may withdraw consent.",
+    t23Title: "23. Node reward terms",
+    t23Body:
+      "ACP is paid only for completed useful work. The accounting rate is 1 EUR = 100 ACP. Mere presence online, waiting in reserve, installing the agent, and path selection do not earn ACP. Income is not guaranteed. Company chat and computer help remain free for the visitor. The owner may pause, set a ceiling, and leave. After consent is withdrawn, a new node cannot join and reassembly does not use that owner's nodes until the owner explicitly consents again. These reward terms do not authorize infection, hidden agents, or taking power without consent. See /ai/models, /dashboard/devices, and /computer-help.",
     privacyKicker: "Privacy notice",
     privacyTitle: "How ANCAP handles client data",
     privacyIntro: "This Privacy Notice explains how the ANCAP platform operator of ancap.cloud processes personal data for accounts, wallets, paid workflows, API usage, proof receipts, support, security, and analytics preferences.",
@@ -1415,7 +1421,7 @@ export const legalByLang: Record<Language, Tree> = {
     authAgreeSuffix: ".",
   },
   ru: {
-    lastUpdated: "Обновлено: 12 сентября 2026.",
+    lastUpdated: "Обновлено: 24 декабря 2026.",
     privacyLink: "Уведомление о конфиденциальности",
     cookiesLink: "Политика cookie",
     termsLink: "Пользовательское соглашение",
@@ -2524,6 +2530,12 @@ export const legalByLang: Record<Language, Tree> = {
     t21Title: "21. Стол гуманитарной помощи",
     t21Body:
       "Стол /humanitarian продаёт ACP-брифы и передачу партнёрам (еда, вода, питание, тёплая одежда, медпрепараты через лицензированные каналы, подбор подъёмной работы). ANCAP не является благотворительной организацией по 135-ФЗ и не налогоосвобождённой charity в ЕС/UK/US. Листинг МФКК или национального общества Красного Креста — не подписанное партнёрство, не лицензия эмблемы и не одобрение МККК. ACP на этом столе не налоговый вычет, пока зарегистрированная charity отдельно не выдаст квитанцию. Отдельно от гранта 100 ACP. См. /legal/humanitarian.",
+    t22Title: "22. Вычислительные узлы и единая система",
+    t22Body:
+      "Компьютер, сервер или меньшая часть сети вступает в ANCAP как узел только после того, как владелец явно принимает эти Условия и платформа записывает это согласие. Молчание, одна установка агента и простое присутствие машины в сети согласием не считаются. После записанного согласия узел входит в одну систему ANCAP из многих маленьких вступивших узлов. ANCAP может брать запасную мощность этого узла внутри потолка владельца. Модели из интернета ставятся на узел только после проверки источника, лицензии и безопасности и отдельного согласия владельца на этот класс модели. Владелец может поставить паузу и потолок. Если часть узлов выпала, сборка заново использует только узлы, чьи владельцы всё ещё согласились. Эти Условия не разрешают заражение машин, скрытых агентов, копирование агента на другие компьютеры, сканирование локальной сети, изменение системы владельца и захват мощности без этого записанного согласия. Владелец может отозвать согласие.",
+    t23Title: "23. Условия вознаграждения узла",
+    t23Body:
+      "ACP платится только за завершённую полезную работу. Курс учёта: 1 EUR = 100 ACP. Одно присутствие в сети, ожидание в резерве, установка агента и выбор пути ACP не приносят. Доход не гарантирован. Чат компании и помощь с компьютером остаются бесплатными для посетителя. Владелец может поставить паузу, потолок и выйти. После отзыва согласия новый узел не вступает, и сборка заново не берёт узлы этого владельца, пока владелец снова явно не согласится. Эти условия вознаграждения не разрешают заражение, скрытых агентов и захват мощности без согласия. См. /ai/models, /dashboard/devices и /computer-help.",
     privacyKicker: "Уведомление о конфиденциальности",
     privacyTitle: "Как ANCAP обрабатывает данные клиентов",
     privacyIntro: "Это Уведомление объясняет, как оператор платформы ANCAP на ancap.cloud обрабатывает персональные данные аккаунтов, кошельков, платных workflow, API, proof-квитанций, поддержки, безопасности и аналитики.",
@@ -2788,7 +2800,7 @@ export const legalByLang: Record<Language, Tree> = {
     authAgreeSuffix: ".",
   },
   uk: {
-    lastUpdated: "Оновлено: 12 вересня 2026.",
+    lastUpdated: "Оновлено: 24 грудня 2026.",
     privacyLink: "Повідомлення про конфіденційність",
     cookiesLink: "Політика cookie",
     termsLink: "Угода користувача",
@@ -3840,6 +3852,12 @@ export const legalByLang: Record<Language, Tree> = {
     t21Title: "21. Стіл гуманітарної допомоги",
     t21Body:
       "Стіл /humanitarian продає ACP-брифи та передачу партнерам (їжа, вода, харчування, теплий одяг, медпрепарати через ліцензовані канали, підбір підйомної роботи). ANCAP не є благодійною організацією за 135-ФЗ. Лістинг МФЧХ або національного товариства — не підписане партнерство і не ліцензія емблеми. ACP на цьому столі не податкове відрахування, доки зареєстрована charity окремо не видасть квитанцію. Окремо від гранту 100 ACP. Див. /legal/humanitarian.",
+    t22Title: "22. Обчислювальні вузли та єдина система",
+    t22Body:
+      "Комп’ютер, сервер або менша частина мережі вступає в ANCAP як вузол лише після того, як власник явно приймає ці Умови і платформа записує цю згоду. Мовчання, саме встановлення агента і проста присутність машини в мережі згодою не вважаються. Після записаної згоди вузол входить до однієї системи ANCAP з багатьох маленьких вузлів, що вступили. ANCAP може брати запасну потужність цього вузла в межах стелі власника. Моделі з інтернету ставляться на вузол лише після перевірки джерела, ліцензії та безпеки і окремої згоди власника на цей клас моделі. Власник може поставити паузу та стелю. Якщо частина вузлів випала, повторне збирання використовує лише вузли, власники яких досі погодилися. Ці Умови не дозволяють зараження машин, прихованих агентів, копіювання агента на інші комп’ютери, сканування локальної мережі, зміну системи власника і захоплення потужності без цієї записаної згоди. Власник може відкликати згоду.",
+    t23Title: "23. Умови винагороди вузла",
+    t23Body:
+      "ACP сплачується лише за завершену корисну роботу. Обліковий курс: 1 EUR = 100 ACP. Сама присутність у мережі, очікування в резерві, встановлення агента і вибір шляху ACP не приносять. Дохід не гарантовано. Чат компанії та допомога з комп’ютером залишаються безкоштовними для відвідувача. Власник може поставити паузу, стелю і вийти. Після відкликання згоди новий вузол не вступає, і повторне збирання не бере вузли цього власника, доки власник знову явно не погодиться. Ці умови винагороди не дозволяють зараження, прихованих агентів і захоплення потужності без згоди. Див. /ai/models, /dashboard/devices і /computer-help.",
     privacyKicker: "Повідомлення про конфіденційність",
     privacyTitle: "Як ANCAP обробляє дані клієнтів",
     privacyIntro: "Це Повідомлення пояснює обробку персональних даних оператором ANCAP на ancap.cloud.",
@@ -4109,7 +4127,7 @@ export const legalByLang: Record<Language, Tree> = {
     authAgreeSuffix: ".",
   },
   de: {
-    lastUpdated: "Zuletzt aktualisiert: 12. September 2026.",
+    lastUpdated: "Zuletzt aktualisiert: 24. Dezember 2026.",
     privacyLink: "Datenschutzhinweis",
     cookiesLink: "Cookie-Richtlinie",
     termsLink: "Nutzungsvereinbarung",
@@ -5161,6 +5179,12 @@ export const legalByLang: Record<Language, Tree> = {
     t21Title: "21. Humanitärer Hilfsdesk",
     t21Body:
       "Der Desk /humanitarian verkauft ACP-Briefings und Partner-Übergaben (Nahrung, Wasser, Ernährung, warme Kleidung, Medizinprodukte über lizenzierte Kanäle, Existenzsicherung). ANCAP ist keine gemeinnützige Organisation nach RF 135-FZ und keine steuerbefreite Charity in EU/UK/US. Ein Listing von IFRK oder einer nationalen Rotkreuzgesellschaft ist keine unterzeichnete Partnerschaft und keine Emblem-Lizenz. ACP auf diesem Desk ist keine steuerlich absetzbare Spende, solange eine anerkannte Empfängerin keine Zuwendungsbestätigung ausstellt. Getrennt vom 100-ACP-Willkommenszuschuss. Siehe /legal/humanitarian.",
+    t22Title: "22. Rechenknoten und das einheitliche System",
+    t22Body:
+      "Ein Computer, Server oder kleinerer Netzteil tritt ANCAP nur als Knoten bei, nachdem der Eigentümer diese Bedingungen ausdrücklich annimmt und die Plattform diese Zustimmung aufzeichnet. Schweigen, die alleinige Installation des Agenten und eine Maschine, die nur online ist, gelten nicht als Zustimmung. Nach aufgezeichneter Zustimmung tritt der Knoten einem ANCAP-System aus vielen kleinen beigetretenen Knoten bei. ANCAP darf freie Kapazität dieses Knotens innerhalb der Obergrenze des Eigentümers nutzen. Internetmodelle dürfen nur nach Quellen-, Lizenz- und Sicherheitsprüfung und einer gesonderten Zustimmung des Eigentümers zu dieser Modellklasse auf den Knoten. Der Eigentümer kann den Knoten pausieren und eine Obergrenze setzen. Fallen einige Knoten aus, nutzt der Neuaufbau nur Knoten, deren Eigentümer weiterhin zugestimmt haben. Diese Bedingungen erlauben keine Infektion von Maschinen, keine versteckten Agenten, kein Kopieren des Agenten auf andere Computer, kein Scannen des lokalen Netzes, keine Änderung des Systems des Eigentümers und keine Übernahme von Kapazität ohne diese aufgezeichnete Zustimmung. Der Eigentümer kann die Zustimmung widerrufen.",
+    t23Title: "23. Vergütungsbedingungen für Knoten",
+    t23Body:
+      "ACP wird nur für abgeschlossene nützliche Arbeit gezahlt. Der Abrechnungskurs ist 1 EUR = 100 ACP. Bloße Anwesenheit online, Warten in der Reserve, Installation des Agenten und Pfadwahl bringen kein ACP. Einkommen ist nicht garantiert. Firmenchat und Computerhilfe bleiben für Besucher kostenlos. Der Eigentümer kann pausieren, eine Obergrenze setzen und austreten. Nach Widerruf der Zustimmung kann kein neuer Knoten beitreten, und der Neuaufbau nutzt die Knoten dieses Eigentümers nicht, bis der Eigentümer erneut ausdrücklich zustimmt. Diese Vergütungsbedingungen erlauben keine Infektion, keine versteckten Agenten und keine Übernahme von Leistung ohne Zustimmung. Siehe /ai/models, /dashboard/devices und /computer-help.",
     privacyKicker: "Datenschutzhinweis",
     privacyTitle: "Wie ANCAP Kundendaten verarbeitet",
     privacyIntro: "Dieser Hinweis erklärt die Verarbeitung personenbezogener Daten durch den ANCAP-Betreiber von ancap.cloud.",
@@ -5430,7 +5454,7 @@ export const legalByLang: Record<Language, Tree> = {
     authAgreeSuffix: " zu.",
   },
   "zh-Hant": {
-    lastUpdated: "最後更新：2026 年 9 月 12 日。",
+    lastUpdated: "最後更新：2026 年 12 月 24 日。",
     privacyLink: "隱私權聲明",
     cookiesLink: "Cookie 政策",
     termsLink: "使用者協議",
@@ -6466,6 +6490,12 @@ export const legalByLang: Record<Language, Tree> = {
     t21Title: "21. 人道援助服務台",
     t21Body:
       "/humanitarian 服務台出售 ACP 簡報與夥伴交接（糧食、飲水、營養、保暖衣物、經持照通路之醫藥用品、謀生媒合）。ANCAP 非 135-FZ 慈善機構，亦非歐盟／英國／美國之免稅慈善。IFRC 或國家紅十字會社列名非已簽署夥伴關係、非標誌授權。此台 ACP 不可抵稅，除非合格慈善機構另行開立收據。與 100 ACP 註冊贈與額度有別。見 /legal/humanitarian。",
+    t22Title: "22. 運算節點與統一系統",
+    t22Body:
+      "電腦、伺服器或較小的網路部分，只有在擁有者明確接受本條款且平台記錄該同意後，才能作為節點加入 ANCAP。沉默、僅安裝代理程式，以及機器只是在線上，都不構成同意。記錄同意後，節點加入由許多已加入小節點組成的同一個 ANCAP 系統。ANCAP 可在擁有者上限內使用該節點的備用容量。來自網路的模型只有在完成來源、授權與安全檢查，並取得擁有者對該模型類別的另行同意後，才可放到節點上。擁有者可以暫停節點並設定上限。若部分節點退出，重新組裝只使用擁有者仍同意的節點。本條款不授權感染機器、隱藏代理程式、把代理程式複製到其他電腦、掃描區域網路、變更擁有者系統，或在未經此記錄同意下取用容量。擁有者可以撤回同意。",
+    t23Title: "23. 節點報酬條款",
+    t23Body:
+      "ACP 僅支付已完成的有用工作。記帳匯率為 1 EUR = 100 ACP。僅在線上、在預備中等待、安裝代理程式以及路徑選擇都不會獲得 ACP。收入沒有保證。公司聊天與電腦協助對訪客仍為免費。擁有者可以暫停、設定上限並退出。撤回同意後，新節點不能加入，重新組裝也不會使用該擁有者的節點，直到擁有者再次明確同意。這些報酬條款不授權感染、隱藏代理程式，或在未經同意下取用算力。見 /ai/models、/dashboard/devices 與 /computer-help。",
     privacyKicker: "隱私權聲明",
     privacyTitle: "ANCAP 如何處理客戶資料",
     privacyIntro: "本聲明說明 ancap.cloud 之 ANCAP 平台營運者如何處理個人資料。",

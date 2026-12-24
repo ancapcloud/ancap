@@ -8,6 +8,7 @@ import { aiMarket } from "@/locales/aiMarket";
 import { ComputeOrders, computeLabels } from "./ComputeOrders";
 import {Operation,Reliability,TrialPanel,useTools,kinds,type Rating} from "./ComputeTools";
 import { ConnectComputer } from "./ConnectComputer";
+import { NodeConsent } from "./NodeConsent";
 
 const labels = {
   en: ["My compute nodes","Node name","Register","Revoke access","Online","Offline","Revoked","Copy the secret now. It is shown only once.","Hide","Queue public sample","Verified","Estimated reward","Pilot only. No payouts. Nodes report their own metrics.","Queued","No signal"],
@@ -39,6 +40,7 @@ export function ComputeNodes() {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState(false);
   const [secret,setSecret]=useState<{id:string;token:string}|null>(null);
+  const [consent,setConsent]=useState(false);
   const [job,setJob]=useState<{id:string;status:string;attempts:number}|null>(null);
   const pending=job?.status==="queued" || job?.status==="running";
   useEffect(()=>{
@@ -94,13 +96,14 @@ export function ComputeNodes() {
     <ConnectComputer/>
     {opened&&network&&<NetworkPanel data={network} ru={lang==="ru"}/>}
     {opened && <><ComputeOrders/><TrialPanel/></>}
+    <NodeConsent onAccepted={setConsent}/>
     <form className="flex flex-wrap gap-2" onSubmit={e=>{
       e.preventDefault();
       const name=String(new FormData(e.currentTarget).get("name")).trim();
-      if(name) void send("nodes",{name});
+      if(name && consent) void send("nodes",{name});
     }}>
       <input className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2" name="name" required maxLength={64} aria-label={t[1]} placeholder={t[1]}/>
-      <button className={button} disabled={busy || !!secret}>{t[2]}</button>
+      <button className={button} disabled={busy || !!secret || !consent}>{t[2]}</button>
       <button className={button} type="button" disabled={busy || pending} onClick={()=>void send("jobs",{request_id:crypto.randomUUID()})}>{t[9]}</button>
       <button className={button} type="button" onClick={()=>{setError(false);refresh(n=>n+1);}}>{c.refresh}</button>
     </form>

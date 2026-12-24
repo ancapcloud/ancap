@@ -2,6 +2,7 @@ from uuid import uuid4
 
 from app.config import get_settings
 from app.services.compute_pilot import word_counts
+from tests.compute_consent import grant_node_consent
 
 
 def test_any_local_model_load_and_match(client, monkeypatch):
@@ -17,7 +18,9 @@ def test_any_local_model_load_and_match(client, monkeypatch):
                 "display_name": "Owner",
             },
         )
-        return {"Authorization": "Bearer " + resp.json()["access_token"]}
+        headers = {"Authorization": "Bearer " + resp.json()["access_token"]}
+        grant_node_consent(client, headers)
+        return headers
 
     buyer = user()
     seller = user()

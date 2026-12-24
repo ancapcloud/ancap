@@ -10,6 +10,9 @@ from pydantic import BaseModel, Field
 class ComputerHelpEarnPublic(BaseModel):
     connect_path: str
     register_endpoint: str
+    consent_required: bool = True
+    consent_endpoint: str = "/v1/compute/node-consent"
+    terms_url: str = "/legal/terms"
     ff_compute_orders: bool
     ff_ai_paid_calls: bool
     node_registration_available: bool

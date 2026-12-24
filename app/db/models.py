@@ -4114,6 +4114,23 @@ class WorkflowConnection(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
 
 
+class ComputeNodeConsent(Base):
+    __tablename__ = "compute_node_consents"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    owner_id = Column(
+        UUID(as_uuid=False), ForeignKey("users.id"), nullable=False, unique=True, index=True
+    )
+    terms_version = Column(String(32), nullable=False)
+    unified_system = Column(Boolean, nullable=False)
+    spare_capacity = Column(Boolean, nullable=False)
+    acp_completed_work = Column(Boolean, nullable=False)
+    checked_model_classes = Column(Boolean, nullable=False)
+    pause_and_ceiling = Column(Boolean, nullable=False)
+    reassembly_opted_in = Column(Boolean, nullable=False)
+    accepted_at = Column(DateTime(timezone=True), nullable=False)
+    withdrawn_at = Column(DateTime(timezone=True))
+
+
 class ComputeNode(Base):
     __tablename__ = "compute_nodes"
     benchmark = Column(JSONB)
