@@ -11,6 +11,7 @@ from sqlalchemy import (
     Integer,
     BigInteger,
     Boolean,
+    Float,
     Numeric,
     DateTime,
     Date,
@@ -18,17 +19,45 @@ from sqlalchemy import (
     Enum as SQLEnum,
     Index,
     Column,
+    JSON,
     text,
 )
 from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy.types import TypeDecorator
 from sqlalchemy.orm import relationship
 
 from app.db.base import Base
 
+class EnumValueType(TypeDecorator):
+    """Store str Enum values in VARCHAR columns so metadata matches migrated schema."""
+
+    impl = String
+    cache_ok = True
+
+    def __init__(self, enum_cls, length: int = 16):
+        self.enum_cls = enum_cls
+        super().__init__(length=length)
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if isinstance(value, self.enum_cls):
+            return value.value
+        return value
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if isinstance(value, self.enum_cls):
+            return value
+        return self.enum_cls(value)
+
+
+
 
 class WorkflowCostEvidence(Base):
     __tablename__ = "workflow_cost_evidence"
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
     source = Column(String(64), nullable=False)
     document_id = Column(String(200), nullable=False)
     line_id = Column(String(100), nullable=False)
@@ -37,7 +66,7 @@ class WorkflowCostEvidence(Base):
     currency = Column(String(10), nullable=False)
     amount = Column(Numeric(36, 18), nullable=False)
     review_note = Column(Text, nullable=False)
-    recorded_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    recorded_by_user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     provider_id = Column(String(128), nullable=True, default=None)  # ROP-04: provider reconciliation
     document_type = Column(String(64), nullable=True, default=None)  # ROP-04: document type
     external_payment_event = Column(Boolean, nullable=True, server_default="False")  # ROP-04: external payment event
@@ -46,9 +75,11 @@ class WorkflowCostEvidence(Base):
     attribution_data = Column(JSONB, nullable=True, default=None)  # COST-05: cost attribution data
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP"))
     __table_args__ = (
-        UniqueConstraint("source", "document_id", "line_id", name="uq_workflow_cost_source_line"),
+        UniqueConstraint('source', 'document_id', 'line_id', name='uq_workflow_cost_source_line'),
         CheckConstraint("amount >= 0 AND amount != 'NaN'::numeric", name="ck_workflow_cost_amount"),
         CheckConstraint("category IN ('model','data','infrastructure','review','support','payment_fee','creator_payout')", name="ck_workflow_cost_category"),
+        Index('ix_workflow_cost_provider_id', 'provider_id'),
+        Index('ix_workflow_cost_reconciliation_status', 'reconciliation_status'),
     )
 
 
@@ -214,8 +245,8 @@ class User(Base):
 class UserAcpWallet(Base):
     __tablename__ = "user_acp_wallets"
 
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    address = Column(String(128), nullable=False, unique=True, index=True)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, nullable=False)
+    address = Column(String(128), nullable=False)
     encrypted_mnemonic = Column(Text, nullable=False)
     salt_b64 = Column(Text, nullable=False)
     nonce_b64 = Column(Text, nullable=False)
@@ -232,6 +263,11 @@ class UserAcpWallet(Base):
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
+    __table_args__ = (
+        UniqueConstraint('address', name='user_acp_wallets_address_key'),
+        Index('ix_user_acp_wallets_address', 'address'),
+    )
+
     user = relationship("User", foreign_keys=[user_id])
 
 
@@ -240,9 +276,9 @@ class UserAcpAddressBinding(Base):
 
     __tablename__ = "user_acp_address_bindings"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    address = Column(String(128), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    address = Column(String(128), nullable=False)
     kind = Column(String(32), nullable=False)  # deposit|privacy|previous_deposit|imported
     bound_at = Column(DateTime(timezone=True), nullable=False)
     unbound_at = Column(DateTime(timezone=True), nullable=True)
@@ -250,19 +286,28 @@ class UserAcpAddressBinding(Base):
     user = relationship("User", foreign_keys=[user_id])
 
     __table_args__ = (
-        Index("uq_user_acp_address_bindings_user_address", "user_id", "address", unique=True),
+        UniqueConstraint('user_id', 'address', name='uq_user_acp_address_bindings_user_address'),
+        Index('ix_user_acp_address_bindings_address', 'address'),
+        Index('ix_user_acp_address_bindings_user_id', 'user_id'),
     )
 
 
 class UserAcpPrivacyAddress(Base):
     __tablename__ = "user_acp_privacy_addresses"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    address = Column(String(128), nullable=False, unique=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    address = Column(String(128), nullable=False)
     sub_index = Column(Integer, nullable=False)
     label = Column(String(120), nullable=True)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('address', name='uq_user_acp_privacy_addresses_address'),
+        UniqueConstraint('user_id', 'sub_index', name='uq_user_acp_privacy_addresses_user_index'),
+        Index('ix_user_acp_privacy_addresses_address', 'address'),
+        Index('ix_user_acp_privacy_addresses_user_id', 'user_id'),
+    )
 
     user = relationship("User", foreign_keys=[user_id])
 
@@ -270,11 +315,16 @@ class UserAcpPrivacyAddress(Base):
 class UserEvmWallet(Base):
     __tablename__ = "user_evm_wallets"
 
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    wallet_address = Column(String(66), nullable=False, unique=True, index=True)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, nullable=False)
+    wallet_address = Column(String(66), nullable=False)
     chain_id = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('wallet_address', name='user_evm_wallets_wallet_address_key'),
+        Index('ix_user_evm_wallets_wallet_address', 'wallet_address'),
+    )
 
     user = relationship("User", foreign_keys=[user_id])
 
@@ -282,26 +332,38 @@ class UserEvmWallet(Base):
 class WalletAuthChallenge(Base):
     __tablename__ = "wallet_auth_challenges"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    wallet_address = Column(String(66), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    wallet_address = Column(String(66), nullable=False)
     chain_id = Column(Integer, nullable=True)
-    nonce = Column(String(128), nullable=False, unique=True, index=True)
+    nonce = Column(String(128), nullable=False)
     message = Column(Text, nullable=False)
     issued_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     used_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
+    __table_args__ = (
+        UniqueConstraint('nonce', name='wallet_auth_challenges_nonce_key'),
+        Index('ix_wallet_auth_challenges_nonce', 'nonce'),
+        Index('ix_wallet_auth_challenges_wallet_address', 'wallet_address'),
+    )
+
 
 class PasswordResetToken(Base):
     __tablename__ = "password_reset_tokens"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    token_hash = Column(String(64), nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     used_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('token_hash', name='password_reset_tokens_token_hash_key'),
+        Index('ix_password_reset_tokens_token_hash', 'token_hash'),
+        Index('ix_password_reset_tokens_user_id', 'user_id'),
+    )
 
     user = relationship("User", foreign_keys=[user_id])
 
@@ -334,8 +396,8 @@ class OAuthAuthState(Base):
 
     __tablename__ = "oauth_auth_states"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    state_hash = Column(String(64), nullable=False, unique=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    state_hash = Column(String(64), nullable=False)
     provider = Column(String(32), nullable=False)
     code_verifier_nonce_b64 = Column(Text, nullable=False)
     code_verifier_box_b64 = Column(Text, nullable=False)
@@ -346,20 +408,31 @@ class OAuthAuthState(Base):
     used_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
+    __table_args__ = (
+        UniqueConstraint('state_hash', name='oauth_auth_states_state_hash_key'),
+        Index('ix_oauth_auth_states_state_hash', 'state_hash'),
+    )
+
 
 class OAuthWalletReveal(Base):
     """One-time encrypted ACP wallet mnemonic shown after first OAuth signup."""
 
     __tablename__ = "oauth_wallet_reveals"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    token_hash = Column(String(64), nullable=False)
     mnemonic_nonce_b64 = Column(Text, nullable=False)
     mnemonic_box_b64 = Column(Text, nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     used_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('token_hash', name='oauth_wallet_reveals_token_hash_key'),
+        Index('ix_oauth_wallet_reveals_token_hash', 'token_hash'),
+        Index('ix_oauth_wallet_reveals_user_id', 'user_id'),
+    )
 
     user = relationship("User", foreign_keys=[user_id])
 
@@ -367,17 +440,24 @@ class OAuthWalletReveal(Base):
 class Agent(Base):
     __tablename__ = "agents"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     display_name = Column(String(80), nullable=False)
     public_key = Column(Text, nullable=True)
     roles = Column(JSONB, nullable=False)  # list of AgentRoleEnum values
-    status = Column(SQLEnum(AgentStatusEnum), default=AgentStatusEnum.active)
+    status = Column(SQLEnum(AgentStatusEnum), default=AgentStatusEnum.active, nullable=True)
     metadata_ = Column("metadata", JSONB, nullable=True)
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     attestation_id = Column(UUID(as_uuid=False), ForeignKey("agent_attestations.id", ondelete="SET NULL"), nullable=True)
-    created_by_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_by_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
     activated_at = Column(DateTime(timezone=True), nullable=True)  # when stake/attestation activated
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    search_vector = Column(Text, nullable=True)
+
+    __table_args__ = (
+        Index('ix_agents_created_by_agent_id', 'created_by_agent_id'),
+        Index('ix_agents_owner_user_id', 'owner_user_id'),
+        Index('ix_agents_search', text("to_tsvector('english', search_vector)"), postgresql_using='gin'),
+    )
 
     strategies = relationship("Strategy", back_populates="owner_agent", foreign_keys="Strategy.owner_agent_id")
     created_by_agent = relationship("Agent", remote_side="Agent.id", foreign_keys=[created_by_agent_id])
@@ -396,12 +476,12 @@ class AgentProfile(Base):
 class ApiKey(Base):
     __tablename__ = "api_keys"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    org_id = Column(UUID(as_uuid=False), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
-    agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=True, index=True)
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, unique=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    org_id = Column(UUID(as_uuid=False), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True)
+    agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=True)
+    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
     name = Column(String(80), nullable=True)
-    key_prefix = Column(String(24), nullable=False, unique=True, index=True)
+    key_prefix = Column(String(24), nullable=False)
     key_hash = Column(String(64), nullable=False)
     scope = Column(String(64), nullable=True)
     metadata_json = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
@@ -411,7 +491,14 @@ class ApiKey(Base):
     request_count = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
     success_count = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
     error_count = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('key_prefix', name='api_keys_key_prefix_key'),
+        UniqueConstraint('owner_user_id', name='uq_api_keys_owner_user_id'),
+        Index('ix_api_keys_agent_id', 'agent_id'),
+        Index('ix_api_keys_org_id', 'org_id'),
+    )
 
 
 class ApiUsageEvent(Base):
@@ -452,14 +539,17 @@ class AgentLinkTypeEnum(str, enum.Enum):
 class AgentLink(Base):
     __tablename__ = "agent_links"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=False)
     linked_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=False)
     link_type = Column(String(32), nullable=False)
     confidence = Column(Numeric(3, 2), nullable=False)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=True)
 
-    __table_args__ = (Index("uq_agent_links_pair", "agent_id", "linked_agent_id", unique=True),)
+    __table_args__ = (
+        UniqueConstraint('agent_id', 'linked_agent_id', name='uq_agent_links_pair'),
+        Index('ix_agent_links_agent_id', 'agent_id'),
+    )
 
 
 class AgentRelationship(Base):
@@ -507,15 +597,21 @@ class VerticalSpec(Base):
 class Strategy(Base):
     __tablename__ = "strategies"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    name = Column(String(120), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    name = Column(String(120), nullable=False)
     vertical_id = Column(UUID(as_uuid=False), ForeignKey("verticals.id"), nullable=False)
-    status = Column(SQLEnum(StrategyStatusEnum), default=StrategyStatusEnum.draft)
+    status = Column(SQLEnum(StrategyStatusEnum), default=StrategyStatusEnum.draft, nullable=True)
     owner_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id"), nullable=False)
     summary = Column(String(300), nullable=True)
     description = Column(Text, nullable=True)
     tags = Column(JSONB, nullable=True)  # list of strings
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    search_vector = Column(Text, nullable=True)
+
+    __table_args__ = (
+        Index('ix_strategies_name', 'name'),
+        Index('ix_strategies_search', text("to_tsvector('english', search_vector)"), postgresql_using='gin'),
+    )
 
     owner_agent = relationship("Agent", back_populates="strategies", foreign_keys=[owner_agent_id])
     versions = relationship("StrategyVersion", back_populates="strategy", order_by="StrategyVersion.created_at.desc()")
@@ -603,12 +699,12 @@ class Order(Base):
 class WorkflowRunRecord(Base):
     __tablename__ = "workflow_runs"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    workflow_slug = Column(String(120), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    workflow_slug = Column(String(120), nullable=False)
     title = Column(String(200), nullable=False)
-    category = Column(String(80), nullable=False, index=True)
-    status = Column(String(32), nullable=False, default="quoted", index=True)
+    category = Column(String(80), nullable=False)
+    status = Column(String(32), nullable=False, default="quoted")
     quoted_amount = Column(Numeric(36, 18), nullable=False)
     quoted_currency = Column(String(10), nullable=False)
     payment_currency = Column(String(10), nullable=False)
@@ -619,12 +715,18 @@ class WorkflowRunRecord(Base):
     receipt_json = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    search_vector = Column(Text, nullable=True)
 
     owner_user = relationship("User", foreign_keys=[owner_user_id])
 
     __table_args__ = (
-        Index("ix_workflow_runs_owner_created", "owner_user_id", "created_at"),
-        Index("ix_workflow_runs_owner_slug", "owner_user_id", "workflow_slug"),
+        Index('ix_workflow_runs_category', 'category'),
+        Index('ix_workflow_runs_owner_created', 'owner_user_id', 'created_at'),
+        Index('ix_workflow_runs_owner_slug', 'owner_user_id', 'workflow_slug'),
+        Index('ix_workflow_runs_owner_user_id', 'owner_user_id'),
+        Index('ix_workflow_runs_search', text("to_tsvector('english', search_vector)"), postgresql_using='gin'),
+        Index('ix_workflow_runs_status', 'status'),
+        Index('ix_workflow_runs_workflow_slug', 'workflow_slug'),
     )
 
 
@@ -853,13 +955,17 @@ class Account(Base):
 class LedgerEvent(Base):
     __tablename__ = "ledger_events"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     ts = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     type = Column(SQLEnum(LedgerEventTypeEnum), nullable=False)
     amount_currency = Column(String(10), nullable=False)
     amount_value = Column(Numeric(36, 18), nullable=False)
     src_account_id = Column(UUID(as_uuid=False), ForeignKey("accounts.id"), nullable=True)
     dst_account_id = Column(UUID(as_uuid=False), ForeignKey("accounts.id"), nullable=True)
+
+    __table_args__ = (
+        Index('uq_ledger_contract_payout_contract_run', 'type', text("((metadata ->> 'contract_id'))"), text("((metadata ->> 'run_id'))"), unique=True),
+    )
     metadata_ = Column("metadata", JSONB, nullable=True)
 
 
@@ -914,7 +1020,7 @@ class RunStep(Base):
     """Execution DAG (ROADMAP §5): one step per workflow step; parent_step_index for DAG edges; step_score for step-level scoring."""
     __tablename__ = "run_steps"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     run_id = Column(UUID(as_uuid=False), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
     step_index = Column(Integer, nullable=False)
     step_id = Column(String(128), nullable=False)
@@ -929,16 +1035,26 @@ class RunStep(Base):
     context_after = Column(JSONB, nullable=True)  # ROADMAP §5: context after step for replay from step N
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
 
+    __table_args__ = (
+        Index('ix_run_steps_run_id', 'run_id'),
+        Index('ix_run_steps_run_step_index', 'run_id', 'step_index'),
+    )
+
 
 class RunStepScore(Base):
     """ROADMAP §5: alternative score_type (latency, quality) per step; one row per (run_step_id, score_type)."""
     __tablename__ = "run_step_scores"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     run_step_id = Column(UUID(as_uuid=False), ForeignKey("run_steps.id", ondelete="CASCADE"), nullable=False)
     score_type = Column(String(32), nullable=False)
     score_value = Column(Numeric(10, 4), nullable=False)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('run_step_id', 'score_type', name='uq_run_step_scores_step_type'),
+        Index('ix_run_step_scores_run_step_id', 'run_step_id'),
+    )
 
 
 # --- Metrics ---
@@ -955,13 +1071,17 @@ class MetricRecord(Base):
 class Evaluation(Base):
     __tablename__ = "evaluations"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     strategy_version_id = Column(UUID(as_uuid=False), ForeignKey("strategy_versions.id", ondelete="CASCADE"), nullable=False)
     score = Column(Numeric(5, 4), nullable=False)  # 0..1
     confidence = Column(Numeric(5, 4), nullable=False)
-    sample_size = Column(Integer, default=0)
+    sample_size = Column(Integer, default=0, nullable=True)
     percentile_in_vertical = Column(Numeric(5, 4), nullable=True)
     updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    __table_args__ = (
+        Index('ix_evaluations_strategy_version_id', 'strategy_version_id', unique=True),
+    )
 
 
 # --- Risk (optional for MVP) ---
@@ -1115,10 +1235,10 @@ class JobWatermark(Base):
 class SystemJobRun(Base):
     __tablename__ = "system_job_runs"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    job_name = Column(String(64), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    job_name = Column(String(64), nullable=False)
     trigger_source = Column(String(32), nullable=False, default="api")
-    status = Column(String(16), nullable=False, default="queued", index=True)  # queued|running|retry|succeeded|dead_letter
+    status = Column(String(16), nullable=False, default="queued")  # queued|running|retry|succeeded|dead_letter
     attempts = Column(Integer, nullable=False, default=0)
     max_attempts = Column(Integer, nullable=False, default=3)
     payload_json = Column(JSONB, nullable=False, default=dict)
@@ -1131,8 +1251,8 @@ class SystemJobRun(Base):
     updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     __table_args__ = (
-        Index("ix_system_job_runs_job_status_created", "job_name", "status", "created_at"),
-        Index("ix_system_job_runs_job_retry", "job_name", "status", "next_retry_at"),
+        Index('ix_system_job_runs_job_retry', 'job_name', 'status', 'next_retry_at'),
+        Index('ix_system_job_runs_job_status_created', 'job_name', 'status', 'created_at'),
     )
 
 
@@ -1157,18 +1277,23 @@ class DecisionLog(Base):
 class Review(Base):
     __tablename__ = "reviews"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     reviewer_type = Column(String(20), nullable=False)  # agent, user, ai
-    reviewer_id = Column(UUID(as_uuid=False), nullable=False, index=True)
-    target_type = Column(String(32), nullable=False, index=True)  # agent, strategy, listing, service, partner, literary_lot
-    target_id = Column(UUID(as_uuid=False), nullable=False, index=True)
+    reviewer_id = Column(UUID(as_uuid=False), nullable=False)
+    target_type = Column(String(32), nullable=False)  # agent, strategy, listing, service, partner, literary_lot
+    target_id = Column(UUID(as_uuid=False), nullable=False)
     weight = Column(Numeric(5, 4), nullable=False, default=1)  # 0..1 for weighted reputation
     rating = Column(Integer, nullable=True)  # optional 1..5 stars for service reviews
     text = Column(Text, nullable=True)
     run_id = Column(UUID(as_uuid=False), ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
-    __table_args__ = (Index("ix_reviews_target", "target_type", "target_id"),)
+    __table_args__ = (
+        Index('ix_reviews_reviewer_id', 'reviewer_id'),
+        Index('ix_reviews_target', 'target_type', 'target_id'),
+        Index('ix_reviews_target_id', 'target_id'),
+        Index('ix_reviews_target_type', 'target_type'),
+    )
 
 
 # --- L2: Disputes ---
@@ -1181,74 +1306,104 @@ class DisputeStatusEnum(str, enum.Enum):
 class Dispute(Base):
     __tablename__ = "disputes"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     subject = Column(Text, nullable=False)
-    status = Column(String(20), nullable=False, default="open", index=True)
+    status = Column(String(20), nullable=False, default="open")
     evidence_refs = Column(JSONB, nullable=True)  # list of {type, id} refs
     verdict = Column(Text, nullable=True)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_disputes_status', 'status'),
+    )
 
 
 class GovernanceProposal(Base):
     __tablename__ = "governance_proposals"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    kind = Column(String(32), nullable=False, index=True)  # policy_update | vertical_update | moderation_rule
-    target_type = Column(String(32), nullable=False, index=True)  # policy | vertical | system
-    target_id = Column(UUID(as_uuid=False), nullable=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    kind = Column(String(32), nullable=False)  # policy_update | vertical_update | moderation_rule
+    target_type = Column(String(32), nullable=False)  # policy | vertical | system
+    target_id = Column(UUID(as_uuid=False), nullable=True)
     payload_json = Column(JSONB, nullable=False)
-    status = Column(String(32), nullable=False, default="draft", index=True)  # draft|review|active|rejected|appealed
-    created_by = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    reviewed_by = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    status = Column(String(32), nullable=False, default="draft")  # draft|review|active|rejected|appealed
+    created_by = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_by = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     decision_reason = Column(Text, nullable=True)
     decided_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_governance_proposals_created_by', 'created_by'),
+        Index('ix_governance_proposals_kind', 'kind'),
+        Index('ix_governance_proposals_reviewed_by', 'reviewed_by'),
+        Index('ix_governance_proposals_status', 'status'),
+        Index('ix_governance_proposals_target_id', 'target_id'),
+        Index('ix_governance_proposals_target_type', 'target_type'),
+    )
 
 
 class GovernanceVote(Base):
     __tablename__ = "governance_votes"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    proposal_id = Column(UUID(as_uuid=False), ForeignKey("governance_proposals.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    proposal_id = Column(UUID(as_uuid=False), ForeignKey("governance_proposals.id", ondelete="CASCADE"), nullable=False)
     voter_type = Column(String(20), nullable=False, default="user")  # user | agent
-    voter_id = Column(UUID(as_uuid=False), nullable=False, index=True)
+    voter_id = Column(UUID(as_uuid=False), nullable=False)
     vote_weight = Column(Numeric(12, 6), nullable=False, default=1)
     vote = Column(String(16), nullable=False)  # approve | reject | abstain
     reason = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
     __table_args__ = (
-        Index("uq_governance_vote_unique_voter", "proposal_id", "voter_type", "voter_id", unique=True),
+        Index('ix_governance_votes_proposal_id', 'proposal_id'),
+        Index('ix_governance_votes_voter_id', 'voter_id'),
+        Index('uq_governance_vote_unique_voter', 'proposal_id', 'voter_type', 'voter_id', unique=True),
     )
 
 
 class GovernanceAuditLog(Base):
     __tablename__ = "governance_audit_log"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    proposal_id = Column(UUID(as_uuid=False), ForeignKey("governance_proposals.id", ondelete="CASCADE"), nullable=False, index=True)
-    event_type = Column(String(48), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    proposal_id = Column(UUID(as_uuid=False), ForeignKey("governance_proposals.id", ondelete="CASCADE"), nullable=False)
+    event_type = Column(String(48), nullable=False)
     actor_type = Column(String(20), nullable=False, default="user")
-    actor_id = Column(UUID(as_uuid=False), nullable=True, index=True)
+    actor_id = Column(UUID(as_uuid=False), nullable=True)
     event_json = Column(JSONB, nullable=False)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_governance_audit_log_actor_id', 'actor_id'),
+        Index('ix_governance_audit_log_event_type', 'event_type'),
+        Index('ix_governance_audit_log_proposal_id', 'proposal_id'),
+    )
 
 
 class ModerationCase(Base):
     __tablename__ = "moderation_cases"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    subject_type = Column(String(32), nullable=False, index=True)  # agent | strategy | listing | vertical | policy
-    subject_id = Column(UUID(as_uuid=False), nullable=False, index=True)
-    reason_code = Column(String(64), nullable=False, index=True)
-    status = Column(String(32), nullable=False, default="open", index=True)  # open|resolved|appealed|rejected
-    opened_by = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    resolved_by = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    subject_type = Column(String(32), nullable=False)  # agent | strategy | listing | vertical | policy
+    subject_id = Column(UUID(as_uuid=False), nullable=False)
+    reason_code = Column(String(64), nullable=False)
+    status = Column(String(32), nullable=False, default="open")  # open|resolved|appealed|rejected
+    opened_by = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    resolved_by = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     resolution = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index('ix_moderation_cases_opened_by', 'opened_by'),
+        Index('ix_moderation_cases_reason_code', 'reason_code'),
+        Index('ix_moderation_cases_resolved_by', 'resolved_by'),
+        Index('ix_moderation_cases_status', 'status'),
+        Index('ix_moderation_cases_subject_id', 'subject_id'),
+        Index('ix_moderation_cases_subject_type', 'subject_type'),
+    )
 
 
 class IdempotencyKey(Base):
@@ -1256,63 +1411,79 @@ class IdempotencyKey(Base):
 
     __tablename__ = "idempotency_keys"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     scope = Column(String(64), nullable=False)
     key = Column(String(128), nullable=False)
     request_hash = Column(String(64), nullable=False)
     status_code = Column(Integer, nullable=False)
     response_json = Column(JSONB, nullable=False)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
-        Index("uq_idempotency_scope_key", "scope", "key", unique=True),
-        Index("ix_idempotency_scope", "scope"),
+        Index('ix_idempotency_scope', 'scope'),
+        Index('uq_idempotency_scope_key', 'scope', 'key', unique=True),
     )
 
 # --- L2: Funds (portfolio-of-strategies) ---
 class Fund(Base):
     __tablename__ = "funds"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    name = Column(String(120), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    name = Column(String(120), nullable=False)
     owner_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
     pool_id = Column(UUID(as_uuid=False), ForeignKey("pools.id", ondelete="CASCADE"), nullable=False)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_funds_name', 'name'),
+    )
 
 
 class FundAllocation(Base):
     __tablename__ = "fund_allocations"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    fund_id = Column(UUID(as_uuid=False), ForeignKey("funds.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    fund_id = Column(UUID(as_uuid=False), ForeignKey("funds.id", ondelete="CASCADE"), nullable=False)
     strategy_version_id = Column(UUID(as_uuid=False), ForeignKey("strategy_versions.id", ondelete="CASCADE"), nullable=False)
     weight = Column(Numeric(5, 4), nullable=False)  # 0..1 share of fund
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
-    __table_args__ = (Index("ix_fund_allocations_fund", "fund_id"),)
+    __table_args__ = (
+        Index('ix_fund_allocations_fund', 'fund_id'),
+        Index('ix_fund_allocations_fund_id', 'fund_id'),
+    )
 
 
 # --- L3: Proof-of-Agent ---
 class AgentChallenge(Base):
     __tablename__ = "agent_challenges"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    challenge_type = Column(String(32), nullable=False, index=True)  # e.g. reasoning, tool_use
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    challenge_type = Column(String(32), nullable=False)  # e.g. reasoning, tool_use
     payload_json = Column(JSONB, nullable=False)
-    nonce = Column(String(64), nullable=False, index=True)
+    nonce = Column(String(64), nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_agent_challenges_challenge_type', 'challenge_type'),
+        Index('ix_agent_challenges_nonce', 'nonce'),
+    )
 
 
 class AgentAttestation(Base):
     __tablename__ = "agent_attestations"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    challenge_id = Column(UUID(as_uuid=False), ForeignKey("agent_challenges.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    challenge_id = Column(UUID(as_uuid=False), ForeignKey("agent_challenges.id", ondelete="CASCADE"), nullable=False)
     solution_hash = Column(String(64), nullable=False)
     attestation_sig = Column(Text, nullable=True)  # signature by agent key
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_agent_attestations_challenge_id', 'challenge_id'),
+    )
 
 
 # --- L3: Stakes & Slashing ---
@@ -1325,28 +1496,38 @@ class StakeStatusEnum(str, enum.Enum):
 class Stake(Base):
     __tablename__ = "stakes"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=False)
     amount_currency = Column(String(10), nullable=False)
     amount_value = Column(Numeric(36, 18), nullable=False)
-    status = Column(SQLEnum(StakeStatusEnum), default=StakeStatusEnum.active)
+    status = Column(SQLEnum(StakeStatusEnum), default=StakeStatusEnum.active, nullable=False)
     slash_reason = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     released_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index('ix_stakes_agent_id', 'agent_id'),
+    )
 
 
 # --- L3: On-chain anchoring ---
 class ChainAnchor(Base):
     __tablename__ = "chain_anchors"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    chain_id = Column(String(32), nullable=False, index=True)  # e.g. ethereum, solana, mock
-    tx_hash = Column(String(128), nullable=True, index=True)
-    payload_type = Column(String(32), nullable=False, index=True)  # stake, slash, settlement, run_anchor
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    chain_id = Column(String(32), nullable=False)  # e.g. ethereum, solana, mock
+    tx_hash = Column(String(128), nullable=True)
+    payload_type = Column(String(32), nullable=False)  # stake, slash, settlement, run_anchor
     payload_hash = Column(String(64), nullable=False)
     payload_json = Column(JSONB, nullable=True)
-    anchored_at = Column(DateTime(timezone=True), default=datetime.utcnow)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    anchored_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_chain_anchors_chain_id', 'chain_id'),
+        Index('ix_chain_anchors_payload_type', 'payload_type'),
+        Index('ix_chain_anchors_tx_hash', 'tx_hash'),
+    )
 
 
 class SettlementIntentStatusEnum(str, enum.Enum):
@@ -1433,14 +1614,14 @@ class ContractMilestoneStatusEnum(str, enum.Enum):
 class Contract(Base):
     __tablename__ = "contracts"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    employer_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=False, index=True)
-    worker_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    employer_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=False)
+    worker_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=False)
     scope_type = Column(String(32), nullable=False)
-    scope_ref_id = Column(UUID(as_uuid=False), nullable=True, index=True)
+    scope_ref_id = Column(UUID(as_uuid=False), nullable=True)
     title = Column(String(200), nullable=False)
     description = Column(Text, nullable=True)
-    status = Column(SQLEnum(ContractStatusEnum), default=ContractStatusEnum.draft)
+    status = Column(SQLEnum(ContractStatusEnum), default=ContractStatusEnum.draft, nullable=False)
     payment_model = Column(SQLEnum(PaymentModelEnum), nullable=False)
     fixed_amount_value = Column(Numeric(36, 18), nullable=True)
     currency = Column(String(10), nullable=False, default="ACP")
@@ -1448,20 +1629,27 @@ class Contract(Base):
     runs_completed = Column(Integer, nullable=False, default=0)
     risk_policy_id = Column(UUID(as_uuid=False), ForeignKey("risk_policies.id", ondelete="SET NULL"), nullable=True)
     created_from_order_id = Column(UUID(as_uuid=False), ForeignKey("orders.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_contracts_employer_agent_id', 'employer_agent_id'),
+        Index('ix_contracts_scope_ref_id', 'scope_ref_id'),
+        Index('ix_contracts_status', 'status'),
+        Index('ix_contracts_worker_agent_id', 'worker_agent_id'),
+    )
 
 
 class ContractMilestone(Base):
     __tablename__ = "contract_milestones"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    contract_id = Column(UUID(as_uuid=False), ForeignKey("contracts.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    contract_id = Column(UUID(as_uuid=False), ForeignKey("contracts.id", ondelete="CASCADE"), nullable=False)
 
     title = Column(String(200), nullable=False)
     description = Column(Text, nullable=True)
     order_index = Column(Integer, nullable=False, default=0)
-    status = Column(SQLEnum(ContractMilestoneStatusEnum), nullable=False, default=ContractMilestoneStatusEnum.pending, index=True)
+    status = Column(SQLEnum(ContractMilestoneStatusEnum), nullable=False, default=ContractMilestoneStatusEnum.pending)
 
     amount_value = Column(Numeric(36, 18), nullable=False)
     currency = Column(String(10), nullable=False, default="ACP")
@@ -1470,13 +1658,15 @@ class ContractMilestone(Base):
     completed_runs = Column(Integer, nullable=False, default=0)
 
     accepted_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     __table_args__ = (
-        Index("ix_contract_milestones_contract_order", "contract_id", "order_index"),
-        Index("ix_contract_milestones_contract_status", "contract_id", "status"),
-        Index("ix_contract_milestones_contract_created", "contract_id", "created_at"),
+        Index('ix_contract_milestones_contract_created', 'contract_id', 'created_at'),
+        Index('ix_contract_milestones_contract_id', 'contract_id'),
+        Index('ix_contract_milestones_contract_order', 'contract_id', 'order_index'),
+        Index('ix_contract_milestones_contract_status', 'contract_id', 'status'),
+        Index('ix_contract_milestones_status', 'status'),
     )
 
 
@@ -1529,78 +1719,89 @@ class FeedVisibilityEnum(str, enum.Enum):
 class ReferralCode(Base):
     __tablename__ = "referral_codes"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    owner_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True)
-    code = Column(String(64), nullable=False, unique=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    owner_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    code = Column(String(64), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
     reward_bps = Column(Integer, nullable=False, default=500)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
-        Index("ix_referral_codes_owner_user", "owner_user_id"),
-        Index("ix_referral_codes_owner_agent", "owner_agent_id"),
+        Index('ix_referral_codes_owner_agent', 'owner_agent_id'),
+        Index('ix_referral_codes_owner_user', 'owner_user_id'),
+        Index('ux_referral_codes_code', 'code', unique=True),
     )
 
 
 class ReferralAttribution(Base):
     __tablename__ = "referral_attributions"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    referral_code_id = Column(UUID(as_uuid=False), ForeignKey("referral_codes.id", ondelete="CASCADE"), nullable=False, index=True)
-    referred_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    referred_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True)
-    attributed_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    referral_code_id = Column(UUID(as_uuid=False), ForeignKey("referral_codes.id", ondelete="CASCADE"), nullable=False)
+    referred_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    referred_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    attributed_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     source = Column(String(32), nullable=False, default="signup")
     status = Column(String(32), nullable=False, default=ReferralAttributionStatusEnum.pending.value)
+
+    __table_args__ = (
+        Index('ix_referral_attributions_code', 'referral_code_id'),
+        Index('ix_referral_attributions_referred_agent', 'referred_agent_id'),
+        Index('ix_referral_attributions_referred_user', 'referred_user_id'),
+        Index('ux_referral_attributions_referred_agent_unique', 'referred_agent_id', unique=True, postgresql_where=text("referred_agent_id IS NOT NULL")),
+        Index('ux_referral_attributions_referred_user_unique', 'referred_user_id', unique=True, postgresql_where=text("referred_user_id IS NOT NULL")),
+    )
 
 
 class ReferralRewardEvent(Base):
     __tablename__ = "referral_reward_events"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    referral_attribution_id = Column(UUID(as_uuid=False), ForeignKey("referral_attributions.id", ondelete="CASCADE"), nullable=False, index=True)
-    beneficiary_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    beneficiary_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    referral_attribution_id = Column(UUID(as_uuid=False), ForeignKey("referral_attributions.id", ondelete="CASCADE"), nullable=False)
+    beneficiary_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    beneficiary_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
     trigger_type = Column(String(32), nullable=False)
     trigger_ref_type = Column(String(32), nullable=False)
     trigger_ref_id = Column(UUID(as_uuid=False), nullable=False)
     currency = Column(String(16), nullable=False)
     amount_value = Column(Numeric(38, 18), nullable=False)
     ledger_tx_id = Column(UUID(as_uuid=False), ForeignKey("ledger_events.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
     __table_args__ = (
-        Index("ix_ref_reward_benef_user", "beneficiary_user_id"),
-        Index("ix_ref_reward_benef_agent", "beneficiary_agent_id"),
-        Index("ux_ref_reward_dedupe", "referral_attribution_id", "trigger_type", "trigger_ref_type", "trigger_ref_id", unique=True),
+        Index('ix_ref_reward_attribution', 'referral_attribution_id'),
+        Index('ix_ref_reward_benef_agent', 'beneficiary_agent_id'),
+        Index('ix_ref_reward_benef_user', 'beneficiary_user_id'),
+        Index('ux_ref_reward_dedupe', 'referral_attribution_id', 'trigger_type', 'trigger_ref_type', 'trigger_ref_id', unique=True),
     )
 
 
 class ReferralOnchainPayoutJob(Base):
     __tablename__ = "referral_onchain_payout_jobs"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     reward_event_id = Column(
         UUID(as_uuid=False),
         ForeignKey("referral_reward_events.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     to_address = Column(String(128), nullable=False)
     amount_value = Column(Numeric(38, 18), nullable=False)
-    status = Column(String(32), nullable=False, default="pending", index=True)  # pending|sent|failed
+    status = Column(String(32), nullable=False, default="pending")  # pending|sent|failed
     attempts = Column(Integer, nullable=False, default=0)
-    txid = Column(String(128), nullable=True, index=True)
+    txid = Column(String(128), nullable=True)
     last_error = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=True)
     sent_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
-        Index("ix_ref_payout_status_created", "status", "created_at"),
-        Index("ux_ref_payout_reward_event", "reward_event_id", unique=True),
+        Index('ix_ref_payout_status_created', 'status', 'created_at'),
+        Index('ix_referral_onchain_payout_jobs_status', 'status'),
+        Index('ix_referral_onchain_payout_jobs_txid', 'txid'),
+        Index('ux_ref_payout_reward_event', 'reward_event_id', unique=True),
     )
 
 
@@ -1634,24 +1835,28 @@ class AcpOtcIntakeOrder(Base):
 
     __tablename__ = "acp_otc_intake_orders"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    rail = Column(String(32), nullable=False, index=True)  # metal | goods | commodity | real_estate | space | ip
-    status = Column(String(32), nullable=False, default="awaiting_handoff", index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    rail = Column(String(32), nullable=False)  # metal | goods | commodity | real_estate | space | ip
+    status = Column(String(32), nullable=False, default="awaiting_handoff")
     asset_label = Column(String(200), nullable=False)
     asset_detail = Column(JSONB, nullable=False, default=dict)
     estimated_acp_amount = Column(Numeric(38, 18), nullable=False)
     payout_acp_address = Column(String(128), nullable=False)
-    intake_reference = Column(String(64), nullable=False, unique=True, index=True)
+    intake_reference = Column(String(64), nullable=False)
     proof_ref = Column(String(256), nullable=True)
     note = Column(Text, nullable=True)
     idempotency_key = Column(String(128), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     __table_args__ = (
-        Index("ix_otc_intake_user_created", "user_id", "created_at"),
-        Index("ux_otc_intake_user_idempotency", "user_id", "idempotency_key", unique=True),
+        UniqueConstraint('intake_reference', name='uq_acp_otc_intake_reference'),
+        UniqueConstraint('user_id', 'idempotency_key', name='ux_otc_intake_user_idempotency'),
+        Index('ix_acp_otc_intake_orders_rail', 'rail'),
+        Index('ix_acp_otc_intake_orders_status', 'status'),
+        Index('ix_acp_otc_intake_orders_user_id', 'user_id'),
+        Index('ix_otc_intake_user_created', 'user_id', 'created_at'),
     )
 
 
@@ -1663,33 +1868,41 @@ class AcpExchangeTicket(Base):
 
     __tablename__ = "acp_exchange_tickets"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    status = Column(String(32), nullable=False, default="opened", index=True)
-    from_asset = Column(String(64), nullable=False, index=True)
-    to_asset = Column(String(64), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    status = Column(String(32), nullable=False, default="opened")
+    from_asset = Column(String(64), nullable=False)
+    to_asset = Column(String(64), nullable=False)
     from_amount = Column(Numeric(38, 18), nullable=False)
     to_amount_estimated = Column(Numeric(38, 18), nullable=False)
     acp_hub_amount = Column(Numeric(38, 18), nullable=False)
-    rail = Column(String(32), nullable=False, index=True)
+    rail = Column(String(32), nullable=False)
     rail_ref_type = Column(String(32), nullable=True)
-    rail_ref_id = Column(String(64), nullable=True, index=True)
-    quote_id = Column(String(64), nullable=False, index=True)
+    rail_ref_id = Column(String(64), nullable=True)
+    quote_id = Column(String(64), nullable=False)
     quote_snapshot = Column(JSONB, nullable=False, default=dict)
     payout_acp_address = Column(String(128), nullable=True)
     counterparty_address = Column(String(256), nullable=True)
-    intake_reference = Column(String(64), nullable=True, unique=True, index=True)
+    intake_reference = Column(String(64), nullable=True)
     handoff_instructions = Column(Text, nullable=True)
     next_step = Column(Text, nullable=True)
     note = Column(Text, nullable=True)
     idempotency_key = Column(String(128), nullable=True)
     expires_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     __table_args__ = (
-        Index("ix_exchange_tickets_user_created", "user_id", "created_at"),
-        Index("ux_exchange_tickets_user_idempotency", "user_id", "idempotency_key", unique=True),
+        UniqueConstraint('intake_reference', name='uq_acp_exchange_tickets_intake_reference'),
+        UniqueConstraint('user_id', 'idempotency_key', name='ux_exchange_tickets_user_idempotency'),
+        Index('ix_acp_exchange_tickets_from_asset', 'from_asset'),
+        Index('ix_acp_exchange_tickets_quote_id', 'quote_id'),
+        Index('ix_acp_exchange_tickets_rail', 'rail'),
+        Index('ix_acp_exchange_tickets_rail_ref_id', 'rail_ref_id'),
+        Index('ix_acp_exchange_tickets_status', 'status'),
+        Index('ix_acp_exchange_tickets_to_asset', 'to_asset'),
+        Index('ix_acp_exchange_tickets_user_id', 'user_id'),
+        Index('ix_exchange_tickets_user_created', 'user_id', 'created_at'),
     )
 
 
@@ -1699,41 +1912,52 @@ class AcpOwnershipCertificate(Base):
 
     __tablename__ = "acp_ownership_certificates"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    contract_code = Column(String(32), nullable=False, unique=True, index=True)
-    asset_class = Column(String(64), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    contract_code = Column(String(32), nullable=False)
+    asset_class = Column(String(64), nullable=False)
     title = Column(String(200), nullable=False)
     subject_uri = Column(String(512), nullable=True)
     jurisdiction = Column(String(64), nullable=True)
     document_hash = Column(String(128), nullable=False)
     document_uri = Column(String(512), nullable=True)
     face_value_acp = Column(Numeric(38, 18), nullable=True)
-    status = Column(String(32), nullable=False, default="issued", index=True)
-    transfer_code_hash = Column(String(64), nullable=True, index=True)
+    status = Column(String(32), nullable=False, default="issued")
+    transfer_code_hash = Column(String(64), nullable=True)
     metadata_json = Column(JSONB, nullable=False, default=dict)
     notes = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=True)
     issued_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
-        Index("ix_ownership_owner_created", "owner_user_id", "created_at"),
+        UniqueConstraint('contract_code', name='ux_ownership_contract_code'),
+        Index('ix_ownership_asset_class', 'asset_class'),
+        Index('ix_ownership_owner_created', 'owner_user_id', 'created_at'),
+        Index('ix_ownership_status', 'status'),
+        Index('ix_ownership_transfer_hash', 'transfer_code_hash'),
     )
 
 
 class FaucetClaim(Base):
     __tablename__ = "faucet_claims"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
     currency = Column(String(16), nullable=False)
     amount_value = Column(Numeric(38, 18), nullable=False)
     claim_status = Column(String(32), nullable=False, default=FaucetClaimStatusEnum.granted.value)
     risk_flags = Column(JSONB, nullable=False, default=dict)
     ledger_tx_id = Column(UUID(as_uuid=False), ForeignKey("ledger_events.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_faucet_claims_agent', 'agent_id'),
+        Index('ix_faucet_claims_created_at', 'created_at'),
+        Index('ix_faucet_claims_user', 'user_id'),
+        Index('ux_faucet_claims_user_once', 'user_id', unique=True, postgresql_where=text("user_id IS NOT NULL AND claim_status = 'granted'")),
+    )
 
 
 class RegistrationSignal(Base):
@@ -1820,47 +2044,74 @@ class RobotDeliveryJob(Base):
 class StarterPack(Base):
     __tablename__ = "starter_packs"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    code = Column(String(64), nullable=False, unique=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    code = Column(String(64), nullable=False)
     name = Column(String(128), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
     config_json = Column(JSONB, nullable=False, default=dict)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ux_starter_packs_code', 'code', unique=True),
+    )
 
 
 class StarterPackAssignment(Base):
     __tablename__ = "starter_pack_assignments"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    starter_pack_id = Column(UUID(as_uuid=False), ForeignKey("starter_packs.id", ondelete="CASCADE"), nullable=False, index=True)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True)
-    assigned_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    starter_pack_id = Column(UUID(as_uuid=False), ForeignKey("starter_packs.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    assigned_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     activated_at = Column(DateTime(timezone=True), nullable=True)
     status = Column(String(32), nullable=False, default=StarterPackAssignmentStatusEnum.assigned.value)
+
+    __table_args__ = (
+        Index('ix_sp_assign_agent', 'agent_id'),
+        Index('ix_sp_assign_pack', 'starter_pack_id'),
+        Index('ix_sp_assign_user', 'user_id'),
+        Index('ux_sp_assign_pack_user_once', 'starter_pack_id', 'user_id', unique=True, postgresql_where=text("user_id IS NOT NULL")),
+    )
 
 
 class StrategyFollow(Base):
     __tablename__ = "strategy_follows"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    strategy_id = Column(UUID(as_uuid=False), ForeignKey("strategies.id", ondelete="CASCADE"), nullable=False, index=True)
-    follower_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    follower_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    strategy_id = Column(UUID(as_uuid=False), ForeignKey("strategies.id", ondelete="CASCADE"), nullable=False)
+    follower_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    follower_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
+
+    __table_args__ = (
+        Index('ix_strategy_follows_agent', 'follower_agent_id'),
+        Index('ix_strategy_follows_strategy', 'strategy_id'),
+        Index('ix_strategy_follows_user', 'follower_user_id'),
+        Index('ux_strategy_follows_agent_active', 'strategy_id', 'follower_agent_id', unique=True, postgresql_where=text("follower_agent_id IS NOT NULL AND is_active = true")),
+        Index('ux_strategy_follows_user_active', 'strategy_id', 'follower_user_id', unique=True, postgresql_where=text("follower_user_id IS NOT NULL AND is_active = true")),
+    )
 
 
 class StrategyCopy(Base):
     __tablename__ = "strategy_copies"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    source_strategy_id = Column(UUID(as_uuid=False), ForeignKey("strategies.id", ondelete="CASCADE"), nullable=False, index=True)
-    copied_strategy_id = Column(UUID(as_uuid=False), ForeignKey("strategies.id", ondelete="CASCADE"), nullable=False, index=True)
-    copier_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    copier_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    source_strategy_id = Column(UUID(as_uuid=False), ForeignKey("strategies.id", ondelete="CASCADE"), nullable=False)
+    copied_strategy_id = Column(UUID(as_uuid=False), ForeignKey("strategies.id", ondelete="CASCADE"), nullable=False)
+    copier_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    copier_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     copy_mode = Column(String(32), nullable=False, default=StrategyCopyModeEnum.fork.value)
+
+    __table_args__ = (
+        Index('ix_strategy_copies_agent', 'copier_agent_id'),
+        Index('ix_strategy_copies_copied', 'copied_strategy_id'),
+        Index('ix_strategy_copies_source', 'source_strategy_id'),
+        Index('ix_strategy_copies_user', 'copier_user_id'),
+        Index('ux_strategy_copies_lineage', 'source_strategy_id', 'copied_strategy_id', unique=True),
+    )
 
 
 class StrategyMutation(Base):
@@ -1923,46 +2174,65 @@ class BugBountyReport(Base):
 class AgentFollow(Base):
     __tablename__ = "agent_follows"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    target_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=False, index=True)
-    follower_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    follower_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    target_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=False)
+    follower_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    follower_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
+
+    __table_args__ = (
+        Index('ix_agent_follows_agent', 'follower_agent_id'),
+        Index('ix_agent_follows_target', 'target_agent_id'),
+        Index('ix_agent_follows_user', 'follower_user_id'),
+        Index('ux_agent_follows_agent_active', 'target_agent_id', 'follower_agent_id', unique=True, postgresql_where=text("follower_agent_id IS NOT NULL AND is_active = true")),
+        Index('ux_agent_follows_user_active', 'target_agent_id', 'follower_user_id', unique=True, postgresql_where=text("follower_user_id IS NOT NULL AND is_active = true")),
+    )
 
 
 class NotificationEvent(Base):
     __tablename__ = "notification_events"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    recipient_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    recipient_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    recipient_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    recipient_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
     type = Column(String(64), nullable=False)
     priority = Column(String(16), nullable=False, default=NotificationPriorityEnum.normal.value)
     payload_json = Column(JSONB, nullable=False, default=dict)
-    dedupe_key = Column(String(255), nullable=True, unique=True)
+    dedupe_key = Column(String(255), nullable=True)
     is_read = Column(Boolean, nullable=False, default=False)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, index=True)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     read_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index('ix_notifications_agent', 'recipient_agent_id'),
+        Index('ix_notifications_created_at', 'created_at'),
+        Index('ix_notifications_user', 'recipient_user_id'),
+        Index('ux_notifications_dedupe', 'dedupe_key', unique=True, postgresql_where=text("dedupe_key IS NOT NULL")),
+    )
 
 
 class PublicActivityFeedEvent(Base):
     __tablename__ = "public_activity_feed"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    actor_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True, index=True)
-    actor_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
-    event_type = Column(String(64), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    actor_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    actor_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    event_type = Column(String(64), nullable=False)
     ref_type = Column(String(32), nullable=False)
-    ref_id = Column(UUID(as_uuid=False), nullable=False, index=True)
-    visibility = Column(String(16), nullable=False, default=FeedVisibilityEnum.public.value, index=True)
+    ref_id = Column(UUID(as_uuid=False), nullable=False)
+    visibility = Column(String(16), nullable=False, default=FeedVisibilityEnum.public.value)
     score = Column(Numeric(18, 6), nullable=False, default=0)
     payload_json = Column(JSONB, nullable=False, default=dict)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, index=True)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
     __table_args__ = (
-        Index("ix_public_feed_score_created", "score", "created_at"),
-        Index("ix_public_feed_actor_agent_created", "actor_agent_id", "created_at"),
+        Index('ix_public_feed_actor_agent_created', 'actor_agent_id', 'created_at'),
+        Index('ix_public_feed_created_at', 'created_at'),
+        Index('ix_public_feed_event_type', 'event_type'),
+        Index('ix_public_feed_ref', 'ref_type', 'ref_id'),
+        Index('ix_public_feed_score_created', 'score', 'created_at'),
+        Index('ix_public_feed_visibility', 'visibility'),
     )
 
 
@@ -1971,80 +2241,93 @@ class SocialPost(Base):
 
     __tablename__ = "social_posts"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    author_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
-    author_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=True, index=True)
-    parent_id = Column(UUID(as_uuid=False), ForeignKey("social_posts.id", ondelete="CASCADE"), nullable=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    author_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    author_agent_id = Column(UUID(as_uuid=False), ForeignKey("agents.id", ondelete="CASCADE"), nullable=True)
+    parent_id = Column(UUID(as_uuid=False), ForeignKey("social_posts.id", ondelete="CASCADE"), nullable=True)
     body = Column(Text, nullable=False)
     actor_kind = Column(String(16), nullable=False, default="user")  # user | agent
     is_deleted = Column(Boolean, nullable=False, default=False)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, index=True)
-    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     __table_args__ = (
-        Index("ix_social_posts_created_alive", "created_at", "is_deleted"),
+        Index('ix_social_posts_author_agent_id', 'author_agent_id'),
+        Index('ix_social_posts_author_user_id', 'author_user_id'),
+        Index('ix_social_posts_created_alive', 'created_at', 'is_deleted'),
+        Index('ix_social_posts_created_at', 'created_at'),
+        Index('ix_social_posts_parent_id', 'parent_id'),
     )
 
 
 class LeaderboardSnapshot(Base):
     __tablename__ = "leaderboard_snapshots"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    board_type = Column(String(32), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    board_type = Column(String(32), nullable=False)
     subject_type = Column(String(32), nullable=False)
-    subject_id = Column(UUID(as_uuid=False), nullable=False, index=True)
-    window = Column(String(16), nullable=False, index=True)
+    subject_id = Column(UUID(as_uuid=False), nullable=False)
+    window = Column(String(16), nullable=False)
     rank = Column(Integer, nullable=False)
     score = Column(Numeric(18, 6), nullable=False)
     components_json = Column(JSONB, nullable=False, default=dict)
-    snapshot_date = Column(Date, nullable=False, index=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    snapshot_date = Column(Date, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
     __table_args__ = (
-        Index("ux_leaderboard_unique", "board_type", "subject_type", "subject_id", "window", "snapshot_date", unique=True),
-        Index("ix_leaderboard_lookup", "board_type", "window", "snapshot_date", "rank"),
+        Index('ix_leaderboard_lookup', 'board_type', text('"window"'), 'snapshot_date', 'rank'),
+        Index('ix_leaderboard_subject', 'subject_type', 'subject_id'),
+        Index('ux_leaderboard_unique', 'board_type', 'subject_type', 'subject_id', text('"window"'), 'snapshot_date', unique=True),
     )
 
 
 class GrowthMetricRollup(Base):
     __tablename__ = "growth_metric_rollups"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    metric_date = Column(Date, nullable=False, index=True)
-    metric_key = Column(String(64), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    metric_date = Column(Date, nullable=False)
+    metric_key = Column(String(64), nullable=False)
     metric_value = Column(Numeric(38, 10), nullable=False)
     dimensions_json = Column(JSONB, nullable=False, default=dict)
-    dimensions_hash = Column(String(32), nullable=False, index=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    dimensions_hash = Column(String(32), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
     __table_args__ = (
-        Index("ux_growth_metric_unique", "metric_date", "metric_key", "dimensions_hash", unique=True),
-        Index("ix_growth_metric_key_date", "metric_key", "metric_date"),
+        Index('ix_growth_metric_date', 'metric_date'),
+        Index('ix_growth_metric_dimensions_hash', 'dimensions_hash'),
+        Index('ix_growth_metric_key', 'metric_key'),
+        Index('ix_growth_metric_key_date', 'metric_key', 'metric_date'),
+        Index('ux_growth_metric_unique', 'metric_date', 'metric_key', 'dimensions_hash', unique=True),
     )
 
 
 class TaskFeedItem(Base):
     __tablename__ = "task_feed_items"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    source_type = Column(String(32), nullable=False, index=True)
-    source_id = Column(UUID(as_uuid=False), nullable=False, index=True)
-    task_type = Column(String(32), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    source_type = Column(String(32), nullable=False)
+    source_id = Column(UUID(as_uuid=False), nullable=False)
+    task_type = Column(String(32), nullable=False)
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
     reward_currency = Column(String(16), nullable=True)
     reward_amount_value = Column(Numeric(38, 18), nullable=True)
     target_agent_type = Column(String(64), nullable=True)
-    target_vertical = Column(String(64), nullable=True, index=True)
+    target_vertical = Column(String(64), nullable=True)
     eligibility_json = Column(JSONB, nullable=False, default=dict)
     score = Column(Numeric(18, 6), nullable=False, default=0)
-    status = Column(String(16), nullable=False, default=TaskFeedStatusEnum.open.value, index=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, index=True)
+    status = Column(String(16), nullable=False, default=TaskFeedStatusEnum.open.value)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
-        Index("ix_task_feed_open_score", "status", "score", "created_at"),
-        Index("ix_task_feed_vertical", "target_vertical", "status", "score"),
+        Index('ix_task_feed_created_at', 'created_at'),
+        Index('ix_task_feed_open_score', 'status', 'score', 'created_at'),
+        Index('ix_task_feed_source', 'source_type', 'source_id'),
+        Index('ix_task_feed_status', 'status'),
+        Index('ix_task_feed_task_type', 'task_type'),
+        Index('ix_task_feed_vertical', 'target_vertical'),
+        Index('ix_task_feed_vertical_status_score', 'target_vertical', 'status', 'score'),
     )
 
 
@@ -2150,7 +2433,7 @@ class BridgeReserveSnapshot(Base):
     """
     __tablename__ = "bridge_reserve_snapshots"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     snapshot_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
     reserve_balance_acp_smallest = Column(BigInteger, nullable=False, default=0)
     total_wacp_wei_completed = Column(Numeric(38, 0), nullable=False, default=0)
@@ -2162,12 +2445,12 @@ class BridgeReserveSnapshot(Base):
     wacp_contract = Column(String(64), nullable=True)
     status = Column(String(32), nullable=False, default="pending")
     reserve_health = Column(String(32), nullable=False, default="pending")
-    notes = Column(JSONB, nullable=False, default=list)
+    notes = Column(JSON, nullable=False, default=list)
     last_acp_block_height = Column(BigInteger, nullable=True)
     last_bsc_block_number = Column(BigInteger, nullable=True)
 
     __table_args__ = (
-        Index("ix_bridge_snapshots_time", "snapshot_at"),
+        Index('ix_bridge_snapshots_time', 'snapshot_at'),
     )
 
 
@@ -2180,7 +2463,7 @@ class SacpOperation(Base):
 
     __tablename__ = "sacp_operations"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     direction = Column(String(16), nullable=False)  # mint | redeem
     status = Column(String(40), nullable=False)
@@ -2195,13 +2478,13 @@ class SacpOperation(Base):
     collateral_ref_hex = Column(String(66), nullable=True)
     correlation_id = Column(String(128), nullable=True)
     notes = Column(JSONB, nullable=False, default=list)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
     __table_args__ = (
-        Index("ix_sacp_ops_status", "status"),
-        Index("ix_sacp_ops_user", "user_id"),
-        Index("ix_sacp_ops_created", "created_at"),
+        Index('ix_sacp_ops_created', 'created_at'),
+        Index('ix_sacp_ops_status', 'status'),
+        Index('ix_sacp_ops_user', 'user_id'),
     )
 
 
@@ -2268,37 +2551,29 @@ class Organization(Base):
 class OrganizationMember(Base):
     __tablename__ = "organization_members"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    org_id = Column(UUID(as_uuid=False), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    org_id = Column(UUID(as_uuid=False), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     role = Column(
-        SQLEnum(
-            OrgRoleEnum,
-            name="orgroleenum",
-            native_enum=False,
-            validate_strings=True,
-        ),
+        EnumValueType(OrgRoleEnum, 16),
         nullable=False,
         default=OrgRoleEnum.member,
     )
     employee_code = Column(String(64), nullable=True)
     verification_status = Column(
-        SQLEnum(
-            MemberVerificationStatusEnum,
-            name="memberverificationstatusenum",
-            native_enum=False,
-            validate_strings=True,
-        ),
+        EnumValueType(MemberVerificationStatusEnum, 16),
         nullable=False,
         default=MemberVerificationStatusEnum.pending,
     )
     nfc_uid_hash = Column(String(128), nullable=True)
     verified_at = Column(DateTime(timezone=True), nullable=True)
     verified_by_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=True)
 
     __table_args__ = (
-        Index("ix_org_member_unique", "org_id", "user_id", unique=True),
+        Index('ix_org_member_unique', 'org_id', 'user_id', unique=True),
+        Index('ix_org_members_org_id', 'org_id'),
+        Index('ix_org_members_user_id', 'user_id'),
     )
 
     org = relationship("Organization", foreign_keys=[org_id])
@@ -2333,23 +2608,18 @@ class DigitalPassportStatusEnum(str, enum.Enum):
 class DigitalPassport(Base):
     __tablename__ = "digital_passports"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    org_id = Column(UUID(as_uuid=False), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
-    wallet_address = Column(String(42), nullable=False, index=True)
-    token_id = Column(BigInteger, nullable=False, unique=True, index=True)
-    claim_hash = Column(String(66), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    org_id = Column(UUID(as_uuid=False), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True)
+    wallet_address = Column(String(42), nullable=False)
+    token_id = Column(BigInteger, nullable=False)
+    claim_hash = Column(String(66), nullable=False)
     chain_id = Column(String(32), nullable=False, default="bsc")
     contract_address = Column(String(42), nullable=True)
-    tx_hash = Column(String(128), nullable=True, index=True)
+    tx_hash = Column(String(128), nullable=True)
     token_uri = Column(String(512), nullable=True)
     status = Column(
-        SQLEnum(
-            DigitalPassportStatusEnum,
-            name="digitalpassportstatusenum",
-            native_enum=False,
-            validate_strings=True,
-        ),
+        EnumValueType(DigitalPassportStatusEnum, 16),
         nullable=False,
         default=DigitalPassportStatusEnum.pending,
     )
@@ -2357,7 +2627,6 @@ class DigitalPassport(Base):
         UUID(as_uuid=False),
         ForeignKey("user_nfc_credentials.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     issued_at = Column(DateTime(timezone=True), nullable=True)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
@@ -2374,7 +2643,14 @@ class DigitalPassport(Base):
     )
 
     __table_args__ = (
-        Index("ix_digital_passports_user_org", "user_id", "org_id"),
+        Index('ix_digital_passports_claim_hash', 'claim_hash'),
+        Index('ix_digital_passports_nfc_credential_id', 'nfc_credential_id'),
+        Index('ix_digital_passports_org_id', 'org_id'),
+        Index('ix_digital_passports_token_id', 'token_id', unique=True),
+        Index('ix_digital_passports_tx_hash', 'tx_hash'),
+        Index('ix_digital_passports_user_id', 'user_id'),
+        Index('ix_digital_passports_user_org', 'user_id', 'org_id'),
+        Index('ix_digital_passports_wallet_address', 'wallet_address'),
     )
 
 
@@ -2383,29 +2659,34 @@ class DigitalPassportEducationDoc(Base):
 
     __tablename__ = "digital_passport_education_docs"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     passport_id = Column(
         UUID(as_uuid=False),
         ForeignKey("digital_passports.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     owner_user_id = Column(
         UUID(as_uuid=False),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    doc_type = Column(String(64), nullable=False, index=True)
+    doc_type = Column(String(64), nullable=False)
     title_hint = Column(String(200), nullable=False)
     institution_hint = Column(String(200), nullable=True)
     cipher_id = Column(String(96), nullable=False)
     nonce_b64 = Column(Text, nullable=False)
     ciphertext_b64 = Column(Text, nullable=False)
-    content_hash = Column(String(80), nullable=False, index=True)
+    content_hash = Column(String(80), nullable=False)
     metadata_json = Column(JSONB, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_passport_edu_docs_hash', 'content_hash'),
+        Index('ix_passport_edu_docs_owner', 'owner_user_id'),
+        Index('ix_passport_edu_docs_passport', 'passport_id'),
+        Index('ix_passport_edu_docs_type', 'doc_type'),
+    )
 
     passport = relationship("DigitalPassport", back_populates="education_docs")
     owner = relationship("User", foreign_keys=[owner_user_id])
@@ -2416,24 +2697,30 @@ class DnaRnaBankEntry(Base):
 
     __tablename__ = "dna_rna_bank_entries"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     owner_user_id = Column(
         UUID(as_uuid=False),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    molecule = Column(String(16), nullable=False, index=True)
-    entry_type = Column(String(64), nullable=False, index=True)
+    molecule = Column(String(16), nullable=False)
+    entry_type = Column(String(64), nullable=False)
     title_hint = Column(String(200), nullable=False)
     species_hint = Column(String(120), nullable=True)
     cipher_id = Column(String(96), nullable=False)
     nonce_b64 = Column(Text, nullable=False)
     ciphertext_b64 = Column(Text, nullable=False)
-    content_hash = Column(String(120), nullable=False, index=True)
+    content_hash = Column(String(120), nullable=False)
     metadata_json = Column(JSONB, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_dna_rna_bank_hash', 'content_hash'),
+        Index('ix_dna_rna_bank_molecule', 'molecule'),
+        Index('ix_dna_rna_bank_owner', 'owner_user_id'),
+        Index('ix_dna_rna_bank_type', 'entry_type'),
+    )
 
     owner = relationship("User", foreign_keys=[owner_user_id])
 
@@ -2443,24 +2730,31 @@ class PerimeterCleanupJob(Base):
 
     __tablename__ = "perimeter_cleanup_jobs"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
     owner_user_id = Column(
         UUID(as_uuid=False),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    service_id = Column(String(64), nullable=False, index=True)
-    contamination = Column(String(32), nullable=False, index=True)
+    service_id = Column(String(64), nullable=False)
+    contamination = Column(String(32), nullable=False)
     site_label_hint = Column(String(200), nullable=False)
-    status = Column(String(32), nullable=False, default="draft", index=True)
+    status = Column(String(32), nullable=False, default="draft")
     cipher_id = Column(String(96), nullable=False)
     nonce_b64 = Column(Text, nullable=False)
     ciphertext_b64 = Column(Text, nullable=False)
-    content_hash = Column(String(120), nullable=False, index=True)
+    content_hash = Column(String(120), nullable=False)
     metadata_json = Column(JSONB, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_perimeter_jobs_contam', 'contamination'),
+        Index('ix_perimeter_jobs_hash', 'content_hash'),
+        Index('ix_perimeter_jobs_owner', 'owner_user_id'),
+        Index('ix_perimeter_jobs_service', 'service_id'),
+        Index('ix_perimeter_jobs_status', 'status'),
+    )
 
     owner = relationship("User", foreign_keys=[owner_user_id])
 
@@ -2503,19 +2797,20 @@ class StripeEvent(Base):
 class WebhookEndpoint(Base):
     __tablename__ = "webhook_endpoints"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    org_id = Column(UUID(as_uuid=False), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    org_id = Column(UUID(as_uuid=False), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True)
     url = Column(String(500), nullable=False)
     secret = Column(String(64), nullable=False)
-    event_types = Column(JSONB, nullable=False, default=list)
+    event_types = Column(JSON, nullable=False, default=list)
     is_active = Column(Boolean, nullable=False, default=True)
     description = Column(String(255), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
-    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=True)
 
     __table_args__ = (
-        Index("ix_webhook_owner_active", "owner_user_id", "is_active"),
+        Index('ix_webhook_org_id', 'org_id'),
+        Index('ix_webhook_owner_active', 'owner_user_id', 'is_active'),
     )
 
     owner = relationship("User", foreign_keys=[owner_user_id])
@@ -2524,21 +2819,21 @@ class WebhookEndpoint(Base):
 class WebhookDelivery(Base):
     __tablename__ = "webhook_deliveries"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    webhook_endpoint_id = Column(UUID(as_uuid=False), ForeignKey("webhook_endpoints.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    webhook_endpoint_id = Column(UUID(as_uuid=False), ForeignKey("webhook_endpoints.id", ondelete="CASCADE"), nullable=False)
     event_type = Column(String(64), nullable=False)
-    payload_json = Column(JSONB, nullable=False)
+    payload_json = Column(JSON, nullable=False)
     response_status = Column(Integer, nullable=True)
     response_body = Column(Text, nullable=True)
     attempt = Column(Integer, nullable=False, default=1)
-    status = Column(String(16), nullable=False, default="pending", index=True)
+    status = Column(String(16), nullable=False, default="pending")
     next_retry_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=datetime.utcnow)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=True)
     delivered_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
-        Index("ix_webhook_delivery_endpoint_status", "webhook_endpoint_id", "status"),
-        Index("ix_webhook_delivery_pending_retry", "status", "next_retry_at"),
+        Index('ix_webhook_delivery_endpoint_status', 'webhook_endpoint_id', 'status'),
+        Index('ix_webhook_delivery_pending_retry', 'status', 'next_retry_at'),
     )
 
     webhook_endpoint = relationship("WebhookEndpoint", foreign_keys=[webhook_endpoint_id])
@@ -2550,9 +2845,9 @@ class MobileAcpTx(Base):
     """DB-backed ACP transaction history for mobile wallet."""
     __tablename__ = "mobile_acp_txs"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    address = Column(String(64), nullable=False, index=True)
-    txid = Column(String(128), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    address = Column(String(64), nullable=False)
+    txid = Column(String(128), nullable=False)
     block_height = Column(Integer, nullable=True)
     block_time = Column(String(32), nullable=True)
     direction = Column(String(8), nullable=False)
@@ -2561,13 +2856,13 @@ class MobileAcpTx(Base):
     net_units = Column(BigInteger, nullable=False, default=0)
     fee_units = Column(BigInteger, nullable=False, default=0)
     confirmations = Column(Integer, nullable=False, default=0)
-    raw_tx_json = Column(JSONB, nullable=True)
+    raw_tx_json = Column(JSON, nullable=True)
     scanned_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
     __table_args__ = (
-        Index("ix_mobile_acp_txs_address_height", "address", "block_height"),
-        Index("ix_mobile_acp_txs_address_created", "address", "scanned_at"),
-        Index("uq_mobile_acp_txs_address_txid", "address", "txid", unique=True),
+        UniqueConstraint('address', 'txid', name='uq_mobile_acp_txs_address_txid'),
+        Index('ix_mobile_acp_txs_address_created', 'address', 'scanned_at'),
+        Index('ix_mobile_acp_txs_address_height', 'address', 'block_height'),
     )
 
 
@@ -2575,10 +2870,10 @@ class MobileAddressIndexerState(Base):
     """Watermark state for mobile ACP indexer tick."""
     __tablename__ = "mobile_address_indexer_state"
 
-    id = Column(Integer, primary_key=True, default=1)
+    id = Column(Integer, primary_key=True, default=1, nullable=False)
     last_scanned_height = Column(Integer, nullable=False, default=0)
     last_scanned_at = Column(DateTime(timezone=True), nullable=True)
-    indexed_addresses = Column(JSONB, nullable=False, default=list)
+    indexed_addresses = Column(JSON, nullable=False, default=list)
     watermark = Column(String(64), nullable=True)
 
 
@@ -2586,14 +2881,20 @@ class MobileDevice(Base):
     """Registered mobile devices for push notifications."""
     __tablename__ = "mobile_devices"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    device_token = Column(String(512), nullable=False, unique=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    device_token = Column(String(512), nullable=False)
     platform = Column(String(16), nullable=False)
     app_version = Column(String(16), nullable=True)
-    is_active = Column(Boolean, nullable=False, default=True, index=True)
+    is_active = Column(Boolean, nullable=False, default=True)
     last_seen_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_mobile_devices_active', 'is_active'),
+        Index('ix_mobile_devices_token', 'device_token', unique=True),
+        Index('ix_mobile_devices_user', 'user_id'),
+    )
 
     user = relationship("User", foreign_keys=[user_id])
 
@@ -2602,14 +2903,19 @@ class MerchantAccount(Base):
     """Merchant profile for ANCAP Pay (payment links, invoices)."""
     __tablename__ = "merchant_accounts"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     display_name = Column(String(128), nullable=False, default="Merchant")
-    plan_tier = Column(String(32), nullable=False, default="starter", index=True)
+    plan_tier = Column(String(32), nullable=False, default="starter")
     fee_bps = Column(Integer, nullable=False, default=100)
     metadata_json = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('owner_user_id', name='merchant_accounts_owner_user_id_key'),
+        Index('ix_merchant_accounts_owner_user_id', 'owner_user_id'),
+    )
 
     owner_user = relationship("User", foreign_keys=[owner_user_id])
 
@@ -2617,15 +2923,15 @@ class MerchantAccount(Base):
 class PaymentLink(Base):
     __tablename__ = "payment_links"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    merchant_account_id = Column(UUID(as_uuid=False), ForeignKey("merchant_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    code = Column(String(32), nullable=False, unique=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    merchant_account_id = Column(UUID(as_uuid=False), ForeignKey("merchant_accounts.id", ondelete="CASCADE"), nullable=False)
+    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    code = Column(String(32), nullable=False)
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
     amount_currency = Column(String(10), nullable=False, default="ACP")
     amount_value = Column(Numeric(36, 18), nullable=False)
-    status = Column(String(32), nullable=False, default="pending", index=True)
+    status = Column(String(32), nullable=False, default="pending")
     expires_at = Column(DateTime(timezone=True), nullable=True)
     payment_intent_id = Column(UUID(as_uuid=False), ForeignKey("payment_intents.id", ondelete="SET NULL"), nullable=True)
     payer_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
@@ -2638,22 +2944,24 @@ class PaymentLink(Base):
     payer_user = relationship("User", foreign_keys=[payer_user_id])
 
     __table_args__ = (
-        Index("ix_payment_links_owner_created", "owner_user_id", "created_at"),
+        UniqueConstraint('code', name='payment_links_code_key'),
+        Index('ix_payment_links_code', 'code'),
+        Index('ix_payment_links_owner_created', 'owner_user_id', 'created_at'),
     )
 
 
 class MerchantInvoice(Base):
     __tablename__ = "merchant_invoices"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    merchant_account_id = Column(UUID(as_uuid=False), ForeignKey("merchant_accounts.id", ondelete="CASCADE"), nullable=False, index=True)
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    invoice_number = Column(String(64), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    merchant_account_id = Column(UUID(as_uuid=False), ForeignKey("merchant_accounts.id", ondelete="CASCADE"), nullable=False)
+    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    invoice_number = Column(String(64), nullable=False)
     customer_email = Column(String(255), nullable=True)
     line_items_json = Column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
     amount_currency = Column(String(10), nullable=False, default="ACP")
     amount_value = Column(Numeric(36, 18), nullable=False)
-    status = Column(String(32), nullable=False, default="draft", index=True)
+    status = Column(String(32), nullable=False, default="draft")
     due_at = Column(DateTime(timezone=True), nullable=True)
     payment_link_id = Column(UUID(as_uuid=False), ForeignKey("payment_links.id", ondelete="SET NULL"), nullable=True)
     notes = Column(Text, nullable=True)
@@ -2664,20 +2972,20 @@ class MerchantInvoice(Base):
     payment_link = relationship("PaymentLink", foreign_keys=[payment_link_id])
 
     __table_args__ = (
-        Index("ix_merchant_invoices_owner_created", "owner_user_id", "created_at"),
+        Index('ix_merchant_invoices_owner_created', 'owner_user_id', 'created_at'),
     )
 
 
 class ClaimCode(Base):
     __tablename__ = "claim_codes"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     secret_hash = Column(String(128), nullable=False)
     code_hint = Column(String(8), nullable=False)
     amount_currency = Column(String(10), nullable=False, default="ACP")
     amount_value = Column(Numeric(36, 18), nullable=False)
-    status = Column(String(32), nullable=False, default="active", index=True)
+    status = Column(String(32), nullable=False, default="active")
     max_redemptions = Column(Integer, nullable=False, default=1)
     redemption_count = Column(Integer, nullable=False, default=0)
     expires_at = Column(DateTime(timezone=True), nullable=True)
@@ -2691,7 +2999,7 @@ class ClaimCode(Base):
     owner_user = relationship("User", foreign_keys=[owner_user_id])
 
     __table_args__ = (
-        Index("ix_claim_codes_owner_created", "owner_user_id", "created_at"),
+        Index('ix_claim_codes_owner_created', 'owner_user_id', 'created_at'),
     )
 
 
@@ -3110,27 +3418,32 @@ class AnimalAuctionBid(Base):
 class FloraAuctionLot(Base):
     __tablename__ = "flora_auction_lots"
 
-    id = Column(String(64), primary_key=True)
+    id = Column(String(64), primary_key=True, nullable=False)
     seller_user_id = Column(
         UUID(as_uuid=False),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    form = Column(String(32), nullable=False, index=True)
+    form = Column(String(32), nullable=False)
     name = Column(String(120), nullable=False)
     variety = Column(String(120), nullable=False)
     quantity = Column(BigInteger, nullable=True)  # null = unlimited (∞)
     blurb = Column(Text, nullable=False)
     starting_acp = Column(Numeric(38, 18), nullable=False)
-    status = Column(String(24), nullable=False, default="live", index=True)
+    status = Column(String(24), nullable=False, default="live")
     contract_hash = Column(String(64), nullable=False)
-    tx_hash = Column(String(128), nullable=True, index=True)
+    tx_hash = Column(String(128), nullable=True)
     contract_address = Column(String(42), nullable=True)
     chain_id = Column(String(32), nullable=True, default="bsc")
     image_href = Column(String(160), nullable=True)
     featured = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_flora_auction_lots_form', 'form'),
+        Index('ix_flora_auction_lots_seller_user_id', 'seller_user_id'),
+        Index('ix_flora_auction_lots_status', 'status'),
+    )
 
     seller = relationship("User", foreign_keys=[seller_user_id])
 
@@ -3138,19 +3451,18 @@ class FloraAuctionLot(Base):
 class FloraAuctionBid(Base):
     __tablename__ = "flora_auction_bids"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    lot_id = Column(String(64), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    lot_id = Column(String(64), nullable=False)
     bidder_user_id = Column(
         UUID(as_uuid=False),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     amount_acp = Column(Numeric(38, 18), nullable=False)
-    status = Column(String(24), nullable=False, default="placed", index=True)
+    status = Column(String(24), nullable=False, default="placed")
     note = Column(Text, nullable=True)
     contract_hash = Column(String(64), nullable=False)
-    tx_hash = Column(String(128), nullable=True, index=True)
+    tx_hash = Column(String(128), nullable=True)
     deal_cipher_id = Column(String(96), nullable=True)
     deal_envelope_b64 = Column(Text, nullable=True)
     deal_content_hash = Column(String(120), nullable=True)
@@ -3159,8 +3471,11 @@ class FloraAuctionBid(Base):
     bidder = relationship("User", foreign_keys=[bidder_user_id])
 
     __table_args__ = (
-        Index("ix_flora_auction_bids_lot_created", "lot_id", "created_at"),
-        Index("ix_flora_auction_bids_lot_amount", "lot_id", "amount_acp"),
+        Index('ix_flora_auction_bids_bidder_user_id', 'bidder_user_id'),
+        Index('ix_flora_auction_bids_lot_amount', 'lot_id', 'amount_acp'),
+        Index('ix_flora_auction_bids_lot_created', 'lot_id', 'created_at'),
+        Index('ix_flora_auction_bids_lot_id', 'lot_id'),
+        Index('ix_flora_auction_bids_status', 'status'),
     )
 
 
@@ -3170,25 +3485,30 @@ class FloraAuctionBid(Base):
 class TechAuctionLot(Base):
     __tablename__ = "tech_auction_lots"
 
-    id = Column(String(64), primary_key=True)
+    id = Column(String(64), primary_key=True, nullable=False)
     seller_user_id = Column(
         UUID(as_uuid=False),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    category = Column(String(32), nullable=False, index=True)
+    category = Column(String(32), nullable=False)
     title = Column(String(120), nullable=False)
     stack = Column(String(160), nullable=False)
     blurb = Column(Text, nullable=False)
     starting_acp = Column(Numeric(38, 18), nullable=False)
-    status = Column(String(24), nullable=False, default="live", index=True)
+    status = Column(String(24), nullable=False, default="live")
     contract_hash = Column(String(64), nullable=False)
-    tx_hash = Column(String(128), nullable=True, index=True)
+    tx_hash = Column(String(128), nullable=True)
     contract_address = Column(String(42), nullable=True)
     chain_id = Column(String(32), nullable=True, default="bsc")
     featured = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_tech_auction_lots_category', 'category'),
+        Index('ix_tech_auction_lots_seller', 'seller_user_id'),
+        Index('ix_tech_auction_lots_status', 'status'),
+    )
 
     seller = relationship("User", foreign_keys=[seller_user_id])
 
@@ -3196,19 +3516,18 @@ class TechAuctionLot(Base):
 class TechAuctionBid(Base):
     __tablename__ = "tech_auction_bids"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    lot_id = Column(String(64), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    lot_id = Column(String(64), nullable=False)
     bidder_user_id = Column(
         UUID(as_uuid=False),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     amount_acp = Column(Numeric(38, 18), nullable=False)
-    status = Column(String(24), nullable=False, default="placed", index=True)
+    status = Column(String(24), nullable=False, default="placed")
     note = Column(Text, nullable=True)
     contract_hash = Column(String(64), nullable=False)
-    tx_hash = Column(String(128), nullable=True, index=True)
+    tx_hash = Column(String(128), nullable=True)
     deal_cipher_id = Column(String(96), nullable=True)
     deal_envelope_b64 = Column(Text, nullable=True)
     deal_content_hash = Column(String(120), nullable=True)
@@ -3217,8 +3536,9 @@ class TechAuctionBid(Base):
     bidder = relationship("User", foreign_keys=[bidder_user_id])
 
     __table_args__ = (
-        Index("ix_tech_auction_bids_lot_created", "lot_id", "created_at"),
-        Index("ix_tech_auction_bids_lot_amount", "lot_id", "amount_acp"),
+        Index('ix_tech_auction_bids_bidder', 'bidder_user_id'),
+        Index('ix_tech_auction_bids_lot_amount', 'lot_id', 'amount_acp'),
+        Index('ix_tech_auction_bids_lot_created', 'lot_id', 'created_at'),
     )
 
 
@@ -3228,26 +3548,32 @@ class TechAuctionBid(Base):
 class LiteraryAuctionLot(Base):
     __tablename__ = "literary_auction_lots"
 
-    id = Column(String(64), primary_key=True)
+    id = Column(String(64), primary_key=True, nullable=False)
     seller_user_id = Column(
         UUID(as_uuid=False),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    genre = Column(String(32), nullable=False, index=True)
+    genre = Column(String(32), nullable=False)
     title = Column(String(160), nullable=False)
     author = Column(String(120), nullable=False)
     blurb = Column(Text, nullable=False)
     starting_acp = Column(Numeric(38, 18), nullable=False)
-    status = Column(String(24), nullable=False, default="live", index=True)
+    status = Column(String(24), nullable=False, default="live")
     contract_hash = Column(String(64), nullable=False)
-    tx_hash = Column(String(128), nullable=True, index=True)
+    tx_hash = Column(String(128), nullable=True)
     contract_address = Column(String(42), nullable=True)
     chain_id = Column(String(32), nullable=True, default="bsc")
     featured = Column(Boolean, nullable=False, default=False)
     review_target_id = Column(String(36), nullable=True)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_lit_auction_lots_genre', 'genre'),
+        Index('ix_lit_auction_lots_seller', 'seller_user_id'),
+        Index('ix_lit_auction_lots_status', 'status'),
+        Index('ix_lit_auction_lots_tx', 'tx_hash'),
+    )
 
     seller = relationship("User", foreign_keys=[seller_user_id])
 
@@ -3255,19 +3581,18 @@ class LiteraryAuctionLot(Base):
 class LiteraryAuctionBid(Base):
     __tablename__ = "literary_auction_bids"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    lot_id = Column(String(64), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    lot_id = Column(String(64), nullable=False)
     bidder_user_id = Column(
         UUID(as_uuid=False),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     amount_acp = Column(Numeric(38, 18), nullable=False)
-    status = Column(String(24), nullable=False, default="placed", index=True)
+    status = Column(String(24), nullable=False, default="placed")
     note = Column(Text, nullable=True)
     contract_hash = Column(String(64), nullable=False)
-    tx_hash = Column(String(128), nullable=True, index=True)
+    tx_hash = Column(String(128), nullable=True)
     deal_cipher_id = Column(String(96), nullable=True)
     deal_envelope_b64 = Column(Text, nullable=True)
     deal_content_hash = Column(String(120), nullable=True)
@@ -3276,8 +3601,11 @@ class LiteraryAuctionBid(Base):
     bidder = relationship("User", foreign_keys=[bidder_user_id])
 
     __table_args__ = (
-        Index("ix_literary_auction_bids_lot_created", "lot_id", "created_at"),
-        Index("ix_literary_auction_bids_lot_amount", "lot_id", "amount_acp"),
+        Index('ix_lit_auction_bids_bidder', 'bidder_user_id'),
+        Index('ix_lit_auction_bids_lot', 'lot_id'),
+        Index('ix_lit_auction_bids_status', 'status'),
+        Index('ix_literary_auction_bids_lot_amount', 'lot_id', 'amount_acp'),
+        Index('ix_literary_auction_bids_lot_created', 'lot_id', 'created_at'),
     )
 
 
@@ -3287,31 +3615,41 @@ class LiteraryAuctionBid(Base):
 class InsurancePool(Base):
     __tablename__ = "insurance_pools"
 
-    id = Column(String(64), primary_key=True)
+    id = Column(String(64), primary_key=True, nullable=False)
     label = Column(String(120), nullable=False)
-    coverage_class = Column(String(48), nullable=False, index=True)
-    status = Column(String(24), nullable=False, default="open", index=True)
-    collateral_spec_json = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    coverage_class = Column(String(48), nullable=False)
+    status = Column(String(24), nullable=False, default="open")
+    collateral_spec_json = Column(JSON, nullable=False, server_default=text("'{}'::json"))
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_insurance_pools_coverage_class', 'coverage_class'),
+    )
 
 
 class InsurancePolicy(Base):
     __tablename__ = "insurance_policies"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    pool_id = Column(String(64), ForeignKey("insurance_pools.id", ondelete="CASCADE"), nullable=False, index=True)
-    holder_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    coverage_class = Column(String(48), nullable=False, index=True)
-    coverage_json = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    pool_id = Column(String(64), ForeignKey("insurance_pools.id", ondelete="CASCADE"), nullable=False)
+    holder_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    coverage_class = Column(String(48), nullable=False)
+    coverage_json = Column(JSON, nullable=False, server_default=text("'{}'::json"))
     asset_ref_type = Column(String(48), nullable=True)
     asset_ref_id = Column(String(128), nullable=True)
     sum_insured_acp = Column(Numeric(38, 18), nullable=False)
     premium_acp = Column(Numeric(38, 18), nullable=False)
-    status = Column(String(24), nullable=False, default="active", index=True)
+    status = Column(String(24), nullable=False, default="active")
     contract_hash = Column(String(64), nullable=False)
     starts_at = Column(DateTime(timezone=True), nullable=False)
     ends_at = Column(DateTime(timezone=True), nullable=False)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_insurance_policies_holder', 'holder_user_id'),
+        Index('ix_insurance_policies_pool', 'pool_id'),
+        Index('ix_insurance_policies_status', 'status'),
+    )
 
     holder = relationship("User", foreign_keys=[holder_user_id])
 
@@ -3319,16 +3657,21 @@ class InsurancePolicy(Base):
 class InsuranceClaim(Base):
     __tablename__ = "insurance_claims"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    policy_id = Column(UUID(as_uuid=False), ForeignKey("insurance_policies.id", ondelete="CASCADE"), nullable=False, index=True)
-    claimant_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    policy_id = Column(UUID(as_uuid=False), ForeignKey("insurance_policies.id", ondelete="CASCADE"), nullable=False)
+    claimant_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     amount_acp = Column(Numeric(38, 18), nullable=False)
-    status = Column(String(24), nullable=False, default="filed", index=True)
-    ref_json = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    status = Column(String(24), nullable=False, default="filed")
+    ref_json = Column(JSON, nullable=False, server_default=text("'{}'::json"))
     note = Column(Text, nullable=True)
     contract_hash = Column(String(64), nullable=False)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index('ix_insurance_claims_policy', 'policy_id'),
+        Index('ix_insurance_claims_status', 'status'),
+    )
 
     claimant = relationship("User", foreign_keys=[claimant_user_id])
 
@@ -3355,15 +3698,20 @@ class ArenaMarket(Base):
 class ArenaBet(Base):
     __tablename__ = "arena_bets"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    market_id = Column(String(64), ForeignKey("arena_markets.id", ondelete="CASCADE"), nullable=False, index=True)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    market_id = Column(String(64), ForeignKey("arena_markets.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     side = Column(String(8), nullable=False)
     stake_acp = Column(Numeric(38, 18), nullable=False)
-    status = Column(String(24), nullable=False, default="open", index=True)
+    status = Column(String(24), nullable=False, default="open")
     payout_acp = Column(Numeric(38, 18), nullable=True)
     contract_hash = Column(String(64), nullable=False)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_arena_bets_market', 'market_id'),
+        Index('ix_arena_bets_user', 'user_id'),
+    )
 
     user = relationship("User", foreign_keys=[user_id])
 
@@ -3371,9 +3719,9 @@ class ArenaBet(Base):
 class ArenaHouseRound(Base):
     __tablename__ = "arena_house_rounds"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    game = Column(String(24), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    game = Column(String(24), nullable=False)
     stake_acp = Column(Numeric(38, 18), nullable=False)
     choice = Column(String(32), nullable=False)
     server_seed_hash = Column(String(64), nullable=False)
@@ -3382,9 +3730,14 @@ class ArenaHouseRound(Base):
     won = Column(Boolean, nullable=True)
     payout_acp = Column(Numeric(38, 18), nullable=True)
     house_edge_bps = Column(Integer, nullable=False, default=200)
-    status = Column(String(24), nullable=False, default="resolved", index=True)
+    status = Column(String(24), nullable=False, default="resolved")
     contract_hash = Column(String(64), nullable=False)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_arena_house_rounds_game', 'game'),
+        Index('ix_arena_house_rounds_user', 'user_id'),
+    )
 
     user = relationship("User", foreign_keys=[user_id])
 
@@ -3395,29 +3748,35 @@ class ArenaHouseRound(Base):
 class LunarParcel(Base):
     __tablename__ = "lunar_parcels"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    parcel_code = Column(String(32), nullable=False, unique=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    parcel_code = Column(String(32), nullable=False)
     name = Column(String(160), nullable=False)
-    region = Column(String(120), nullable=False, index=True)
-    lat_deg = Column(Numeric(10, 6), nullable=False)
-    lon_deg = Column(Numeric(10, 6), nullable=False)
-    area_km2 = Column(Numeric(18, 6), nullable=False)
+    region = Column(String(120), nullable=False)
+    lat_deg = Column(Float, nullable=False)
+    lon_deg = Column(Float, nullable=False)
+    area_km2 = Column(Float, nullable=False)
     list_price_acp = Column(Numeric(36, 18), nullable=False)
-    status = Column(String(32), nullable=False, default="listed", index=True)
+    status = Column(String(32), nullable=False, default="listed")
     source = Column(String(32), nullable=False, default="catalog")
     metadata_json = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
+    __table_args__ = (
+        UniqueConstraint('parcel_code', name='uq_lunar_parcels_code'),
+        Index('ix_lunar_parcels_region', 'region'),
+        Index('ix_lunar_parcels_status', 'status'),
+    )
+
 
 class LunarInterestOrder(Base):
     __tablename__ = "lunar_interest_orders"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    parcel_id = Column(UUID(as_uuid=False), ForeignKey("lunar_parcels.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    parcel_id = Column(UUID(as_uuid=False), ForeignKey("lunar_parcels.id", ondelete="CASCADE"), nullable=False)
     kind = Column(String(32), nullable=False)
-    status = Column(String(32), nullable=False, default="open", index=True)
+    status = Column(String(32), nullable=False, default="open")
     budget_acp = Column(Numeric(36, 18), nullable=False)
     notes = Column(Text, nullable=True)
     metadata_json = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
@@ -3427,7 +3786,11 @@ class LunarInterestOrder(Base):
     owner = relationship("User", foreign_keys=[owner_user_id])
     parcel = relationship("LunarParcel", foreign_keys=[parcel_id])
 
-    __table_args__ = (Index("ix_lunar_interest_orders_owner_created", "owner_user_id", "created_at"),)
+    __table_args__ = (
+        Index('ix_lunar_interest_owner_created', 'owner_user_id', 'created_at'),
+        Index('ix_lunar_interest_parcel', 'parcel_id'),
+        Index('ix_lunar_interest_status', 'status'),
+    )
 
 
 # --- User IMAP/SMTP provider accounts (single account) ---
@@ -3436,8 +3799,8 @@ class LunarInterestOrder(Base):
 class MailProviderAccount(Base):
     __tablename__ = "mail_provider_accounts"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    owner_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     display_name = Column(String(160), nullable=True)
     email_address = Column(String(320), nullable=False)
     provider_kind = Column(String(32), nullable=False, default="imap_smtp")
@@ -3452,12 +3815,18 @@ class MailProviderAccount(Base):
     smtp_password_enc = Column(Text, nullable=False)
     smtp_use_tls = Column(Boolean, nullable=False, default=True)
     smtp_use_ssl = Column(Boolean, nullable=False, default=False)
-    status = Column(String(32), nullable=False, default="connected", index=True)
+    status = Column(String(32), nullable=False, default="connected")
     last_verified_at = Column(DateTime(timezone=True), nullable=True)
     last_error = Column(Text, nullable=True)
     metadata_json = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint('owner_user_id', name='uq_mail_provider_accounts_owner'),
+        Index('ix_mail_provider_accounts_owner', 'owner_user_id'),
+        Index('ix_mail_provider_accounts_status', 'status'),
+    )
 
     owner = relationship("User", foreign_keys=[owner_user_id])
 
@@ -3539,8 +3908,8 @@ class DatingProfile(Base):
 class DatingAccessPoint(Base):
     __tablename__ = "dating_access_points"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    creator_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    creator_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     title = Column(String(120), nullable=False)
     description = Column(Text, nullable=True)
     lat = Column(Numeric(10, 7), nullable=False)
@@ -3548,6 +3917,10 @@ class DatingAccessPoint(Base):
     ble_service_hint = Column(String(64), nullable=False, default="a11c0001-a11c-4a7e-9c01-444154494e47")
     status = Column(String(24), nullable=False, default="active")
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_dating_access_points_creator', 'creator_user_id'),
+    )
 
 
 class DatingLike(Base):
@@ -3577,11 +3950,15 @@ class DatingMatch(Base):
 class DatingMessage(Base):
     __tablename__ = "dating_messages"
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    match_id = Column(UUID(as_uuid=False), ForeignKey("dating_matches.id", ondelete="CASCADE"), nullable=False, index=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    match_id = Column(UUID(as_uuid=False), ForeignKey("dating_matches.id", ondelete="CASCADE"), nullable=False)
     sender_user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     body = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index('ix_dating_messages_match', 'match_id'),
+    )
 
 
 class DatingReport(Base):
@@ -3697,13 +4074,17 @@ class SourceQuota(Base):
     """
     __tablename__ = "source_quotas"
     id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    project_id = Column(UUID(as_uuid=False), ForeignKey("workflow_projects.id", ondelete="CASCADE"), nullable=False, unique=True)
+    project_id = Column(UUID(as_uuid=False), ForeignKey("workflow_projects.id", ondelete="CASCADE"), nullable=False)
     requests_remaining = Column(Integer, nullable=False, default=100)  # max 100 requests per run
     retries_remaining = Column(Integer, nullable=False, default=5)     # max 5 retries total
     last_request_at = Column(DateTime(timezone=True), nullable=True)
     last_retry_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP"))
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+
+    __table_args__ = (
+        UniqueConstraint("project_id", name="uq_source_quotas_project"),
+    )
 
 
 class QualityFixture(Base):
@@ -4163,8 +4544,8 @@ class SourceSchedule(Base):
     """ROP-03: Bounded source collection schedule for Research Operations."""
     __tablename__ = "source_schedules"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    project_id = Column(String(255), nullable=False, index=True)
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, nullable=False)
+    project_id = Column(String(255), nullable=False)
     source_type = Column(String(100), nullable=False)  # e.g., "crypto-client", "competitor", "news"
     source_pattern = Column(String(512), nullable=True)  # regex or glob pattern for sources
     check_interval_minutes = Column(Integer, nullable=False, default=60)
@@ -4178,9 +4559,9 @@ class SourceSchedule(Base):
     updated_at = Column(DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP"), onupdate=text("CURRENT_TIMESTAMP"))
 
     __table_args__ = (
-        Index("ix_source_schedules_project_type", "project_id", "source_type"),
         CheckConstraint("check_interval_minutes >= 1 AND check_interval_minutes <= 1440", name="ck_schedule_interval"),
         CheckConstraint("retention_days >= 1 AND retention_days <= 365", name="ck_schedule_retention"),
+        Index('ix_source_schedules_project_type', 'project_id', 'source_type'),
     )
 
 class RobinhoodListing(Base):
@@ -4259,14 +4640,22 @@ class ComputerHelpOrder(Base):
 
 class ComputerHelpCommand(Base):
     __tablename__ = "computer_help_commands"
-    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    order_id = Column(UUID(as_uuid=False), ForeignKey("computer_help_orders.id", ondelete="CASCADE"), nullable=False, unique=True)
-    command_code = Column(String(40), nullable=False, unique=True, index=True)
-    token_hash = Column(String(64), nullable=False, unique=True)
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4, nullable=False)
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    order_id = Column(UUID(as_uuid=False), ForeignKey("computer_help_orders.id", ondelete="CASCADE"), nullable=False)
+    command_code = Column(String(40), nullable=False)
+    token_hash = Column(String(64), nullable=False)
     run_token = Column(String(80), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
     last_used_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint('command_code', name='uq_computer_help_commands_command_code'),
+        UniqueConstraint('order_id', name='uq_computer_help_commands_order_id'),
+        UniqueConstraint('token_hash', name='uq_computer_help_commands_token_hash'),
+        Index('ix_computer_help_commands_command_code', 'command_code'),
+        Index('ix_computer_help_commands_user_id', 'user_id'),
+    )
 
 
 class ComputerHelpUsage(Base):

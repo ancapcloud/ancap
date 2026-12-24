@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 dynamic = ["dependencies"]
 
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=84.1.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]

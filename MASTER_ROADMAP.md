@@ -980,7 +980,7 @@ Verification (2026-05-26):
   - `dependabot_security_updates: enabled`
   - `secret_scanning: enabled`
   - `secret_scanning_push_protection: enabled`
-- new workflow `.github/workflows/dependency-review.yml` runs `actions/dependency-review-action@v4` on PRs that change Python or npm dependency manifests / lockfiles and fails on `moderate`+ findings
+- new workflow `.github/workflows/dependency-review.yml` runs `actions/dependency-review-action@v5.0.1` on PRs that change Python or npm dependency manifests / lockfiles and fails on `moderate`+ findings
 - `pytest tests/test_dependency_review_workflow.py tests/test_system_jobs_tick_workflow.py -q` passes
 
 Exit criteria: satisfied - dependency update automation is enabled, secret scanning / push protection are on, and dependency PRs get a real review gate instead of relying on docs-only intent.

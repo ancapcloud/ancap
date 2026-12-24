@@ -37,3 +37,7 @@ starlette==1.3.1
 
 # Harden untrusted DOCX XML, including UTF-16 entity declarations.
 defusedxml==0.7.1
+
+# GitHub Actions Python images still ship setuptools 79.0.1.
+# PYSEC-2026-3447 is fixed in 83.0.0; GHSA-xmj3-9gf7-h52w is fixed in 84.1.0.
+setuptools==84.2.1

@@ -163,9 +163,8 @@ jobs:
           alembic heads
 
       - name: Alembic drift report (non-blocking baseline)
-        # There is a large pre-existing metadata/migration drift backlog. Keep the
-        # report visible without failing unrelated work until the drift is burned
-        # down; the blocking guarantees are single-head + upgrade-on-empty-DB.
+        # Keep the report visible without failing unrelated work. The blocking
+        # guarantees remain single-head + upgrade-on-empty-DB.
         continue-on-error: true
         run: alembic check
 
@@ -174,7 +173,7 @@ jobs:
 
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: backend-coverage
           path: coverage.xml
@@ -201,7 +200,7 @@ jobs:
 
       - name: Upload Bandit report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bandit-report
           path: bandit-report.txt
