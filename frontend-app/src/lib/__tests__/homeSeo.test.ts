@@ -12,13 +12,15 @@ const oldNames = [
   "詢問 ANCAP",
   "бесплатный ИИ за счет компании",
   "Free AI funded by the company",
+  "бесплатный ИИ",
+  "безкоштовний ШІ",
 ];
 
 describe("public chat name and homepage SEO", () => {
   it("uses the short free-AI name in every chat locale", () => {
-    expect(homeChatByLang.ru.dialog).toBe("бесплатный ИИ");
+    expect(homeChatByLang.ru.dialog).toBe("Бесплатный ИИ");
     expect(homeChatByLang.en.dialog).toBe("Free AI");
-    expect(homeChatByLang.uk.dialog).toBe("безкоштовний ШІ");
+    expect(homeChatByLang.uk.dialog).toBe("Безкоштовний ШІ");
     expect(homeChatByLang.de.dialog).toBe("Kostenlose KI");
     expect(homeChatByLang["zh-Hant"].dialog).toBe("免費 AI");
     for (const lang of langs) {
