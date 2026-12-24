@@ -3,7 +3,10 @@
 from uuid import uuid4
 
 from app.services.compute_pilot import word_counts
+import asyncio
+
 from tests.compute_consent import grant_node_consent
+from tests.compute_isolate import isolate_nodes
 
 METRICS = {
     "cpu_count": 8,
@@ -56,6 +59,10 @@ def _finish(client, node_id, agent, task):
 
 def _drain_queue(client, headers):
     node_id, agent = _node(client, headers, "drain-pc")
+    asyncio.run(isolate_nodes([node_id]))
+    client.post(
+        f"/v1/compute/nodes/{node_id}/heartbeat", headers=agent, json=METRICS
+    )
     for _ in range(20):
         taken = client.post(f"/v1/compute/nodes/{node_id}/claim", headers=agent)
         assert taken.status_code == 200, taken.text
@@ -79,6 +86,10 @@ def test_pause_blocks_new_jobs_and_resume_needs_consent(client):
     other = _user(client)
     _drain_queue(client, headers)
     node_id, agent = _node(client, headers)
+    asyncio.run(isolate_nodes([node_id]))
+    client.post(
+        f"/v1/compute/nodes/{node_id}/heartbeat", headers=agent, json=METRICS
+    )
     listed = client.get("/v1/compute/nodes", headers=headers).json()[0]
     assert listed["paused"] is False
     assert listed["talks_only_to_ancap"] is True
@@ -137,6 +148,10 @@ def test_ceiling_skips_busy_owner_machine_and_caps_jobs(client):
     other = _user(client)
     _drain_queue(client, headers)
     node_id, agent = _node(client, headers, "ceiling-pc")
+    asyncio.run(isolate_nodes([node_id]))
+    client.post(
+        f"/v1/compute/nodes/{node_id}/heartbeat", headers=agent, json=METRICS
+    )
 
     saved = client.post(
         f"/v1/compute/nodes/{node_id}/controls",

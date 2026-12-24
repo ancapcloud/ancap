@@ -173,6 +173,7 @@ async def expire(s):
 
 
 async def claim(s, node):
+    from app.services.compute_dijkstra import chosen_for, mark_assigned
     from app.services.compute_owner import accepts_new_jobs, consume_job_slot
 
     if not accepts_new_jobs(node):
@@ -198,6 +199,8 @@ async def claim(s, node):
     )
     if running:
         return None
+    if not await chosen_for(s, node, optional=False):
+        return None
     job = await s.scalar(
         select(Job)
         .where(or_(Job.status == "queued", expired), Job.attempts < 3)
@@ -213,6 +216,7 @@ async def claim(s, node):
     job.status = "running"
     job.attempts += 1
     consume_job_slot(node)
+    mark_assigned(node)
     await s.flush()
     return {
         "id": job.id,

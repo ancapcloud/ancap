@@ -118,21 +118,36 @@ def test_thin_reserve_blocks_optional_jobs_but_keeps_queue(client, monkeypatch):
         "/v1/compute/jobs", json={"request_id": str(uuid4())}, headers=other
     )
     assert job.status_code == 200, job.text
-    claimed = client.post(path + "/claim", headers=agent)
-    assert claimed.status_code == 200, claimed.text
-    assert claimed.json()["id"] == job.json()["id"]
+    claimed = None
+    claimed_path = None
+    claimed_agent = None
+    claimed_headers = None
+    for claim_path, claim_agent, claim_headers in (
+        (path, agent, headers),
+        (second_path, second_agent, other),
+    ):
+        response = client.post(claim_path + "/claim", headers=claim_agent)
+        assert response.status_code == 200, response.text
+        if response.json():
+            claimed = response.json()
+            claimed_path = claim_path
+            claimed_agent = claim_agent
+            claimed_headers = claim_headers
+            break
+    assert claimed and claimed["id"] == job.json()["id"]
     done = client.post(
-        path + "/jobs/" + job.json()["id"],
-        headers=agent,
+        claimed_path + "/jobs/" + job.json()["id"],
+        headers=claimed_agent,
         json={
-            "lease_id": claimed.json()["lease_id"],
-            "counts": word_counts(claimed.json()["text"]),
+            "lease_id": claimed["lease_id"],
+            "counts": word_counts(claimed["text"]),
         },
     )
     assert done.status_code == 200, done.text
-    listed = client.get("/v1/compute/nodes", headers=headers).json()[0]
+    listed = client.get("/v1/compute/nodes", headers=claimed_headers).json()[0]
     assert listed["verified_jobs"] == 1
-    waiting = client.get("/v1/compute/nodes", headers=other).json()[0]
+    waiting_headers = other if claimed_headers is headers else headers
+    waiting = client.get("/v1/compute/nodes", headers=waiting_headers).json()[0]
     assert waiting["verified_jobs"] == 0
     assert waiting["estimated_acp"] == "0.00"
 
