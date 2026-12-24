@@ -232,12 +232,10 @@ def test_paid_order_reroutes_then_pays_completing_owner(client, monkeypatch):
 
     fleet = fill_health_reserve(client)
     buyer_headers, buyer_id = _user(client)
-    seller_headers, seller_id = _user(client)
-    backup_headers, backup_id = _user(client)
+    seller_headers, _ = _user(client)
+    backup_headers, _ = _user(client)
     if buyer_id is None:
         buyer_id = client.get("/v1/users/me", headers=buyer_headers).json()["id"]
-        seller_id = client.get("/v1/users/me", headers=seller_headers).json()["id"]
-        backup_id = client.get("/v1/users/me", headers=backup_headers).json()["id"]
     seller_node, seller_agent, seller_path = _ready_node(
         client, seller_headers, "paid-a"
     )
