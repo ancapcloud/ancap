@@ -440,15 +440,42 @@ def test_schedule_due_idempotency_spending_cap_and_expired_content(client, monke
     mutation_response = client.post("/v1/workflow-ops/tick", headers=headers)
     assert mutation_response.status_code == 200
     assert len(calls) == 1
+    after_first = client.get("/v1/workflow-ops", headers=headers).json()
+    first_state = next(a for a in after_first["automations"] if a["id"] == automation["id"])
+    if Decimal(first_state["spent_acp"]) == 10:
+        assert not first_state["enabled"] and first_state["next_run_at"] is None
+        # Even an explicit restart in the exhausted month must not queue work.
+        assert client.put(f"/v1/workflow-ops/automations/{automation['id']}/schedule", json={"enabled": True, "interval_minutes": 60, "monthly_budget_acp": "10", "expected_version": 1}, headers=headers).status_code == 200
     db_edit(WorkflowAutomation, automation["id"], lambda row: setattr(row, "next_run_at", now()-timedelta(minutes=2)))
     mutation_response = client.post("/v1/workflow-ops/tick", headers=headers)
     assert mutation_response.status_code == 200
     assert len(calls) == 1, "Budget must stop a second model call"
     workspace = client.get("/v1/workflow-ops", headers=headers).json()
     runs = [r for r in workspace["runs"] if r["automation_id"] == automation["id"]]
-    assert len(runs) == 2
-    assert any(r["state"] == "failed" and Decimal(r["cost_acp"]) == 0 for r in runs)
-    first = next(r for r in runs if Decimal(r["cost_acp"]) > 0)
+    assert len(runs) == 1, "Do not enqueue another unaffordable operation"
+    first = runs[0]
+    assert Decimal(first["cost_acp"]) > 0
+    paused = next(a for a in workspace["automations"] if a["id"] == automation["id"])
+    assert not paused["enabled"] and paused["next_run_at"] is None
+    assert Decimal(paused["monthly_budget_acp"]) == 10
+    assert Decimal(paused["spent_acp"]) == Decimal(first["cost_acp"])
+    # Simulate the following month without changing wall-clock expiry.
+    # An exhausted schedule must not automatically resume.
+    def old_budget_month(row):
+        row.budget_month = "2000-01"
+    db_edit(WorkflowAutomation, automation["id"], old_budget_month)
+    assert client.post("/v1/workflow-ops/tick", headers=headers).status_code == 200
+    assert len(calls) == 1
+    # Owner explicitly re-enables; old monthly spend doesn't consume new cap.
+    assert client.put(f"/v1/workflow-ops/automations/{automation['id']}/schedule", json={"enabled": True, "interval_minutes": 60, "monthly_budget_acp": "10", "expected_version": 1}, headers=headers).status_code == 200
+    db_edit(WorkflowAutomation, automation["id"], lambda row: setattr(row, "next_run_at", now()-timedelta(minutes=10)))
+    assert client.post("/v1/workflow-ops/tick", headers=headers).status_code == 200
+    assert len(calls) == 2
+    new_workspace = client.get("/v1/workflow-ops", headers=headers).json()
+    new_state = next(a for a in new_workspace["automations"] if a["id"] == automation["id"])
+    assert new_state["budget_month"] == now().strftime("%Y-%m")
+    assert Decimal(new_state["spent_acp"]) == Decimal(first["cost_acp"])
+    assert client.post(f"/v1/workflow-ops/automations/{automation['id']}/pause", headers=headers).status_code == 200
     db_edit(WorkflowOperationRun, first["id"], lambda row: setattr(row, "expires_at", now()-timedelta(seconds=1)))
     mutation_response = client.post("/v1/workflow-ops/tick", headers=headers)
     assert mutation_response.status_code == 200
@@ -456,6 +483,61 @@ def test_schedule_due_idempotency_spending_cap_and_expired_content(client, monke
     assert expired["state"] == "expired"
     assert "items" not in expired["progress"]
 
+
+def test_schedule_insufficient_remaining_quote_pauses_without_queue(client, monkeypatch):
+    from datetime import timedelta
+    from app.db.models import WorkflowAutomation
+    from app.services.workflow_ops_support import now
+    _, headers, _, automation, _, calls = funded_setup(client, monkeypatch)
+    publish(client, headers, automation)
+    root = f"/v1/workflow-ops/automations/{automation['id']}"
+    assert client.put(root + "/schedule", json={"enabled": True, "interval_minutes": 60, "monthly_budget_acp": "10"}, headers=headers).status_code == 200
+
+    def nearly_exhausted(row):
+        row.spent_acp = Decimal("9.99")
+        row.budget_month = now().strftime("%Y-%m")
+        row.next_run_at = now()-timedelta(minutes=1)
+    db_edit(WorkflowAutomation, automation["id"], nearly_exhausted)
+    assert client.post("/v1/workflow-ops/tick", headers=headers).status_code == 200
+    assert client.post("/v1/workflow-ops/tick", headers=headers).status_code == 200
+    assert calls == []
+    workspace = client.get("/v1/workflow-ops", headers=headers).json()
+    assert not [r for r in workspace["runs"] if r["automation_id"] == automation["id"]]
+    paused = next(a for a in workspace["automations"] if a["id"] == automation["id"])
+    assert not paused["enabled"] and paused["next_run_at"] is None
+    assert Decimal(paused["monthly_budget_acp"]) == 10
+    assert Decimal(paused["spent_acp"]) == Decimal("9.99")
+
+
+
+def test_already_queued_scheduled_step_rechecks_monthly_budget(client, monkeypatch):
+    from app.db.models import WorkflowAutomation, WorkflowOperationRun
+    from app.services.workflow_ops_support import now
+    _, headers, _, automation, _, calls = funded_setup(client, monkeypatch)
+    publish(client, headers, automation)
+    root = f"/v1/workflow-ops/automations/{automation['id']}"
+    assert client.put(root + "/schedule", json={"enabled": True, "interval_minutes": 60, "monthly_budget_acp": "10"}, headers=headers).status_code == 200
+    queued = client.post(root + "/runs", json={"idempotency_key": "queued-schedule-budget-test", "max_cost_acp": "10"}, headers=headers)
+    assert queued.status_code == 202, queued.text
+    # Simulate a previously accepted scheduled snapshot while another work
+    # item has consumed its monthly allowance. No model calls to seed spend.
+    def mark_scheduled(row):
+        row.snapshot_json = {**row.snapshot_json, "scheduled": True}
+    def exhaust(row):
+        row.spent_acp = Decimal("10")
+        row.budget_month = now().strftime("%Y-%m")
+    db_edit(WorkflowOperationRun, queued.json()["id"], mark_scheduled)
+    db_edit(WorkflowAutomation, automation["id"], exhaust)
+    assert client.post("/v1/workflow-ops/tick", headers=headers).status_code == 200
+    result = client.get(f"/v1/workflow-ops/runs/{queued.json()['id']}", headers=headers).json()
+    assert result["state"] == "failed"
+    assert result["progress"]["error"] == "Monthly schedule spending limit reached"
+    assert Decimal(result["cost_acp"]) == 0 and not result["progress"]["items"]
+    assert calls == []
+    workspace = client.get("/v1/workflow-ops", headers=headers).json()
+    paused = next(a for a in workspace["automations"] if a["id"] == automation["id"])
+    assert not paused["enabled"] and paused["next_run_at"] is None
+    assert Decimal(paused["monthly_budget_acp"]) == Decimal(paused["spent_acp"]) == 10
 
 def test_first_step_quality_failure_requires_review_even_if_last_passes(client, monkeypatch):
     from app.services import workflow_ops
