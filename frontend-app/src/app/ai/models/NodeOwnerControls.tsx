@@ -13,6 +13,7 @@ export type OwnerNode = {
   enabled: boolean;
   paused?: boolean;
   online?: boolean;
+  dropped?: boolean;
   ceiling_cpu_percent?: number;
   ceiling_ram_spare_mb?: number;
   ceiling_jobs_per_day?: number | null;
@@ -31,6 +32,7 @@ const copy = {
     pause: "Pause",
     resume: "Resume",
     paused: "Paused. New jobs do not arrive.",
+    continues: "The system continues on the remaining nodes.",
     ceiling: "Capacity ceiling",
     cpu: "Max CPU load ANCAP may use (%)",
     ram: "RAM left for the owner (MiB)",
@@ -51,6 +53,7 @@ const copy = {
     pause: "Пауза",
     resume: "Снять паузу",
     paused: "Пауза. Новые задания не приходят.",
+    continues: "Система продолжает работу на оставшихся узлах.",
     ceiling: "Потолок мощности",
     cpu: "Максимальная загрузка CPU, которую может взять ANCAP (%)",
     ram: "Память, которую оставить владельцу (МиБ)",
@@ -71,6 +74,7 @@ const copy = {
     pause: "Пауза",
     resume: "Зняти паузу",
     paused: "Пауза. Нові завдання не надходять.",
+    continues: "Система продовжує роботу на решті вузлів.",
     ceiling: "Стеля потужності",
     cpu: "Максимальне навантаження CPU, яке може взяти ANCAP (%)",
     ram: "Пам’ять, яку лишити власнику (МіБ)",
@@ -91,6 +95,7 @@ const copy = {
     pause: "Pause",
     resume: "Fortsetzen",
     paused: "Pausiert. Neue Aufträge kommen nicht.",
+    continues: "Das System arbeitet auf den übrigen Knoten weiter.",
     ceiling: "Kapazitätsgrenze",
     cpu: "Maximale CPU-Last, die ANCAP nutzen darf (%)",
     ram: "RAM für den Eigentümer belassen (MiB)",
@@ -111,6 +116,7 @@ const copy = {
     pause: "暫停",
     resume: "恢復",
     paused: "已暫停。不會收到新任務。",
+    continues: "系統會在其餘節點上繼續工作。",
     ceiling: "容量上限",
     cpu: "ANCAP 可使用的最高 CPU 負載 (%)",
     ram: "留給擁有者的記憶體 (MiB)",
@@ -193,6 +199,7 @@ export function NodeControls({
   return (
     <div className="mt-3 grid gap-2 text-sm">
       {node.paused ? <p role="status">{t.paused}</p> : null}
+      {node.paused || node.dropped ? <p role="status">{t.continues}</p> : null}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"

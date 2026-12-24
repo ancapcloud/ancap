@@ -12,6 +12,10 @@ describe("node join pause ceiling and leave", () => {
     expect(controls).toContain("/controls");
     expect(controls).toContain("Pause");
     expect(controls).toContain("Пауза");
+    expect(controls).toContain("The system continues on the remaining nodes.");
+    expect(controls).toContain("Система продолжает работу на оставшихся узлах.");
+    expect(cabinet).toContain("dropped");
+    expect(cabinet).toContain("continues");
     expect(controls).toContain("Capacity ceiling");
     expect(controls).toContain("Потолок мощности");
     expect(controls).toContain("talks only to ANCAP");
