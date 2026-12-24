@@ -84,8 +84,5 @@ async def withdraw(session, owner_id: str) -> dict:
     from app.services.compute_owner import pause_owner_nodes
 
     await pause_owner_nodes(session, owner_id)
-    from app.services.compute_reassembly import reassemble
-
-    await reassemble(session)
     await session.flush()
     return view(row)

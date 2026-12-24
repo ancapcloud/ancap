@@ -145,9 +145,6 @@ async def apply_controls(session, user, key, body) -> Node:
         node.ceiling_hour_start = start
         node.ceiling_hour_end = end
     await session.flush()
-    from app.services.compute_reassembly import reassemble
-
-    await reassemble(session)
     return node
 
 

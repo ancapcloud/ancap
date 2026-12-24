@@ -105,7 +105,9 @@ async def withdraw_node_consent(
     await enforce_rate_limit(
         key=f"node-consent-withdraw:{user}", limit=10, window_seconds=60
     )
-    return await compute_consent.withdraw(session, user)
+    view = await compute_consent.withdraw(session, user)
+    await reassembly.reassemble(session)
+    return view
 
 
 @router.post("/nodes", response_model=Registered, status_code=201)
@@ -244,6 +246,7 @@ async def owner_controls(
         key=f"node-controls:{user}", limit=20, window_seconds=60
     )
     await compute_owner.apply_controls(session, user, node_id, body)
+    await reassembly.reassemble(session)
     rows = await queue.nodes(session, user)
     for row in rows:
         if str(row["id"]) == str(node_id):
@@ -348,6 +351,8 @@ async def match(
     user: str = Depends(require_auth),
 ):
     response.headers["Cache-Control"] = "private, no-store"
+    if not await reassembly.before_assign(session):
+        return None
     return await orders.match(
         session,
         user,
@@ -365,6 +370,8 @@ async def match(
 @router.post("/trials", response_model=TrialView, status_code=201)
 async def trial(session: CommittedDbSession, user: str = Depends(require_auth)):
     await enforce_rate_limit(key=f"compute-trial:{user}", limit=2, window_seconds=60)
+    if not await reassembly.before_assign(session):
+        raise HTTPException(409, "Two opted-in workers with different owners required")
     return await compute_trials.start(session, user)
 
 
@@ -427,7 +434,8 @@ async def work(
     session: CommittedDbSession,
     node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
-    return await orders.work(session, node)
+    live = await reassembly.before_assign(session)
+    return await orders.work(session, node, live=live)
 
 
 @router.post("/nodes/{node_id}/work/{key}")

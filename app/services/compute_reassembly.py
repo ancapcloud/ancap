@@ -121,7 +121,7 @@ async def _release_orders(session, dropped_ids: set[str]) -> int:
         if live:
             from app.services.compute_orders import reroute
 
-            moved = await reroute(session, order)
+            moved = await reroute(session, order, live=True)
             if moved:
                 released += 1
                 continue

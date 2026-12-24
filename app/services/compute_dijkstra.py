@@ -200,10 +200,6 @@ async def choose(
     require_ready: bool = False,
     predicate=None,
 ):
-    from app.services.compute_reassembly import before_assign
-
-    if not await before_assign(session):
-        return None
     state = await refresh(session)
     if optional and not (
         state["status"] == "sufficient" and state["remainder"] > 0

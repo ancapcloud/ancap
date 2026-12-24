@@ -178,10 +178,6 @@ async def match(
 ):
     if not get_settings().ff_compute_orders:
         return None
-    from app.services.compute_reassembly import before_assign
-
-    if not await before_assign(s):
-        return None
     if operation == "local" and not model:
         return None
     from app.services.compute_health_reserve import is_reserved, optional_allowed
@@ -532,11 +528,13 @@ async def _replacement(s, order, tried):
     )
 
 
-async def reroute(s, order) -> bool:
+async def reroute(s, order, *, live: bool = True) -> bool:
     from app.services.compute_dijkstra import mark_assigned
     from app.services.compute_owner import consume_job_slot
     from app.services.compute_result import remember_failure, tried_of
 
+    if not live:
+        return False
     if order.terms.get("parent") or order.status not in ACTIVE:
         return False
     tried = remember_failure(order, order.node_id)
@@ -573,7 +571,7 @@ async def reroute(s, order) -> bool:
     return True
 
 
-async def settle_or_reroute(s, order, counts=None, *, approved=False):
+async def settle_or_reroute(s, order, counts=None, *, approved=False, live: bool = True):
     success = approved or (
         order.operation not in LOCAL
         and counts is not None
@@ -582,12 +580,12 @@ async def settle_or_reroute(s, order, counts=None, *, approved=False):
     if success or order.terms.get("parent") or order.status == "review":
         await finish(s, order, counts, approved=approved)
         return
-    if await reroute(s, order):
+    if await reroute(s, order, live=live):
         return
     await finish(s, order, counts, approved=approved)
 
 
-async def sweep(s):
+async def sweep(s, *, live: bool = True):
     await compute_trials.expire(s)
     if await ledger.is_ledger_invariant_halted(s):
         return
@@ -606,20 +604,17 @@ async def sweep(s):
                 if order.status == "review":
                     await finish(s, order)
                 else:
-                    await settle_or_reroute(s, order)
+                    await settle_or_reroute(s, order, live=live)
         except Exception:
             logging.getLogger(__name__).exception("Compute refund failed")
 
 
-async def work(s, node):
-    from app.services.compute_reassembly import before_assign
-
+async def work(s, node, *, live: bool = True):
     stamp = now()
     require(
         node.seen_at and node.seen_at > stamp - timedelta(seconds=90),
         "Heartbeat required",
     )
-    live = await before_assign(s)
     order = await s.scalar(
         select(Order)
         .where(Order.node_id == node.id, Order.status.in_(ACTIVE))
