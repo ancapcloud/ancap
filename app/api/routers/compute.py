@@ -15,6 +15,7 @@ from app.schemas.compute import (
     Assignment,
     DemandView,
     Enqueue,
+    HealthReserveView,
     History,
     Inference,
     JobView,
@@ -43,6 +44,7 @@ from app.schemas.compute import (
 from sqlalchemy import select
 
 from app.services import compute_consent
+from app.services import compute_health_reserve as health_reserve
 from app.services import compute_models as models
 from app.services import compute_owner
 from app.services import compute_orders as orders
@@ -203,7 +205,7 @@ async def network_demand(
 
 @router.get("/network", response_model=NetworkView)
 async def network(
-    session: DbSession, response: Response, user: str = Depends(require_auth)
+    session: CommittedDbSession, response: Response, user: str = Depends(require_auth)
 ):
     from app.services.compute_network import snapshot
 
@@ -211,9 +213,19 @@ async def network(
     return await snapshot(session, user)
 
 
+@router.get("/health-reserve", response_model=HealthReserveView)
+async def health_reserve_status(
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return health_reserve.public_view(await health_reserve.refresh(session))
+
+
 @router.get("/match", response_model=Match | None)
 async def match(
-    session: DbSession,
+    session: CommittedDbSession,
     response: Response,
     max_eur: Annotated[Decimal, Query(gt=0, le=10)],
     operation: Operation = "count",
@@ -359,12 +371,15 @@ async def status(job_id: UUID, session: DbSession, user: str = Depends(require_a
 
 @router.post("/nodes/{node_id}/provider/claim")
 async def provider_claim(
+    session: CommittedDbSession,
     node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
     from app.services import pc_provider
     from app.services.compute_owner import accepts_new_jobs, consume_job_slot
 
     if not accepts_new_jobs(node):
+        return None
+    if not await health_reserve.may_take_optional(session, node):
         return None
     if any((node.metrics or {}).get(k) for k in ("qwen", "qwen_cpu")):
         job = await pc_provider.take(node)

@@ -20,8 +20,11 @@ def reference():
 
 
 async def start(s, user):
+    from app.services.compute_health_reserve import is_reserved, optional_allowed
     from app.services.compute_status import idle, ready
 
+    if not await optional_allowed(s):
+        raise HTTPException(409, "Health reserve is thin")
     pair = []
     for _ in range(2):
         query = select(Node).where(
@@ -36,14 +39,14 @@ async def start(s, user):
         candidates = await s.scalars(query.order_by(Node.seen_at.desc(), Node.id))
         chosen = None
         for candidate in candidates:
-            if not ready(candidate):
+            if not ready(candidate) or is_reserved(candidate):
                 continue
             row = await s.scalar(
                 query.where(Node.id == candidate.id)
                 .with_for_update(skip_locked=True)
                 .execution_options(populate_existing=True)
             )
-            if row and ready(row):
+            if row and ready(row) and not is_reserved(row):
                 chosen = row
                 break
         if not chosen:

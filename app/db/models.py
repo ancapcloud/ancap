@@ -4148,6 +4148,7 @@ class ComputeNode(Base):
     ceiling_hour_end = Column(Integer)
     ceiling_jobs_used = Column(Integer, nullable=False, default=0)
     ceiling_jobs_day = Column(String(10))
+    reserve_purpose = Column(String(16))
     seen_at = Column(DateTime(timezone=True))
     metrics = Column(JSONB)
 

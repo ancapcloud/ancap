@@ -4,6 +4,7 @@ from uuid import uuid4
 from app.services.compute_pilot import word_counts
 from app.services.compute_trials import reference
 from tests.compute_consent import grant_node_consent
+from tests.compute_reserve import fill_health_reserve
 
 
 def test_two_shard_trial(client, monkeypatch):
@@ -24,6 +25,7 @@ def test_two_shard_trial(client, monkeypatch):
         grant_node_consent(client, headers)
         return headers
 
+    fleet = fill_health_reserve(client)
     a, b = user(), user()
 
     physical = os.getenv("TEST_ANCAP_SERVER") == "1"
@@ -85,9 +87,11 @@ def test_two_shard_trial(client, monkeypatch):
         return claim, submit
 
     wa = worker(a)
+    fleet.beat(client)
     denied = client.post(base + "/trials", headers=a)
     assert denied.status_code == 409
     wb = worker(b)
+    fleet.beat(client)
     trial = client.post(base + "/trials", headers=a)
     assert trial.status_code == 201, trial.text
     url = base + "/trials/" + trial.json()["id"]
@@ -121,6 +125,7 @@ def test_two_shard_trial(client, monkeypatch):
             assert resp.status_code == 200
     finished = client.get(url, headers=a).json()
     assert finished["result"] == 18 and finished["status"] == "verified"
+    fleet.beat(client)
     invalid = client.post(base + "/trials", headers=b)
     assert invalid.status_code == 201
     bad = wa[1](wa[0](), {"value": 100})

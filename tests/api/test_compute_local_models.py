@@ -3,6 +3,7 @@ from uuid import uuid4
 from app.config import get_settings
 from app.services.compute_pilot import word_counts
 from tests.compute_consent import grant_node_consent
+from tests.compute_reserve import fill_health_reserve
 
 
 def test_any_local_model_load_and_match(client, monkeypatch):
@@ -22,6 +23,7 @@ def test_any_local_model_load_and_match(client, monkeypatch):
         grant_node_consent(client, headers)
         return headers
 
+    fleet = fill_health_reserve(client)
     buyer = user()
     seller = user()
     registered = client.post(
@@ -90,6 +92,7 @@ def test_any_local_model_load_and_match(client, monkeypatch):
     assert loads[0]["status"] == "ready"
 
     monkeypatch.setattr(get_settings(), "ff_compute_orders", True)
+    fleet.beat(client)
     offered = client.post(
         path + "/offer",
         headers=seller,
@@ -100,6 +103,7 @@ def test_any_local_model_load_and_match(client, monkeypatch):
         },
     )
     assert offered.status_code == 204, offered.text
+    fleet.beat(client)
     assert (
         client.get(
             base + "/match?max_eur=1&operation=local",
@@ -107,11 +111,13 @@ def test_any_local_model_load_and_match(client, monkeypatch):
         ).json()
         is None
     )
+    fleet.beat(client)
     match = client.get(
         base
         + "/match?max_eur=1&operation=local&model=org/custom-model",
         headers=buyer,
     ).json()
     assert match["model"] == "hf.co/org/custom-model"
+    fleet.beat(client)
     network = client.get(base + "/network", headers=buyer).json()
     assert network["offers"]["local:hf.co/org/custom-model"] >= 1
