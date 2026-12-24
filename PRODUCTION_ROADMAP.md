@@ -1,3 +1,7 @@
+## Result and ACP settlement — 2026-12-24
+
+[~] After merge, apply migration `131_compute_job_result` after `130_compute_dijkstra_load`, then deploy API and frontend together. Confirm a failed or timed-out job reroutes to another joined node, the coordinator keeps one result, ACP is paid only after completed useful work, presence and reserve wait stay unpaid, and `/dashboard/seller/earnings` plus the node card show already recorded earnings. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 6-9 stay unimplemented.
+
 ## Dijkstra job routing — 2026-12-24
 
 [~] After merge, apply migration `130_compute_dijkstra_load` after `129_compute_health_reserve`, then deploy the API. Confirm a free joined node inside the owner ceiling receives the Dijkstra path, a paused or over-ceiling node does not, two queued jobs go to different free nodes after load updates, and a thin health reserve still blocks new optional jobs. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 5-9 stay unimplemented.

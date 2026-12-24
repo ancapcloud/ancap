@@ -641,3 +641,42 @@ def test_site_wide_daily_cap_returns_local_guide_without_openrouter(client, fall
     assert "Живые модели чата сейчас заняты" in body["reply"]
     assert called["fallback"] == 1
     clear_rate_limit_state()
+
+
+def test_marketplace_reroutes_to_another_listing_after_failure(client, monkeypatch):
+    clear_rate_limit_state()
+    _clear_guest_cookie(client)
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    first = _publish_chat_listing(client, "chat-fail-first")
+    second = _publish_chat_listing(client, "chat-ok-second")
+
+    async def lower_second_latency():
+        async with SessionLocal.begin() as session:
+            row = await session.get(AIProviderListing, second)
+            row.latency_ms = 50
+            first_row = await session.get(AIProviderListing, first)
+            first_row.latency_ms = 1
+
+    asyncio.run(lower_second_latency())
+    calls: list[str] = []
+
+    async def fake_invoke(secret, model, prompt, *, kind="anthropic"):
+        calls.append(model)
+        if len(calls) == 1:
+            return ""
+        return "Second joined listing answered."
+
+    monkeypatch.setattr("app.services.home_chat_marketplace.invoke", fake_invoke)
+    response = client.post(
+        "/v1/home-chat/messages",
+        headers=_headers(f"reroute-{uuid4().hex}"),
+        json=PAYLOAD,
+    )
+    _suspend_listing(first)
+    _suspend_listing(second)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["provider"] == "marketplace"
+    assert body["reply"] == "Second joined listing answered."
+    assert len(calls) == 2
+    clear_rate_limit_state()

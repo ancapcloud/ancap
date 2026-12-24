@@ -265,7 +265,7 @@ function ComputerFacts({ row, text, lang }: { row: Item; text: Copy; lang: strin
       <div>{text.latency}: {row.latency_ms == null ? text.unknown : `${row.latency_ms} ms`}</div>
       <div>{text.disk}: {row.disk_free_gb == null ? text.unknown : `${row.disk_free_gb} ${text.gb}`}</div>
       <div>{text.memory}: {memoryLabel(row, text)}</div>
-      <div>{text.earnings}: {row.earned_acp == null ? text.unknown : `${row.earned_acp} ACP`}</div>
+      <div>{text.earnings}: {row.earned_acp == null ? "0.00 ACP" : `${row.earned_acp} ACP`}</div>
       <div>{text.estimated}: {row.estimated_acp == null ? text.unknown : `${row.estimated_acp} ACP`}</div>
       <div className="sm:col-span-2">{text.verified}: {row.verified_jobs == null ? text.unknown : String(row.verified_jobs)}</div>
       <div className="sm:col-span-2">

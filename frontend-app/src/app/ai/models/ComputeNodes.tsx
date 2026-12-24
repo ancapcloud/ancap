@@ -132,9 +132,9 @@ export function ComputeNodes() {
           <span>RAM · {n.metrics.ram_used_mb} / {n.metrics.ram_total_mb} MiB</span>
         </div>}
         <p>{t[10]} · {n.verified_jobs}</p>
-        <p className="mb-3">{t[11]} · {n.estimated_acp} ACP</p>
+        <p>{trading[7]} · {n.earned_acp ?? "0.00"} ACP</p>
+        <p className="mb-3 text-sm text-[var(--text-muted)]">{t[11]} · {n.estimated_acp} ACP</p>
         {n.latency_ms && n.valid_until && <p className="text-sm">{trading[8]} · {n.latency_ms} ms · {new Date(n.valid_until).toLocaleString(lang)}</p>}
-        {n.earned_acp && <p>{trading[7]} · {n.earned_acp} ACP</p>}
         <Reliability node={n}/>
         {n.floor_eur&&<p>{lang==="ru"?"Сейчас":"Current"} €{n.current_eur} · €{n.floor_eur} – €{n.price_eur}</p>}
         {n.price_eur && <p>{n.operation==="local"?(n.model||models.local):models[n.operation||""]||tools[kinds.indexOf(n.operation || "count")]}</p>}

@@ -27,6 +27,7 @@ def test_two_shard_trial(client, monkeypatch):
         grant_node_consent(client, headers)
         return headers
 
+    asyncio.run(isolate_nodes([]))
     fleet = fill_health_reserve(client)
     a, b = user(), user()
 
