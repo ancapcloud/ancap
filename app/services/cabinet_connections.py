@@ -86,6 +86,8 @@ def _acp(units: Any) -> str:
 def _node_status(node: ComputeNode) -> str:
     if not node.enabled:
         return "revoked"
+    if getattr(node, "paused", False):
+        return "paused"
     if node.seen_at is None:
         return "registered_never_seen"
     if node.seen_at > now() - ONLINE_WINDOW:
@@ -239,7 +241,7 @@ async def list_connections(session: AsyncSession, user_id: str) -> CabinetConnec
             latency = _int(node.benchmark.get("latency_ms"))
         actions = ["open_details", "copy_start"]
         if node.enabled:
-            actions.append("revoke")
+            actions.extend(["pause", "ceiling", "revoke"])
         devices.append(
             CabinetItemPublic(
                 id=str(node.id),
@@ -258,6 +260,12 @@ async def list_connections(session: AsyncSession, user_id: str) -> CabinetConnec
                 verified_jobs=verified_count,
                 start_command=_start_command(None, str(node.id)),
                 details_href="/ai/models#compute",
+                paused=bool(getattr(node, "paused", False)),
+                ceiling_cpu_percent=getattr(node, "ceiling_cpu_percent", 90),
+                ceiling_ram_spare_mb=getattr(node, "ceiling_ram_spare_mb", 128),
+                ceiling_jobs_per_day=getattr(node, "ceiling_jobs_per_day", None),
+                ceiling_hour_start=getattr(node, "ceiling_hour_start", None),
+                ceiling_hour_end=getattr(node, "ceiling_hour_end", None),
                 actions=actions,
                 detail="Registered compute node",
             )

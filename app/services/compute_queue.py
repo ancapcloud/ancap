@@ -15,6 +15,7 @@ from app.db.models import ComputeJob as Job
 from app.db.models import ComputeNode as Node
 from app.db.models import ComputeOrder
 from app.services.compute_clock import now
+from app.services.compute_owner import public_fields
 from app.services.compute_pilot import SAMPLE, word_counts
 from app.services.compute_trial_state import active
 from app.services.marketplace_quote import QuoteLine, allocate
@@ -72,6 +73,7 @@ async def nodes(s, user):
             "id": n.id,
             "name": n.name,
             "enabled": n.enabled,
+            **public_fields(n),
             "latency_ms": (n.benchmark or {}).get("latency_ms"),
             "valid_until": (n.benchmark or {}).get("until")
             if (n.benchmark or {}).get("latency_ms")
@@ -90,7 +92,10 @@ async def nodes(s, user):
             "loads": (n.benchmark or {}).get("loads") or [],
             "seen_at": n.seen_at,
             "online": bool(
-                n.enabled and n.seen_at and n.seen_at > now() - timedelta(seconds=90)
+                n.enabled
+                and not n.paused
+                and n.seen_at
+                and n.seen_at > now() - timedelta(seconds=90)
             ),
             "verified_jobs": count,
             "estimated_acp": Decimal(total or 0).scaleb(-2),
@@ -168,6 +173,10 @@ async def expire(s):
 
 
 async def claim(s, node):
+    from app.services.compute_owner import accepts_new_jobs, consume_job_slot
+
+    if not accepts_new_jobs(node):
+        return None
     if await s.scalar(select(active(node.id))):
         return None
     if await s.scalar(
@@ -203,6 +212,7 @@ async def claim(s, node):
     job.lease_until = stamp + timedelta(seconds=60)
     job.status = "running"
     job.attempts += 1
+    consume_job_slot(node)
     await s.flush()
     return {
         "id": job.id,

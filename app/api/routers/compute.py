@@ -26,6 +26,7 @@ from app.schemas.compute import (
     NetworkView,
     NodeConsentAccept,
     NodeConsentView,
+    NodeOwnerControls,
     NodeView,
     Operation,
     OrderView,
@@ -43,6 +44,7 @@ from sqlalchemy import select
 
 from app.services import compute_consent
 from app.services import compute_models as models
+from app.services import compute_owner
 from app.services import compute_orders as orders
 from app.services import compute_queue as queue
 from app.services import compute_trials
@@ -138,6 +140,26 @@ async def request_model(
         key=f"node-model:{user}", limit=10, window_seconds=60
     )
     return models.request_load(node, body.source, body.model)
+
+
+@router.post("/nodes/{node_id}/controls", response_model=NodeView)
+async def owner_controls(
+    node_id: UUID,
+    body: NodeOwnerControls,
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    await enforce_rate_limit(
+        key=f"node-controls:{user}", limit=20, window_seconds=60
+    )
+    await compute_owner.apply_controls(session, user, node_id, body)
+    rows = await queue.nodes(session, user)
+    for row in rows:
+        if str(row["id"]) == str(node_id):
+            return row
+    raise HTTPException(404, "Node not found")
 
 
 @router.delete("/nodes/{node_id}", status_code=204)
@@ -340,9 +362,15 @@ async def provider_claim(
     node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
     from app.services import pc_provider
+    from app.services.compute_owner import accepts_new_jobs, consume_job_slot
 
+    if not accepts_new_jobs(node):
+        return None
     if any((node.metrics or {}).get(k) for k in ("qwen", "qwen_cpu")):
-        return await pc_provider.take(node)
+        job = await pc_provider.take(node)
+        if job:
+            consume_job_slot(node)
+        return job
     return None
 
 

@@ -42,6 +42,12 @@ class CabinetItemPublic(BaseModel):
     verified_jobs: int | None = None
     start_command: str | None = None
     details_href: str | None = None
+    paused: bool | None = None
+    ceiling_cpu_percent: int | None = None
+    ceiling_ram_spare_mb: int | None = None
+    ceiling_jobs_per_day: int | None = None
+    ceiling_hour_start: int | None = None
+    ceiling_hour_end: int | None = None
     actions: list[str] = Field(default_factory=list)
 
 

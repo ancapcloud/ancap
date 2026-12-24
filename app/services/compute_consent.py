@@ -76,5 +76,8 @@ async def withdraw(session, owner_id: str) -> dict:
     if row is None or row.withdrawn_at is not None:
         raise HTTPException(409, "No active node consent to withdraw")
     row.withdrawn_at = now()
+    from app.services.compute_owner import pause_owner_nodes
+
+    await pause_owner_nodes(session, owner_id)
     await session.flush()
     return view(row)
