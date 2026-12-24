@@ -5,6 +5,7 @@ import pytest
 
 from app.services import ai_providers as providers
 from tests.compute_consent import grant_node_consent
+from tests.compute_reserve import fill_health_reserve
 
 ROOT = "/v1/ai-providers"
 CONNECTIONS = "/v1/workflow-ops/connections"
@@ -557,6 +558,7 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
         from app.services.compute_pilot import word_counts
 
         monkeypatch.setattr(get_settings(), "ff_compute_orders", True)
+        fleet = fill_health_reserve(client)
         import os
 
         operation = "stats" if bundle in ("stats", "subscription") else "coder"
@@ -652,10 +654,12 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
                 ).status_code
                 == 204
             )
+        fleet.beat(client)
         match = client.get(
             f"/v1/compute/match?bundle=true&operation={operation}&max_eur=0.02",
             headers=buyer,
         ).json()
+        fleet.beat(client)
         tail = {
             k: match[k] for k in ("node_id", "backup_id", "operation", "charge_acp")
         }
@@ -753,6 +757,8 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
         path = f"{quotes}/{key}/workflow"
         asyncio.run(paid_workflows.run(key))
     elif not fail_all:
+        if bundle:
+            fleet.beat(client)
         original_claim = paid_workflows.claim
 
         async def stop_after_checkpoint(key, index, oid, lease):
@@ -777,8 +783,12 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
         asyncio.run(check_checkpoint())
         asyncio.run(paid_workflows.drain())
     else:
+        if bundle:
+            fleet.beat(client)
         started = client.post(path, headers=buyer, json=body)
         assert started.status_code == 202, started.text
+    if bundle:
+        fleet.beat(client)
     replay = client.post(path, headers=buyer, json=body)
     assert replay.status_code == 409
     asyncio.run(paid_workflows.run(key))
@@ -899,6 +909,8 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
         from scripts.compute_agent import infer
 
         monkeypatch.setattr(get_settings(), "ff_compute_orders", True)
+        # Bundle cases return above; this paid compute order still needs live reserve nodes.
+        fleet = fill_health_reserve(client)
         seller = owners[0]
         base = "/v1/compute"
         node = client.post(
@@ -950,12 +962,14 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
             "public_text": "final",
         }
         orders = base + "/orders"
+        fleet.beat(client)
         assert (
             client.post(
                 orders, headers=buyer, json={**body, "public_text": "changed"}
             ).status_code
             == 409
         )
+        fleet.beat(client)
         order = client.post(orders, headers=buyer, json=body).json()
         assert order["status"] == "queued"
         job = client.post(path + "/work", headers=h).json()

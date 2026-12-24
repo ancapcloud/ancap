@@ -177,6 +177,10 @@ async def match(
         return None
     if operation == "local" and not model:
         return None
+    from app.services.compute_health_reserve import is_reserved, optional_allowed
+
+    if not await optional_allowed(s):
+        return None
     rows = await s.scalars(
         select(Node).where(
             Node.enabled,
@@ -190,6 +194,7 @@ async def match(
         n
         for n in rows
         if ready(n)
+        and not is_reserved(n)
         and n.metrics["cpu_count"] >= min_threads
         and n.metrics["ram_total_mb"] - n.metrics["ram_used_mb"] >= min_ram_mb
         and (not gpu_only or (operation in LOCAL and device(n, operation) == "gpu"))
@@ -336,9 +341,12 @@ async def buy(s, user, body):
             "Operation mismatch",
         )
         return old
+    from app.services.compute_health_reserve import may_take_optional
+
     require(
         node
         and ready(node)
+        and await may_take_optional(s, node)
         and (not local or device(node, body.operation, body.model))
         and node.price_eur
         and node.benchmark.get("operation", "count") == body.operation
@@ -559,7 +567,10 @@ async def work(s, node):
 
         renew(node, stamp)
         if node.metrics.get("ai_trial") and accepts_new_jobs(node):
-            return await compute_trials.claim(s, node)
+            from app.services.compute_health_reserve import may_take_optional
+
+            if await may_take_optional(s, node):
+                return await compute_trials.claim(s, node)
         return None
     previous = node.benchmark or {}
     if previous.get("challenge") and datetime.fromisoformat(previous["until"]) > stamp:

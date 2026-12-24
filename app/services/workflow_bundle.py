@@ -60,6 +60,8 @@ async def prepare(s, buyer, body):
     spec = body.compute
     if spec:
         require(spec.consent_public, "Public summary requires consent")
+        from app.services.compute_health_reserve import may_take_optional
+
         units = int(spec.charge_acp * 100)
         owners = set()
         for key in [spec.node_id] + ([spec.backup_id] if spec.backup_id else []):
@@ -68,6 +70,7 @@ async def prepare(s, buyer, body):
             )
             require(
                 available(node, spec.operation, units)
+                and await may_take_optional(s, node)
                 and str(node.owner_id) != str(buyer)
                 and node.owner_id not in owners,
                 "Node unavailable or same owner",

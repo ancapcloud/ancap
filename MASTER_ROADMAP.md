@@ -1,3 +1,7 @@
+## Health reserve — 2026-12-24
+
+[x] Stage 3 reserves joined spare capacity before user answers and paid jobs. The reserve covers health checks, the queue, fallback answers, rerouting a dropped node, and burst headroom. If the reserve is thin, more spare capacity is taken from joined nodes and new optional jobs are not taken. Reserve is not taken from a busy owner machine, a paused node, or a computer that did not join. Heartbeat, node readiness, and the Compute queue are reused. Waiting in reserve is not paid. Stages 4-9 are not in this change. Do not merge or deploy until asked.
+
 ## Node join, pause, and capacity ceiling — 2026-12-24
 
 [x] Stage 2 reuses the `ComputeNode` registry, heartbeat, and `enabled` flag. After stage 1 consent, the owner can join, pause, set a spare-capacity ceiling (CPU load, RAM left for the owner, jobs per day, UTC hours), and leave. While paused, the node gets no new jobs and can still heartbeat. A busy owner machine is not taken. The node talks only to ANCAP and does not copy itself, scan the local network, or change the owner system. `/ai/models`, `/dashboard/devices`, and `/computer-help` show join, pause, ceiling, and leave. Stages 3-9 are not in this change. Do not merge or deploy until asked.

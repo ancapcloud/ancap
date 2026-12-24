@@ -77,10 +77,18 @@ async def snapshot(s, user):
             )
         )
     ).all()
+    from app.services.compute_health_reserve import is_reserved, refresh
+
+    state = await refresh(s)
     idle = [n for n, free in rows if free and orders.ready(n)]
     offers = Counter()
     prices = {}
-    for n in idle:
+    remainder = (
+        [n for n in idle if not is_reserved(n)]
+        if state["status"] == "sufficient"
+        else []
+    )
+    for n in remainder:
         op = n.benchmark.get("operation", "count")
         label = op
         if op == "local" and n.benchmark.get("model"):

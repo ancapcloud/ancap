@@ -212,6 +212,20 @@ class Assignment(BaseModel):
     text: str
 
 
+class HealthReserveView(BaseModel):
+    status: Literal["sufficient", "thin", "unknown"]
+    target: int
+    purposes: dict[str, int]
+    reserved: int
+    remainder: int
+    eligible: int
+    online: int
+    waiting_pays_acp: bool = False
+    takes_busy_owner_machine: bool = False
+    takes_paused_node: bool = False
+    takes_unjoined_computer: bool = False
+
+
 class DemandView(BaseModel):
     paid: int
     repeats: int
