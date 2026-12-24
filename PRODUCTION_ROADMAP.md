@@ -1,6 +1,6 @@
 ## Health reserve — 2026-12-24
 
-[~] After merge, apply migration `127_compute_health_reserve` after `125_compute_node_owner_controls`, then deploy the API. Confirm `GET /v1/compute/health-reserve` reports thin until five joined spare nodes are held, new paid matches and provider answers wait while the reserve is thin, a reserved node can still take a queue job, a busy or paused node is not reserved, and waiting in reserve does not pay ACP. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 4-9 stay unimplemented.
+[~] After merge, apply migration `129_compute_health_reserve` after `128_compute_node_owner_controls`, then deploy the API. Confirm `GET /v1/compute/health-reserve` reports thin until five joined spare nodes are held, new paid matches and provider answers wait while the reserve is thin, a reserved node can still take a queue job, a busy or paused node is not reserved, and waiting in reserve does not pay ACP. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 4-9 stay unimplemented.
 
 ## Node join, pause, and capacity ceiling — 2026-12-24
 

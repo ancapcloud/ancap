@@ -1,15 +1,15 @@
 """Hold joined spare nodes in the health reserve before optional jobs.
 
-Revision ID: 127_compute_health_reserve
-Revises: 125_compute_node_owner_controls
+Revision ID: 129_compute_health_reserve
+Revises: 128_compute_node_owner_controls
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "127_compute_health_reserve"
-down_revision = "125_compute_node_owner_controls"
+revision = "129_compute_health_reserve"
+down_revision = "128_compute_node_owner_controls"
 branch_labels = None
 depends_on = None
 
