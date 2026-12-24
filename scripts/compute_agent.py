@@ -197,6 +197,9 @@ def load_model(client):
     load = client.post("models/claim").raise_for_status().json()
     if not load:
         return False
+    if load.get("checks_passed") is not True or load.get("owner_consented") is not True:
+        finish_load(client, load, "failed", "Checks or owner consent missing")
+        return True
     try:
         pull(load["source"], load["model"])
         advertised = {row["id"] for row in discover()}

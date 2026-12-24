@@ -132,6 +132,9 @@ async def offer(
             require(valid_model_id(model or ""), "Choose a loaded local model")
             require(known(node.metrics, model), "Local model unavailable")
             model = canonical(node.metrics, model)
+            from app.services.compute_internet_models import require_runnable
+
+            await require_runnable(s, node, model)
             node.benchmark = {**(node.benchmark or {}), "model": model}
         require(
             operation not in LOCAL or device(node, operation), "Local model unavailable"

@@ -19,8 +19,13 @@ from app.schemas.compute import (
     History,
     Inference,
     JobView,
+    LearningCandidate,
+    LearningView,
     Match,
     Metrics,
+    ModelClassConsent,
+    ModelClassConsentView,
+    ModelIntakeView,
     ModelLoad,
     ModelLoadResult,
     ModelLoadView,
@@ -46,6 +51,8 @@ from sqlalchemy import select
 
 from app.services import compute_consent
 from app.services import compute_health_reserve as health_reserve
+from app.services import compute_internet_models as internet_models
+from app.services import compute_learning as learning
 from app.services import compute_models as models
 from app.services import compute_owner
 from app.services import compute_orders as orders
@@ -142,7 +149,84 @@ async def request_model(
     await enforce_rate_limit(
         key=f"node-model:{user}", limit=10, window_seconds=60
     )
-    return models.request_load(node, body.source, body.model)
+    return await internet_models.intake(session, user, node, body)
+
+
+@router.get("/nodes/{node_id}/model-intake", response_model=ModelIntakeView)
+async def read_model_intake(
+    node_id: UUID,
+    session: DbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    node = await session.scalar(
+        select(ComputeNode).where(
+            ComputeNode.id == str(node_id),
+            ComputeNode.owner_id == str(user),
+            ComputeNode.enabled,
+        )
+    )
+    if not node:
+        raise HTTPException(404, "Node unavailable")
+    return await internet_models.list_pending(session, user, node)
+
+
+@router.post(
+    "/nodes/{node_id}/model-class-consent", response_model=ModelClassConsentView
+)
+async def decide_model_class(
+    node_id: UUID,
+    body: ModelClassConsent,
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    node = await session.scalar(
+        select(ComputeNode)
+        .where(
+            ComputeNode.id == str(node_id),
+            ComputeNode.owner_id == str(user),
+            ComputeNode.enabled,
+        )
+        .with_for_update()
+    )
+    if not node:
+        raise HTTPException(404, "Node unavailable")
+    await enforce_rate_limit(
+        key=f"node-model-consent:{user}", limit=20, window_seconds=60
+    )
+    return await internet_models.decide(session, user, node, body)
+
+
+@router.get("/learning", response_model=LearningView)
+async def read_learning(
+    session: DbSession, response: Response, user: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await learning.current_view(session)
+
+
+@router.post("/learning/candidates", response_model=LearningView)
+async def propose_learning_candidate(
+    body: LearningCandidate,
+    session: CommittedDbSession,
+    response: Response,
+    operator: str = Depends(require_platform_admin),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await learning.propose(session, body.source, body.model)
+
+
+@router.post("/learning/tick", response_model=LearningView)
+async def run_learning_tick(
+    session: CommittedDbSession,
+    response: Response,
+    operator: str = Depends(require_platform_admin),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await learning.tick(session)
 
 
 @router.post("/nodes/{node_id}/controls", response_model=NodeView)
