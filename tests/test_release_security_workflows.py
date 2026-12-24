@@ -47,7 +47,7 @@ def test_release_workflow_runs_secret_hygiene_gate_before_release_checks():
     assert '        continue-on-error: true' in workflow_text
     assert '        run: python scripts/generate_secret_hygiene_evidence.py --recent-history 20' in workflow_text
     assert '      - name: Upload secret hygiene report' in workflow_text
-    assert '        uses: actions/upload-artifact@v4' in workflow_text
+    assert '        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2' in workflow_text
     assert '          name: secret-hygiene-report' in workflow_text
     assert '          path: tmp/secret-hygiene-report.json' in workflow_text
     assert '          if-no-files-found: warn' in workflow_text
@@ -97,7 +97,7 @@ def test_secret_hygiene_workflow_runs_on_push_pull_request_and_history_sweeps():
     assert 'python-version: "3.11"' in workflow_text
     assert 'run: python scripts/check_secret_hygiene.py --format json --output tmp/secret-hygiene-report.json' in workflow_text
     assert '      - name: Upload secret hygiene report' in workflow_text
-    assert '        uses: actions/upload-artifact@v4' in workflow_text
+    assert '        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2' in workflow_text
     assert '          name: secret-hygiene-report' in workflow_text
     assert '          path: tmp/secret-hygiene-report.json' in workflow_text
     assert '          if-no-files-found: warn' in workflow_text
@@ -149,7 +149,7 @@ def test_secret_hygiene_workflow_runs_on_push_pull_request_and_history_sweeps():
     assert '      - name: Download tracked secret hygiene report' in workflow_text
     assert '        continue-on-error: true' in workflow_text
     assert '      - name: Download history secret hygiene report' in workflow_text
-    assert '        uses: actions/download-artifact@v4' in workflow_text
+    assert '        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2' in workflow_text
     assert '          name: secret-hygiene-report' in workflow_text
     assert '          name: secret-hygiene-history-report' in workflow_text
     assert '      - name: Check secret hygiene artifact availability' in workflow_text
