@@ -105,6 +105,18 @@ async def enqueue(session, owner, automation, body: EnqueueRequest, *, scheduled
     return await run_access(session, owner, row.id)
 
 
+def _refresh_budget_month(automation):
+    month = now().strftime("%Y-%m")
+    if automation.budget_month != month:
+        automation.spent_acp = 0
+        automation.budget_month = month
+
+
+def _pause_schedule(automation):
+    automation.enabled = False
+    automation.next_run_at = None
+
+
 async def _process_item(session, operation):
     from app.api.routers.workflow_store import _build_workflow_run_record, _do_create_workflow_run_payment_intent, _capture_reserved_workflow_payment, _refund_reserved_workflow_payment
     automation = await owned(session, WorkflowAutomation, operation.owner_user_id, operation.automation_id, lock=True)
@@ -121,9 +133,7 @@ async def _process_item(session, operation):
         operation.state = "awaiting_review" if definition.get("require_review", True) else "approved"
         operation.progress_json = progress
         return
-    if automation.budget_month != now().strftime("%Y-%m"):
-        automation.spent_acp = 0
-        automation.budget_month = now().strftime("%Y-%m")
+    _refresh_budget_month(automation)
     step = steps[cursor % len(steps)]
     selected = None
     if step.get("model_offer_id"):
@@ -151,10 +161,16 @@ async def _process_item(session, operation):
     run = _build_workflow_run_record(owner_user_id=str(operation.owner_user_id), template=template, payment_currency="ACP", unlock_full_result=True, inputs=inputs)
     price = Decimal(run.quoted_amount)
     is_test = operation.kind == "test"
+    if data.get("scheduled") and Decimal(automation.spent_acp)+price > Decimal(automation.monthly_budget_acp):
+        # We already hold the automation lock. Persist the pause and failure
+        # together, before reserving credits or invoking the model. Prior
+        # paid steps remain recorded; other already queued work isn't deleted.
+        _pause_schedule(automation)
+        operation.state = "failed"
+        operation.progress_json = {**operation.progress_json, "error": "Monthly schedule spending limit reached"}
+        return
     if not is_test and Decimal(operation.cost_acp)+price > Decimal(operation.max_cost_acp):
         raise HTTPException(409, "Operation spending limit reached")
-    if data.get("scheduled") and Decimal(automation.spent_acp)+price > Decimal(automation.monthly_budget_acp):
-        raise HTTPException(409, "Monthly schedule spending limit reached")
     session.add(run)
     await session.flush()
     if not is_test:
@@ -188,6 +204,8 @@ async def _process_item(session, operation):
             operation.cost_acp = Decimal(operation.cost_acp)+price
             if data.get("scheduled"):
                 automation.spent_acp = Decimal(automation.spent_acp)+price
+                if automation.spent_acp >= Decimal(automation.monthly_budget_acp):
+                    _pause_schedule(automation)
         progress["cursor"] = cursor+1
         if progress["cursor"] >= total:
             operation.state = "awaiting_review" if definition.get("require_review", True) or not quality["passed"] or any(not item["quality"]["passed"] for item in progress.get("items", [])) else "approved"
@@ -259,13 +277,23 @@ async def workflow_ops_tick(max_items=2):
     async with async_session_maker() as session:
         due = (await session.execute(select(WorkflowAutomation).where(WorkflowAutomation.enabled.is_(True), WorkflowAutomation.next_run_at <= now()).order_by(WorkflowAutomation.next_run_at).limit(5).with_for_update(skip_locked=True))).scalars().all()
         for automation in due:
+            # The due query holds the automation lock. Quote against this
+            # UTC month's actual remaining allowance, not the original cap.
+            # The worker rechecks live costs under its own lock, since other
+            # queued operations may consume the allowance before execution.
+            _refresh_budget_month(automation)
+            remaining = Decimal(automation.monthly_budget_acp) - Decimal(automation.spent_acp)
+            if remaining <= 0:
+                _pause_schedule(automation)
+                continue
             try:
                 async with session.begin_nested():
-                    await enqueue(session, str(automation.owner_user_id), automation, EnqueueRequest(idempotency_key=f"schedule:{automation.id}:{int(automation.next_run_at.timestamp())}", max_cost_acp=automation.monthly_budget_acp), scheduled=True)
+                    await enqueue(session, str(automation.owner_user_id), automation, EnqueueRequest(idempotency_key=f"schedule:{automation.id}:{int(automation.next_run_at.timestamp())}", max_cost_acp=remaining), scheduled=True)
                     summary["scheduled"] += 1
             except HTTPException:
-                automation.enabled = False
-            automation.next_run_at = now()+timedelta(minutes=automation.interval_minutes)
+                _pause_schedule(automation)
+            else:
+                automation.next_run_at = now()+timedelta(minutes=automation.interval_minutes)
         await session.commit()
     # One transaction per work item bounds locks and makes restart recovery automatic.
     for _ in range(max_items):
