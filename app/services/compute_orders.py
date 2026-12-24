@@ -178,6 +178,10 @@ async def match(
 ):
     if not get_settings().ff_compute_orders:
         return None
+    from app.services.compute_reassembly import before_assign
+
+    if not await before_assign(s):
+        return None
     if operation == "local" and not model:
         return None
     from app.services.compute_health_reserve import is_reserved, optional_allowed
@@ -608,11 +612,14 @@ async def sweep(s):
 
 
 async def work(s, node):
+    from app.services.compute_reassembly import before_assign
+
     stamp = now()
     require(
         node.seen_at and node.seen_at > stamp - timedelta(seconds=90),
         "Heartbeat required",
     )
+    live = await before_assign(s)
     order = await s.scalar(
         select(Order)
         .where(Order.node_id == node.id, Order.status.in_(ACTIVE))
@@ -620,10 +627,13 @@ async def work(s, node):
     )
     if order:
         if order.deadline <= stamp:
-            await settle_or_reroute(s, order)
+            if live:
+                await settle_or_reroute(s, order)
         elif order.status == "queued":
             from app.services.compute_owner import owner_allows_work
 
+            if not live:
+                return None
             if not owner_allows_work(node):
                 return None
             if (
@@ -663,7 +673,7 @@ async def work(s, node):
         from app.services.compute_owner import accepts_new_jobs
 
         renew(node, stamp)
-        if node.metrics.get("ai_trial") and accepts_new_jobs(node):
+        if live and node.metrics.get("ai_trial") and accepts_new_jobs(node):
             from app.services.compute_health_reserve import may_take_optional
             from app.services.compute_trial_state import active
 

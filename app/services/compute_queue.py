@@ -73,41 +73,53 @@ async def nodes(s, user):
     )
     rows = rows.all()
     scores = await compute_catalog.ratings(s, [n.id for n, _, _ in rows])
-    return [
-        {
-            **compute_catalog.summary(scores, n),
-            "id": n.id,
-            "name": n.name,
-            "enabled": n.enabled,
-            **public_fields(n),
-            "latency_ms": (n.benchmark or {}).get("latency_ms"),
-            "valid_until": (n.benchmark or {}).get("until")
-            if (n.benchmark or {}).get("latency_ms")
-            else None,
-            "daily_limit": ((n.benchmark or {}).get("renewal") or {}).get("limit"),
-            "remaining_today": ((n.benchmark or {}).get("renewal") or {}).get(
-                "remaining"
-            ),
-            "earned_acp": Decimal(earnings.get(n.id, 0)).scaleb(-2),
-            "price_eur": n.price_eur,
-            "current_eur": price_for(n),
-            "floor_eur": (n.benchmark or {}).get("floor") if n.price_eur else None,
-            "trading_enabled": get_settings().ff_compute_orders,
-            "metrics": n.metrics,
-            "model": (n.benchmark or {}).get("model"),
-            "loads": (n.benchmark or {}).get("loads") or [],
-            "seen_at": n.seen_at,
-            "online": bool(
-                n.enabled
-                and not n.paused
-                and n.seen_at
-                and n.seen_at > now() - timedelta(seconds=90)
-            ),
-            "verified_jobs": count,
-            "estimated_acp": Decimal(total or 0).scaleb(-2),
-        }
-        for n, count, total in rows
-    ]
+    listed = []
+    for n, count, total in rows:
+        listed.append(
+            {
+                **compute_catalog.summary(scores, n),
+                "id": n.id,
+                "name": n.name,
+                "enabled": n.enabled,
+                **public_fields(n),
+                "latency_ms": (n.benchmark or {}).get("latency_ms"),
+                "valid_until": (n.benchmark or {}).get("until")
+                if (n.benchmark or {}).get("latency_ms")
+                else None,
+                "daily_limit": ((n.benchmark or {}).get("renewal") or {}).get("limit"),
+                "remaining_today": ((n.benchmark or {}).get("renewal") or {}).get(
+                    "remaining"
+                ),
+                "earned_acp": Decimal(earnings.get(n.id, 0)).scaleb(-2),
+                "price_eur": n.price_eur,
+                "current_eur": price_for(n),
+                "floor_eur": (n.benchmark or {}).get("floor") if n.price_eur else None,
+                "trading_enabled": get_settings().ff_compute_orders,
+                "metrics": n.metrics,
+                "model": (n.benchmark or {}).get("model"),
+                "loads": (n.benchmark or {}).get("loads") or [],
+                "seen_at": n.seen_at,
+                "online": bool(
+                    n.enabled
+                    and not n.paused
+                    and n.seen_at
+                    and n.seen_at > now() - timedelta(seconds=90)
+                ),
+                **await _reassembly_fields(s, n),
+                "verified_jobs": count,
+                "estimated_acp": Decimal(total or 0).scaleb(-2),
+            }
+        )
+    return listed
+
+
+async def _reassembly_fields(s, node):
+    from app.services.compute_consent import view as consent_view
+    from app.services.compute_consent import current
+    from app.services.compute_reassembly import node_view
+
+    consent = await current(s, node.owner_id)
+    return node_view(node, bool(consent_view(consent)["accepted"]))
 
 
 async def revoke(s, user, key):
@@ -191,7 +203,10 @@ async def expire(s):
 async def claim(s, node):
     from app.services.compute_dijkstra import choose, mark_assigned
     from app.services.compute_owner import accepts_new_jobs, consume_job_slot
+    from app.services.compute_reassembly import before_assign
 
+    if not await before_assign(s):
+        return None
     if not accepts_new_jobs(node):
         return None
     if await s.scalar(select(active(node.id))):

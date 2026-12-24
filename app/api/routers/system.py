@@ -513,6 +513,9 @@ async def _run_all_jobs(session: DbSession) -> dict:
     from app.services.compute_queue import expire
 
     await expire(session)
+    from app.services.compute_reassembly import reassemble
+
+    await reassemble(session)
     from app.services.compute_orders import sweep as sweep_compute
 
     await sweep_compute(session)

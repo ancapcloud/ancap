@@ -35,6 +35,7 @@ from app.schemas.compute import (
     NodeConsentView,
     NodeOwnerControls,
     NodeView,
+    ReassemblyView,
     Operation,
     OrderView,
     Price,
@@ -57,6 +58,7 @@ from app.services import compute_models as models
 from app.services import compute_owner
 from app.services import compute_orders as orders
 from app.services import compute_queue as queue
+from app.services import compute_reassembly as reassembly
 from app.services import compute_trials
 from app.services.rate_limit import enforce_rate_limit, get_request_ip
 
@@ -311,6 +313,16 @@ async def network(
     return await snapshot(session, user)
 
 
+@router.get("/reassembly", response_model=ReassemblyView)
+async def reassembly_status(
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await reassembly.owner_view(session, user)
+
+
 @router.get("/health-reserve", response_model=HealthReserveView)
 async def health_reserve_status(
     session: CommittedDbSession,
@@ -475,6 +487,10 @@ async def provider_claim(
     from app.services import pc_provider
     from app.services.compute_owner import accepts_new_jobs, consume_job_slot
 
+    from app.services.compute_reassembly import before_assign
+
+    if not await before_assign(session):
+        return None
     if not accepts_new_jobs(node):
         return None
     if not await health_reserve.may_take_optional(session, node):

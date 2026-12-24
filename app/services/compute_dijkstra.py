@@ -11,6 +11,7 @@ from app.db.models import ComputeJob
 from app.db.models import ComputeNode as Node
 from app.db.models import ComputeOrder
 from app.services.compute_clock import now
+from app.services.compute_consent import accepted_owner_ids
 from app.services.compute_health_reserve import is_reserved, refresh
 from app.services.compute_owner import accepts_new_jobs
 from app.services.compute_status import idle, ready
@@ -159,6 +160,7 @@ async def eligible_nodes(
 ) -> list:
     stamp = now()
     skipped = {str(item) for item in (exclude or set())}
+    consented = await accepted_owner_ids(session)
     idle_ids = set(await session.scalars(select(Node.id).where(Node.enabled, idle())))
     rows = list(
         await session.scalars(
@@ -169,6 +171,8 @@ async def eligible_nodes(
     for node in rows:
         key = str(node.id)
         if key in skipped:
+            continue
+        if str(node.owner_id) not in consented:
             continue
         if not _fresh(node, stamp):
             continue
@@ -196,6 +200,10 @@ async def choose(
     require_ready: bool = False,
     predicate=None,
 ):
+    from app.services.compute_reassembly import before_assign
+
+    if not await before_assign(session):
+        return None
     state = await refresh(session)
     if optional and not (
         state["status"] == "sufficient" and state["remainder"] > 0

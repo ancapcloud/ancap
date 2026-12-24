@@ -262,10 +262,58 @@ class NodeView(BaseModel):
     does_not_scan_local_network: bool = True
     does_not_change_owner_system: bool = True
     online: bool
+    dropped: bool = False
+    drop_reason: str | None = None
+    in_working_graph: bool = False
+    continues_on_remaining_nodes: bool = True
+    coordinator_available: bool = True
     seen_at: datetime | None
     metrics: Metrics | None
     verified_jobs: int
     estimated_acp: Decimal
+
+
+class ReassemblyNodeView(BaseModel):
+    id: str
+    name: str
+    enabled: bool
+    paused: bool = False
+    dropped: bool = False
+    drop_reason: str | None = None
+    in_working_graph: bool = False
+    continues_on_remaining_nodes: bool = True
+    coordinator_available: bool = True
+
+
+class ReassemblyView(BaseModel):
+    coordinator_available: bool = True
+    assigns_new_work: bool = True
+    continues_on_remaining_nodes: bool = True
+    remaining_nodes: int = 0
+    dropped_nodes: int = 0
+    dropped: list[dict] = Field(default_factory=list)
+    released_jobs: int = 0
+    released_orders: int = 0
+    reserve_status: str | None = None
+    reserve_filled_first: bool = True
+    path_node: str | None = None
+    path: list[str] = Field(default_factory=list)
+    working_ids: list[str] = Field(default_factory=list)
+    nodes: list[ReassemblyNodeView] = Field(default_factory=list)
+    owner_node_dropped: bool = False
+    owner_node_paused: bool = False
+    copies_agent: bool = False
+    hides: bool = False
+    infects: bool = False
+    scans_other_computers: bool = False
+    searches_other_machines: bool = False
+    waiting_pays_acp: bool = False
+    presence_pays_acp: bool = False
+    eur_acp_rate: int = 100
+    compute_payout_owner_percent: int = 95
+    compute_payout_fee_percent: int = 5
+    public_chat_free: bool = True
+    computer_help_free: bool = True
 
 
 class Registered(BaseModel):
