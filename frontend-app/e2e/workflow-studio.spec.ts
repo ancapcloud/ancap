@@ -173,7 +173,7 @@ test("manual runs show the published version and require fresh consent", async (
 });
 
 test("switching saved plans clears run-only inputs and new drafts require review", async ({page}) => {
-  const definition = { name: "First report", project_id: project.id, steps: [{slug:"token-listing-pack",inputs:{}}], inputs:{language:"de"},coin_ids:[],require_review:false,connection_ids:[],provider_connection_id:null,test_cases:[] };
+  const definition = { name: "First report", project_id: project.id, steps: [{slug:"token-listing-pack",inputs:{}}], inputs:{language:"de"},coin_ids:["bitcoin"],require_review:false,connection_ids:[],provider_connection_id:null,test_cases:[] };
   const makeAutomation = (id: string, name: string, language: string) => ({
     id,owner_user_id:owner,project_id:project.id,name,
     versions:[{version:1,definition:{...definition,name,inputs:{language}},hash:id}],
@@ -212,15 +212,61 @@ test("switching saved plans clears run-only inputs and new drafts require review
   await expect(consent).not.toBeChecked();
   await expect(page.getByRole("button",{name:"Remove CSV (2)",exact:true})).toHaveCount(0);
   await expect(language).toHaveValue("uk");
+  const assets = page.getByLabel("Market assets (CoinGecko IDs, optional)");
+  await expect(assets).toHaveValue("bitcoin");
   await expect(page.getByRole("button",{name:"Queue paid run",exact:true})).toBeDisabled();
   await page.getByRole("button",{name:"Builder +",exact:true}).click();
   await expect(review).toBeChecked();
   await expect(language).toHaveValue("en");
+  await expect(assets).toHaveValue("");
   await page.getByLabel("Automation name").fill("New draft");
   await language.selectOption("ru");
   await page.getByRole("button",{name:"Save",exact:true}).click();
   await expect.poll(()=>writes.length).toBe(1);
-  expect(writes[0]).toMatchObject({name:"New draft",inputs:{language:"ru"},require_review:true});
+  expect(writes[0]).toMatchObject({name:"New draft",inputs:{language:"ru"},coin_ids:[],require_review:true});
+});
+
+test("template replacements and explicit clearing remove only affected step overrides", async ({page}) => {
+  const definition = {name:"Two steps",project_id:project.id,
+    steps:[{slug:"token-listing-pack",inputs:{task_description:"First step only"}},{slug:"token-listing-pack",inputs:{audience:"Second step only"}}],
+    inputs:{task_description:"Shared instructions"},coin_ids:[],require_review:true,connection_ids:[],provider_connection_id:null,test_cases:[]};
+  const automation = {id:"33333333-3333-4333-8333-333333333333",owner_user_id:owner,project_id:project.id,name:definition.name,
+    versions:[{version:1,definition,hash:"fixture"}],published_version:1,enabled:false,interval_minutes:1440,monthly_budget_acp:"0",spent_acp:"0"};
+  const writes: unknown[]=[];
+  await page.route("**/v1/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    const ok = (json:unknown) => route.fulfill({json});
+    if (path.endsWith("/users/me")) return ok({id:owner,email:"ui@example.test",display_name:"Owner"});
+    if (path.endsWith("/workflow-ops/capabilities")) return ok({workflow_slugs:["token-listing-pack","risk-report"]});
+    if (path.endsWith("/workflow-store/templates")) return ok({items:[
+      {slug:"token-listing-pack",title:"Listing pack",price:{amount:"10",currency:"ACP"}},
+      {slug:"risk-report",title:"Risk report",price:{amount:"15",currency:"ACP"}}
+    ]});
+    if (path.endsWith("/workflow-ops")) return ok({user_id:owner,projects:[project],connections:[],automations:[automation],runs:[]});
+    if (route.request().method()==="POST") {writes.push(route.request().postDataJSON());return ok(automation);}
+    return ok([]);
+  });
+  await page.goto("/ai/studio");
+  await page.getByRole("button",{name:"Builder",exact:true}).click();
+  await page.getByRole("button",{name:"Two steps",exact:true}).click();
+  await page.getByText("Step overrides 1",{exact:true}).click();
+  await page.getByText(/First step only/).waitFor({state:"visible"});
+  await page.getByLabel("Workflow steps 1",{exact:true}).selectOption("risk-report");
+  await expect(page.getByText("Step overrides 1",{exact:true})).toHaveCount(0);
+  await expect(page.getByText("Step overrides 2",{exact:true})).toBeVisible();
+  await page.getByLabel("Workflow steps 1",{exact:true}).selectOption("token-listing-pack");
+  await expect(page.getByText("Step overrides 1",{exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"Save",exact:true}).click();
+  await expect.poll(()=>writes.length).toBe(1);
+  expect((writes[0] as typeof definition).steps).toEqual([{slug:"token-listing-pack",inputs:{}},{slug:"token-listing-pack",inputs:{audience:"Second step only"}}]);
+  expect(writes[0]).toMatchObject({inputs:{task_description:"Shared instructions"}});
+  await expect(page.getByRole("button",{name:"Save",exact:true})).toBeEnabled();
+  await page.getByText("Step overrides 2",{exact:true}).click();
+  await page.getByRole("button",{name:"Clear overrides 2",exact:true}).click();
+  await expect(page.getByText("Step overrides 2",{exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"Save",exact:true}).click();
+  await expect.poll(()=>writes.length).toBe(2);
+  expect((writes[1] as typeof definition).steps).toEqual([{slug:"token-listing-pack",inputs:{}},{slug:"token-listing-pack",inputs:{}}]);
 });
 
 test("review edits stay isolated to their report", async ({ page }) => {
