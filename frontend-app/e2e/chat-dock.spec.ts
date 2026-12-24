@@ -9,6 +9,28 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/home-chat/messages", route => route.fulfill({ json: { reply: "Fixture reply shared between chat surfaces.", model: "test/fixture:free", label: "Fixture model" } }));
 });
 
+const chatNameByLang: Array<{ radio: string; name: string; minimize: string }> = [
+  { radio: "EN", name: "Free AI", minimize: "Minimize chat" },
+  { radio: "RU", name: "Бесплатный ИИ", minimize: "Свернуть чат" },
+  { radio: "UK", name: "Безкоштовний ШІ", minimize: "Згорнути чат" },
+  { radio: "DE", name: "Kostenlose KI", minimize: "Chat minimieren" },
+  { radio: "繁中", name: "免費 AI", minimize: "縮小對話" },
+];
+
+test("homepage heading and launcher use the localized chat name", async ({ page }) => {
+  await page.goto("/");
+  for (const item of chatNameByLang) {
+    await page.getByRole("radio", { name: item.radio, exact: true }).click();
+    await expect(page.locator("#ask h2")).toHaveText(item.name);
+    const launcher = page.getByRole("button", { name: item.name, exact: true });
+    await expect(launcher).toBeVisible();
+    await launcher.click();
+    await expect(page.getByTestId("dock-chat").locator("h2")).toHaveText(item.name);
+    await page.getByRole("button", { name: item.minimize, exact: true }).click();
+    await expect(page.getByTestId("dock-chat")).toHaveCount(0);
+  }
+});
+
 test("dock is available away from home and loads status only on open", async ({ page }) => {
   let statusCalls = 0;
   await page.route("**/home-chat/status", route => { statusCalls += 1; return route.fulfill({ json: { configured: true } }); });

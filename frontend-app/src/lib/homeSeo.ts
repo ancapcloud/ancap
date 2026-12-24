@@ -21,8 +21,8 @@ const OG_LOCALE: Record<Language, string> = {
 
 const CHAT_SENTENCE: Record<Language, string> = {
   en: "Free AI answers on the homepage.",
-  ru: "На главной странице отвечает чат «бесплатный ИИ».",
-  uk: "На головній сторінці відповідає чат «безкоштовний ШІ».",
+  ru: "На главной странице отвечает чат «Бесплатный ИИ».",
+  uk: "На головній сторінці відповідає чат «Безкоштовний ШІ».",
   de: "Kostenlose KI antwortet auf der Startseite.",
   "zh-Hant": "免費 AI 可在首頁使用。",
 };
