@@ -6,6 +6,7 @@ import { Navigation } from "@/components/Navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
 import { NodeConsent } from "@/app/ai/models/NodeConsent";
+import { NodeModelClassConsent } from "@/app/ai/models/NodeModelClassConsent";
 import { NodeControls, NodeSafetyNote, type OwnerNode } from "@/app/ai/models/NodeOwnerControls";
 import { apiFetch } from "@/lib/api";
 import { connectEarnByLang } from "@/locales/connectEarn";
@@ -189,6 +190,9 @@ export default function ConnectEarnPage() {
                       <span> · {!node.enabled ? text.offline : node.paused ? text.paused : node.online ? text.online : text.offline}</span>
                       <p className="mt-2 text-sm">{text.recordedNode}: {money(node.earned_acp)} ACP</p>
                       <NodeControls node={node} onChanged={() => setVersion((n) => n + 1)} />
+                      {node.enabled ? (
+                        <NodeModelClassConsent nodeId={node.id} onChanged={() => setVersion((n) => n + 1)} />
+                      ) : null}
                     </article>
                   ))}
                 </div>

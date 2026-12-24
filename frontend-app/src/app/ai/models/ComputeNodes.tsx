@@ -10,6 +10,7 @@ import { ComputeOrders, computeLabels } from "./ComputeOrders";
 import {Operation,Reliability,TrialPanel,useTools,kinds,type Rating} from "./ComputeTools";
 import { ConnectComputer } from "./ConnectComputer";
 import { NodeConsent } from "./NodeConsent";
+import { NodeModelClassConsent } from "./NodeModelClassConsent";
 import { NodeControls, NodeSafetyNote } from "./NodeOwnerControls";
 
 const labels = {
@@ -22,7 +23,7 @@ const labels = {
 type NodeRow = Rating & {
   daily_limit?:number|null;remaining_today?:number|null;
   floor_eur?:string;current_eur?:string;operation?:string;model?:string|null;
-  loads?:{id:string;source:string;model:string;status:string;detail?:string|null}[];
+  loads?:{id:string;source:string;model:string;status:string;detail?:string|null;checks_passed?:boolean;owner_consented?:boolean;model_class?:string|null}[];
   trading_enabled?: boolean; latency_ms?:number; valid_until?:string; price_eur?:string; earned_acp?:string;
   id:string; name:string; enabled:boolean; paused?:boolean; online:boolean; seen_at:string|null;
   ceiling_cpu_percent?:number; ceiling_ram_spare_mb?:number; ceiling_jobs_per_day?:number|null;
@@ -127,6 +128,7 @@ export function ComputeNodes() {
       {rows.map(n=><div key={n.id} className="min-w-0 rounded-xl bg-[var(--bg)] p-4">
         <h3 className="break-words font-semibold">{n.name} · {!n.enabled?t[6]:n.paused?(lang==="ru"?"Пауза":"Paused"):n.online?t[4]:t[5]}</h3>
         <NodeControls node={n} onChanged={()=>refresh(v=>v+1)}/>
+        {n.enabled && <NodeModelClassConsent nodeId={n.id} onChanged={()=>refresh(v=>v+1)}/>}
         <p className="text-xs text-[var(--text-muted)]">{n.seen_at?new Date(n.seen_at).toLocaleString(lang):t[14]}</p>
         {n.metrics && <div className="my-3 grid gap-1 text-sm tabular-nums">
           <span>CPU × {n.metrics.cpu_count} · {n.metrics.cpu_percent}%</span>
@@ -147,7 +149,8 @@ export function ComputeNodes() {
           const form=new FormData(e.currentTarget);
           const source=String(form.get("source"));
           const model=String(form.get("model")||"").trim();
-          if(model){ e.currentTarget.reset(); void send("nodes/"+n.id+"/models",{source,model}); }
+          const license=String(form.get("license")||"").trim();
+          if(model){ e.currentTarget.reset(); void send("nodes/"+n.id+"/models",{source,model,...(license?{license}:{})}); }
         }}>
           <label>{lang==="ru"?"Источник":"Source"} <select name="source" className="rounded-lg border bg-[var(--bg)] p-2">
             <option value="huggingface">Hugging Face</option>
@@ -155,7 +158,8 @@ export function ComputeNodes() {
             <option value="openai">{lang==="ru"?"LM Studio / llama.cpp / vLLM":"LM Studio / llama.cpp / vLLM"}</option>
           </select></label>
           <label>{lang==="ru"?"Модель":"Model"} <input className="min-w-0 rounded-xl border bg-[var(--bg)] p-2" name="model" required maxLength={128} placeholder="org/name or qwen2.5:3b"/></label>
-          <button className={button} disabled={busy}>{lang==="ru"?"Загрузить на этот компьютер":"Load on this computer"}</button>
+          <label>{lang==="ru"?"Лицензия":"License"} <input className="min-w-0 rounded-xl border bg-[var(--bg)] p-2" name="license" maxLength={64} placeholder="Apache-2.0"/></label>
+          <button className={button} disabled={busy}>{lang==="ru"?"Проверить модель":"Check model"}</button>
         </form>}
         {n.daily_limit && <p>{lang==="ru"?"Ежедневно · осталось заданий":"Daily · jobs remaining"} {n.remaining_today} / {n.daily_limit} · UTC</p>}
         {n.enabled && n.daily_limit ? <button type="button" className={button} disabled={busy} onClick={()=>void send("nodes/"+n.id+"/offer",{price_eur:null})}>{lang==="ru"?"Остановить продажи и продление":"Stop sales and renewal"}</button> : n.enabled && n.price_eur ? <button className={button} disabled={busy} onClick={()=>void send("nodes/"+n.id+"/offer",{price_eur:null})}>{trading[6]} · €{n.price_eur}</button> :
