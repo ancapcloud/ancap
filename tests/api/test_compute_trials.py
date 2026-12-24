@@ -1,9 +1,11 @@
+import asyncio
 import os
 from uuid import uuid4
 
 from app.services.compute_pilot import word_counts
 from app.services.compute_trials import reference
 from tests.compute_consent import grant_node_consent
+from tests.compute_isolate import isolate_nodes
 from tests.compute_reserve import fill_health_reserve
 
 
@@ -84,13 +86,18 @@ def test_two_shard_trial(client, monkeypatch):
         )
         assert verified.json()["status"] == "verified"
         assert verified.status_code == 200
-        return claim, submit
+        return claim, submit, resp["id"]
 
     wa = worker(a)
     fleet.beat(client)
     denied = client.post(base + "/trials", headers=a)
     assert denied.status_code == 409
     wb = worker(b)
+    asyncio.run(
+        isolate_nodes(
+            [wa[2], wb[2], *[item[0].rsplit("/", 1)[-1] for item in fleet.agents]]
+        )
+    )
     fleet.beat(client)
     trial = client.post(base + "/trials", headers=a)
     assert trial.status_code == 201, trial.text

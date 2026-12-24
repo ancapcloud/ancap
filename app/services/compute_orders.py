@@ -568,8 +568,10 @@ async def work(s, node):
         renew(node, stamp)
         if node.metrics.get("ai_trial") and accepts_new_jobs(node):
             from app.services.compute_health_reserve import may_take_optional
+            from app.services.compute_trial_state import active
 
-            if await may_take_optional(s, node):
+            assigned = await s.scalar(select(active(node.id)))
+            if assigned or await may_take_optional(s, node):
                 return await compute_trials.claim(s, node)
         return None
     previous = node.benchmark or {}
