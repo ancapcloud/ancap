@@ -1,5 +1,5 @@
 .section { padding: 28px 0 8px; }
-.card { border: 1px solid #ffffff16; background: #ffffff04; border-radius: 16px; padding: 22px 24px; }
+.card { position: relative; z-index: 1; border: 1px solid #ffffff16; background: #070d18; border-radius: 16px; padding: 22px 24px; }
 .eyebrow { margin: 0 0 8px; font-size: 10px; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: #78e7c8; }
 .title { margin: 0 0 8px; font-size: 22px; font-weight: 600; letter-spacing: -.03em; }
 .lead, .note { margin: 0; color: #a5b2c6; font-size: 13px; line-height: 1.7; }
