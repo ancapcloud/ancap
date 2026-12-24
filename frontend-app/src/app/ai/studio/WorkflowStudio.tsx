@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigation } from "@/components/Navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -59,6 +59,7 @@ type Automation = {
   interval_minutes: number;
   monthly_budget_acp: string;
   spent_acp: string;
+  budget_month?: string | null;
 };
 type Operation = {
   id: string;
@@ -213,18 +214,35 @@ export function WorkflowStudio() {
   const scheduleConsentKey = published && automation && !automation.enabled &&
     Number.isInteger(interval) && interval >= 60 && interval <= 43200 &&
     !!budget && Number.isFinite(Number(budget)) && Number(budget) > 0 && Number(budget) <= 210000000
-    ? JSON.stringify([data.user_id, automation.id, published.version, published.hash, interval, budget])
+    ? JSON.stringify([data.user_id, automation.id, published.version, published.hash, interval, budget, automation.interval_minutes, automation.monthly_budget_acp, automation.budget_month])
     : null;
   const scheduleConsent = scheduleConsentKey !== null && confirmedSchedule === scheduleConsentKey;
   useEffect(() => { setConfirmedSchedule(null); }, [scheduleConsentKey]);
+  // The scheduler or another tab can change the stored schedule while this
+  // builder is open. Keep edits on spend-only refreshes, but never restore
+  // stale terms when a previously enabled schedule is paused remotely.
+  const savedScheduleId = automation?.id;
+  const savedScheduleEnabled = automation?.enabled;
+  const savedScheduleInterval = automation?.interval_minutes;
+  const savedScheduleBudget = automation?.monthly_budget_acp;
+  useEffect(() => {
+    if (!savedScheduleId || savedScheduleInterval === undefined || savedScheduleBudget === undefined) return;
+    setIntervalMinutes(savedScheduleInterval);
+    setBudget(Number(savedScheduleBudget) === 0 ? "" : savedScheduleBudget);
+    setConfirmedSchedule(null);
+  }, [savedScheduleId, savedScheduleEnabled, savedScheduleInterval, savedScheduleBudget]);
   const estimate = quoteWorkflowPlan(
     (published?.definition.steps || []).map(({slug}) => catalog.find((t) => t.slug === slug)?.price.amount || "invalid",
     ),
     Math.max(1, batchRows.length),
   );
+  const workspaceRequest = useRef(0);
   const load = useCallback(async () => {
-    if (isAuthenticated) setData(await apiFetch("/workflow-ops"));
-  }, [isAuthenticated]);
+    if (!isAuthenticated) return;
+    const sequence = ++workspaceRequest.current;
+    const next = await apiFetch("/workflow-ops");
+    if (sequence === workspaceRequest.current) setData(next);
+  }, [isAuthenticated, user?.id]);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("connect") === "anthropic") {
       setTab("connections");
@@ -255,7 +273,7 @@ export function WorkflowStudio() {
     }
     void load().catch((e) => setNotice(e.message));
     const timer = window.setInterval(() => void load().catch(() => {}), 10000);
-    return () => clearInterval(timer);
+    return () => { clearInterval(timer); ++workspaceRequest.current; };
   }, [isAuthenticated, load]);
   async function action(job: () => Promise<unknown>) {
     setBusy(true);
@@ -1349,8 +1367,9 @@ export function WorkflowStudio() {
                   )}
                 </div>
                 <p className="my-4 text-sm">
-                  {c.progress}: {automation.spent_acp} ACP ·{" "}
-                  {automation.enabled ? c.enabled : c.paused}
+                  {c.scheduleRecordedSpend} ({automation.budget_month || "—"}): {automation.spent_acp} ACP ·{" "}
+                  {c.scheduleSavedCap}: {automation.monthly_budget_acp} ACP ·{" "}
+                  {automation.enabled ? c.scheduleActive : c.paused}
                 </p>
                 <p className="my-3 text-sm">{c.scheduleVersion} {published?.version ?? "—"}</p>
                 {!automation.enabled && (
