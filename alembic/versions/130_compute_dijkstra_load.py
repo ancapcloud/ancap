@@ -1,15 +1,15 @@
 """Persist Dijkstra assignment load so one free node does not take the queue.
 
-Revision ID: 128_compute_dijkstra_load
-Revises: 127_compute_health_reserve
+Revision ID: 130_compute_dijkstra_load
+Revises: 129_compute_health_reserve
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "128_compute_dijkstra_load"
-down_revision = "127_compute_health_reserve"
+revision = "130_compute_dijkstra_load"
+down_revision = "129_compute_health_reserve"
 branch_labels = None
 depends_on = None
 
