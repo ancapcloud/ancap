@@ -1,3 +1,7 @@
+## Connect and earn page — 2026-12-24
+
+[x] Stage 7 adds the public `/connect-earn` page. After recorded consent, a signed-in owner gets one setup command that installs the agent, registers the node, and stores the token only on that computer. The page shows only recorded ACP, never estimated or invented payouts. The owner can set the spare-capacity ceiling and pause from this page with the stage 2 controls. Join still requires stage 1 consent. Links go from `/computer-help`, `/ai/models`, and `/dashboard/devices`. Public chat and computer help stay free. The rate stays 1 EUR = 100 ACP. Compute payout stays 95/5. Presence and waiting in reserve are not paid. Stages 8-9 are not in this change. Do not merge or deploy until asked.
+
 ## Measured homepage power — 2026-12-24
 
 [x] Stage 6 shows measured network power on the homepage. `GET /v1/compute/network-public` returns only joined opted-in nodes that already reported a signal: online count, measured spare capacity, reported models, and health-reserve status. Empty or missing measurements stay unknown or zero. Private node addresses, names, tokens, and job contents are not returned. The authenticated `GET /v1/compute/network` stays closed. Public chat and computer help stay free. The rate stays 1 EUR = 100 ACP. Stages 7-9 are not in this change. Do not merge or deploy until asked.

@@ -1,3 +1,7 @@
+## Connect and earn page — 2026-12-24
+
+[~] After merge, apply migration `132_connect_earn_setup` after `131_compute_job_result`, then deploy API and frontend together. Confirm `/connect-earn` shows honest rates, a signed-in owner with recorded consent receives one setup command, the page shows only recorded ACP, pause and ceiling work on that page, and join without consent fails. Public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Compute payout stays 95/5. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Stages 8-9 stay unimplemented.
+
 ## Measured homepage power — 2026-12-24
 
 [~] After merge, deploy API and frontend together. No new migration. Confirm `GET /v1/compute/network-public` is public and reports only measured joined opted-in nodes, the homepage shows unknown or zero when nothing is measured, private node addresses are absent, and authenticated `GET /v1/compute/network` still requires sign-in. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 7-9 stay unimplemented.

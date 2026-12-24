@@ -71,6 +71,7 @@ const copy = {
     revokeConfirm: "Отозвать доступ этого узла?",
     openModels: "Открыть модели и узлы",
     openHelp: "Помощь с компьютером",
+    openEarn: "Подключить и заработать",
     loadError: "Не удалось загрузить список подключений.",
     actionError: "Не удалось выполнить действие.",
     kinds: {
@@ -146,6 +147,7 @@ const copy = {
     revokeConfirm: "Revoke access for this node?",
     openModels: "Open models and nodes",
     openHelp: "Computer help",
+    openEarn: "Connect and earn",
     loadError: "Could not load connected devices and AI.",
     actionError: "Could not complete that action.",
     kinds: {
@@ -433,6 +435,9 @@ export function CabinetConnections({ compact = false }: { compact?: boolean }) {
         </Link>
         <Link href="/computer-help" className="rounded-full border border-white/15 px-4 py-2 text-sm">
           {text.openHelp}
+        </Link>
+        <Link href="/connect-earn" className="rounded-full border border-white/15 px-4 py-2 text-sm">
+          {text.openEarn}
         </Link>
         {compact ? (
           <Link href="/dashboard/devices" className="rounded-full border border-white/15 px-4 py-2 text-sm">

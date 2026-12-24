@@ -32,6 +32,7 @@ const copy = {
     earn: "Подключить этот компьютер и получать доход с неиспользуемой мощности",
     earnLead: "После установки откройте существующий путь ANCAP для вычислительных узлов. Страница не обещает выплат: доход появляется только если существующий рынок запишет проверенную работу.",
     earnOpen: "Открыть подключение компьютера",
+    earnPage: "Подключить и заработать",
     flags: "Текущие флаги",
     computeOn: "Платные вычислительные заказы включены.",
     computeOff: "Платные вычислительные заказы выключены: FF_COMPUTE_ORDERS = false.",
@@ -64,6 +65,7 @@ const copy = {
     earn: "Connect this computer and earn from unused capacity",
     earnLead: "After install, open the existing ANCAP compute-node flow. This page does not promise payouts. Earnings appear only if the existing marketplace records verified work.",
     earnOpen: "Open computer connection",
+    earnPage: "Connect and earn",
     flags: "Current flags",
     computeOn: "Paid compute orders are on.",
     computeOff: "Paid compute orders are off: FF_COMPUTE_ORDERS = false.",
@@ -224,9 +226,14 @@ export default function ComputerHelpPage() {
           ) : (
             <p className="mt-3 text-sm text-white/65">{text.noPayout}</p>
           )}
-          <Link href="/ai/models" className="mt-4 inline-flex rounded-full border border-white/15 px-4 py-2 text-sm">
-            {text.earnOpen}
-          </Link>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Link href="/connect-earn" className="inline-flex rounded-full border border-white/15 px-4 py-2 text-sm">
+              {text.earnPage}
+            </Link>
+            <Link href="/ai/models" className="inline-flex rounded-full border border-white/15 px-4 py-2 text-sm">
+              {text.earnOpen}
+            </Link>
+          </div>
         </section>
 
         {check ? (

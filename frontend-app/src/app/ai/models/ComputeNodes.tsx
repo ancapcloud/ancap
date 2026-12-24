@@ -1,6 +1,7 @@
 "use client";
 import {models} from "./ComputeTools";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
@@ -97,6 +98,7 @@ export function ComputeNodes() {
     <p className="mt-2 text-sm text-[var(--text-muted)]">{lang==="ru"?"Подключите компьютер, запустите агент и продавайте CPU, GPU или локальную модель. Это основной способ предложить мощности на этой странице.":lang==="de"?"Computer verbinden, Agent starten und CPU, GPU oder ein lokales Modell anbieten. Das ist der Hauptweg, Kapazität auf dieser Seite anzubieten.":lang==="uk"?"Підключіть комп’ютер, запустіть агент і продавайте CPU, GPU або локальну модель. Це основний спосіб запропонувати потужності на цій сторінці.":lang==="zh-Hant"?"連接電腦、啟動代理程式，並出售 CPU、GPU 或本機模型。這是本頁提供算力的主要方式。":"Connect a computer, start the agent, and sell CPU, GPU or a local model. This is the primary way to offer capacity on this page."}</p>
     <p className="my-3 text-sm text-[var(--text-muted)]">{trading[9]}</p>
     <ConnectComputer/>
+    <p className="my-3 text-sm"><Link href="/connect-earn" className="underline">{lang==="ru"?"Подключить и заработать":lang==="de"?"Verbinden und verdienen":lang==="uk"?"Підключити і заробити":lang==="zh-Hant"?"連接並賺取":"Connect and earn"}</Link></p>
     <NodeSafetyNote/>
     {opened&&network&&<NetworkPanel data={network} ru={lang==="ru"}/>}
     {opened && <><ComputeOrders/><TrialPanel/></>}

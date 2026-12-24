@@ -4131,6 +4131,20 @@ class ComputeNodeConsent(Base):
     withdrawn_at = Column(DateTime(timezone=True))
 
 
+class ComputeNodeSetup(Base):
+    __tablename__ = "compute_node_setups"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    owner_id = Column(
+        UUID(as_uuid=False), ForeignKey("users.id"), nullable=False, unique=True, index=True
+    )
+    setup_code = Column(String(40), nullable=False, unique=True, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    run_token = Column(String(80), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True))
+    node_id = Column(UUID(as_uuid=False), ForeignKey("compute_nodes.id"))
+
+
 class ComputeNode(Base):
     __tablename__ = "compute_nodes"
     benchmark = Column(JSONB)
@@ -4148,7 +4162,7 @@ class ComputeNode(Base):
     ceiling_hour_end = Column(Integer)
     ceiling_jobs_used = Column(Integer, nullable=False, default=0)
     ceiling_jobs_day = Column(String(10))
-    reserve_purpose = Column(String(16))
+    reserve_purpose = Column(String(16), index=True)
     routing_load = Column(Integer, nullable=False, default=0)
     seen_at = Column(DateTime(timezone=True))
     metrics = Column(JSONB)
