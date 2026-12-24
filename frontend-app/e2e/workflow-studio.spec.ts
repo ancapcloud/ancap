@@ -175,7 +175,7 @@ test("manual runs show the published version and require fresh consent", async (
 test("schedule requires consent to the displayed version and pause never edits its cap", async ({page}) => {
   const definition = {name:"Scheduled report",project_id:project.id,steps:[{slug:"token-listing-pack",inputs:{}}],inputs:{},coin_ids:[],require_review:true,connection_ids:[],provider_connection_id:null,test_cases:[]};
   const automation = {id:"33333333-3333-4333-8333-333333333333",owner_user_id:owner,project_id:project.id,name:definition.name,
-    versions:[{version:1,definition,hash:"first"},{version:2,definition:{...definition,name:"Updated"},hash:"second"}],published_version:1,enabled:false,interval_minutes:1440,monthly_budget_acp:"0",spent_acp:"0"};
+    versions:[{version:1,definition,hash:"first"},{version:2,definition:{...definition,name:"Updated"},hash:"second"}],published_version:1,enabled:false,interval_minutes:1440,monthly_budget_acp:"0",spent_acp:"0",budget_month:"2026-12"};
   const requests: {path:string,body:unknown}[] = [];
   await page.route("**/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
@@ -193,6 +193,7 @@ test("schedule requires consent to the displayed version and pause never edits i
     if (path.endsWith("/pause")) {requests.push({path,body:route.request().postDataJSON()});automation.enabled=false;return ok(automation);}
     return ok([]);
   });
+  await page.clock.install();
   await page.goto("/ai/studio");
   await page.getByRole("button",{name:"Builder",exact:true}).click();
   await page.getByRole("button",{name:definition.name,exact:true}).click();
@@ -234,6 +235,36 @@ test("schedule requires consent to the displayed version and pause never edits i
   await expect(cap).toHaveValue("75");
   await expect(interval).toHaveValue("60");
   await expect(enable).toBeDisabled();
+
+  // A spend-only poll must not overwrite an unsaved edit.
+  await cap.fill("85");
+  await consent.check();
+  automation.spent_acp="10";
+  await page.clock.fastForward(10_001);
+  await expect(page.getByText(/Recorded spend \(UTC month\) \(2026-12\): 10 ACP/)).toBeVisible();
+  await expect(cap).toHaveValue("85");
+  await expect(consent).toBeChecked();
+
+  // Another tab enables the schedule on different terms.
+  automation.enabled=true;
+  automation.interval_minutes=120;
+  automation.monthly_budget_acp="50";
+  await page.clock.fastForward(10_001);
+  await expect(cap).toHaveValue("50");
+  await expect(interval).toHaveValue("120");
+  await expect(cap).toBeDisabled();
+
+  // The scheduler exhausts the cap and pauses without a user action.
+  automation.spent_acp="50";
+  automation.enabled=false;
+  await page.clock.fastForward(10_001);
+  await expect(page.getByText(/50 ACP.*Saved monthly cap: 50 ACP.*Paused/)).toBeVisible();
+  await expect(cap).toBeEnabled();
+  await expect(cap).toHaveValue("50");
+  await expect(interval).toHaveValue("120");
+  await expect(consent).not.toBeChecked();
+  await expect(enable).toBeDisabled();
+  expect(requests).toHaveLength(2); // No restart or cap update.
 });
 
 test("switching saved plans clears run-only inputs and new drafts require review", async ({page}) => {
