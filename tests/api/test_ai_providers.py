@@ -909,10 +909,8 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
         from scripts.compute_agent import infer
 
         monkeypatch.setattr(get_settings(), "ff_compute_orders", True)
-        if bundle:
-            fleet.beat(client)
-        else:
-            fleet = fill_health_reserve(client)
+        # Bundle cases return above; this paid compute order still needs live reserve nodes.
+        fleet = fill_health_reserve(client)
         seller = owners[0]
         base = "/v1/compute"
         node = client.post(
