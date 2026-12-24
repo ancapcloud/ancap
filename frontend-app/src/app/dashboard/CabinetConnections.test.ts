@@ -19,6 +19,9 @@ describe("cabinet connections view", () => {
     expect(source).toContain("/compute/nodes/");
     expect(source).toContain("NodeJoinPanel");
     expect(source).toContain("paused");
+    expect(source).toContain("dropped");
+    expect(source).toContain("The system continues on the remaining nodes.");
+    expect(source).toContain("Система продолжает работу на оставшихся узлах.");
     expect(source).toContain("Copy start command");
     expect(page).toContain("CabinetConnections");
     expect(dashboard).toContain("CabinetConnections");

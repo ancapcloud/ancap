@@ -35,6 +35,7 @@ from app.schemas.compute import (
     NodeConsentView,
     NodeOwnerControls,
     NodeView,
+    ReassemblyView,
     Operation,
     OrderView,
     Price,
@@ -57,6 +58,7 @@ from app.services import compute_models as models
 from app.services import compute_owner
 from app.services import compute_orders as orders
 from app.services import compute_queue as queue
+from app.services import compute_reassembly as reassembly
 from app.services import compute_trials
 from app.services.rate_limit import enforce_rate_limit, get_request_ip
 
@@ -103,7 +105,9 @@ async def withdraw_node_consent(
     await enforce_rate_limit(
         key=f"node-consent-withdraw:{user}", limit=10, window_seconds=60
     )
-    return await compute_consent.withdraw(session, user)
+    view = await compute_consent.withdraw(session, user)
+    await reassembly.reassemble(session)
+    return view
 
 
 @router.post("/nodes", response_model=Registered, status_code=201)
@@ -242,6 +246,7 @@ async def owner_controls(
         key=f"node-controls:{user}", limit=20, window_seconds=60
     )
     await compute_owner.apply_controls(session, user, node_id, body)
+    await reassembly.reassemble(session)
     rows = await queue.nodes(session, user)
     for row in rows:
         if str(row["id"]) == str(node_id):
@@ -311,6 +316,16 @@ async def network(
     return await snapshot(session, user)
 
 
+@router.get("/reassembly", response_model=ReassemblyView)
+async def reassembly_status(
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await reassembly.owner_view(session, user)
+
+
 @router.get("/health-reserve", response_model=HealthReserveView)
 async def health_reserve_status(
     session: CommittedDbSession,
@@ -336,6 +351,8 @@ async def match(
     user: str = Depends(require_auth),
 ):
     response.headers["Cache-Control"] = "private, no-store"
+    if not await reassembly.before_assign(session):
+        return None
     return await orders.match(
         session,
         user,
@@ -353,6 +370,8 @@ async def match(
 @router.post("/trials", response_model=TrialView, status_code=201)
 async def trial(session: CommittedDbSession, user: str = Depends(require_auth)):
     await enforce_rate_limit(key=f"compute-trial:{user}", limit=2, window_seconds=60)
+    if not await reassembly.before_assign(session):
+        raise HTTPException(409, "Two opted-in workers with different owners required")
     return await compute_trials.start(session, user)
 
 
@@ -415,7 +434,8 @@ async def work(
     session: CommittedDbSession,
     node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
-    return await orders.work(session, node)
+    live = await reassembly.before_assign(session)
+    return await orders.work(session, node, live=live)
 
 
 @router.post("/nodes/{node_id}/work/{key}")
@@ -475,6 +495,10 @@ async def provider_claim(
     from app.services import pc_provider
     from app.services.compute_owner import accepts_new_jobs, consume_job_slot
 
+    from app.services.compute_reassembly import before_assign
+
+    if not await before_assign(session):
+        return None
     if not accepts_new_jobs(node):
         return None
     if not await health_reserve.may_take_optional(session, node):

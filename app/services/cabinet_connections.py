@@ -92,7 +92,7 @@ def _node_status(node: ComputeNode) -> str:
         return "registered_never_seen"
     if node.seen_at > now() - ONLINE_WINDOW:
         return "online"
-    return "offline"
+    return "dropped"
 
 
 def _report_key(hostname: str | None, os_name: str | None, report_id: str) -> str:
@@ -261,6 +261,15 @@ async def list_connections(session: AsyncSession, user_id: str) -> CabinetConnec
                 start_command=_start_command(None, str(node.id)),
                 details_href="/ai/models#compute",
                 paused=bool(getattr(node, "paused", False)),
+                dropped=_node_status(node) in ("dropped", "paused"),
+                drop_reason=(
+                    "paused"
+                    if getattr(node, "paused", False)
+                    else "silent"
+                    if _node_status(node) == "dropped"
+                    else None
+                ),
+                continues_on_remaining_nodes=True,
                 ceiling_cpu_percent=getattr(node, "ceiling_cpu_percent", 90),
                 ceiling_ram_spare_mb=getattr(node, "ceiling_ram_spare_mb", 128),
                 ceiling_jobs_per_day=getattr(node, "ceiling_jobs_per_day", None),
@@ -433,10 +442,16 @@ async def list_connections(session: AsyncSession, user_id: str) -> CabinetConnec
             )
         )
 
+    from app.services.compute_reassembly import coordinator_available, snapshot
+
+    graph = await snapshot(session)
     return CabinetConnectionsPublic(
         devices=devices,
         ai=ai,
         empty=not devices and not ai,
         accounting_rate="1 EUR = 100 ACP",
         notes=list(NOTES),
+        continues_on_remaining_nodes=bool(graph.get("remaining_nodes")),
+        coordinator_available=coordinator_available(),
+        remaining_nodes=int(graph.get("remaining_nodes") or 0),
     )

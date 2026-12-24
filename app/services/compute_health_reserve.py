@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.db.models import ComputeNode as Node
 from app.services.compute_clock import now
+from app.services.compute_consent import accepted_owner_ids
 from app.services.compute_status import idle, ready
 
 PURPOSES = ("health", "queue", "fallback", "reroute", "burst")
@@ -32,13 +33,16 @@ async def refresh(session) -> dict:
     idle_ids = set(
         await session.scalars(select(Node.id).where(Node.enabled, idle()))
     )
+    consented = await accepted_owner_ids(session)
     eligible = []
     online = 0
     for node in rows:
         fresh = bool(node.seen_at and node.seen_at > stamp - WINDOW)
-        if fresh:
+        owner_ok = str(node.owner_id) in consented
+        paused = bool(getattr(node, "paused", False))
+        if fresh and owner_ok and not paused:
             online += 1
-        if fresh and node.id in idle_ids and ready(node):
+        if fresh and owner_ok and not paused and node.id in idle_ids and ready(node):
             eligible.append(node)
         elif getattr(node, "reserve_purpose", None):
             node.reserve_purpose = None

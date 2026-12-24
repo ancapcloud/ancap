@@ -1,3 +1,7 @@
+## Reassembly checks — 2026-12-24
+
+[~] After merge, deploy API and frontend together. No new migration. Alembic head stays `133_compute_learning_models`. Confirm a silent or paused node leaves the working graph, its unfinished job is assigned to a remaining consented node, a returned node with active consent can take spare capacity again, `/dashboard/devices` shows drop or pause and that the system continues on remaining nodes, and an unavailable coordinator assigns no new work. Public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Compute payout stays 95/5. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`.
+
 ## Governed learning and checked models — 2026-12-24
 
 [~] After merge, apply migration `133_compute_learning_models` after `132_connect_earn_setup`, then deploy API and frontend together. Confirm an internet model is not claimed until source, license, and safety checks pass and the owner opts in, a failed check is recorded and does not become the live model, the owner can refuse, and `/v1/system/jobs/tick` runs the coordinator learning cycle. Public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Stage 9 stays unimplemented.

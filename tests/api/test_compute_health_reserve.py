@@ -71,6 +71,19 @@ def _reserve(client, headers):
     return response.json()
 
 
+async def _fail_open_jobs():
+    from sqlalchemy import update
+
+    from app.db.models import ComputeJob
+
+    async with SessionLocal.begin() as session:
+        await session.execute(
+            update(ComputeJob)
+            .where(ComputeJob.status.in_(("queued", "running")))
+            .values(status="failed", lease_id=None, lease_until=None)
+        )
+
+
 def test_health_reserve_requires_auth(client):
     denied = client.get(
         "/v1/compute/health-reserve", headers={"Authorization": ""}
@@ -86,6 +99,7 @@ def test_thin_reserve_blocks_optional_jobs_but_keeps_queue(client, monkeypatch):
     first, agent, path = _ready_node(client, headers, "thin-a")
     second, second_agent, second_path = _ready_node(client, other, "thin-b")
     asyncio.run(_stale_except([first, second]))
+    asyncio.run(_fail_open_jobs())
     client.post(path + "/heartbeat", headers=agent, json=METRICS)
     client.post(second_path + "/heartbeat", headers=second_agent, json=METRICS)
 

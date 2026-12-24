@@ -25,7 +25,7 @@ type NodeRow = Rating & {
   floor_eur?:string;current_eur?:string;operation?:string;model?:string|null;
   loads?:{id:string;source:string;model:string;status:string;detail?:string|null;checks_passed?:boolean;owner_consented?:boolean;model_class?:string|null}[];
   trading_enabled?: boolean; latency_ms?:number; valid_until?:string; price_eur?:string; earned_acp?:string;
-  id:string; name:string; enabled:boolean; paused?:boolean; online:boolean; seen_at:string|null;
+  id:string; name:string; enabled:boolean; paused?:boolean; dropped?:boolean; online:boolean; seen_at:string|null;
   ceiling_cpu_percent?:number; ceiling_ram_spare_mb?:number; ceiling_jobs_per_day?:number|null;
   ceiling_jobs_remaining?:number|null; ceiling_hour_start?:number|null; ceiling_hour_end?:number|null;
   metrics:null|{coder?:boolean;qwen?:boolean;catalog_v2?:boolean;models?:{id:string;source:string;name:string}[];cpu_percent:number;cpu_count:number;gpu_percent:number|null;gpu_count:number|null;ram_total_mb:number;ram_used_mb:number};
@@ -126,7 +126,8 @@ export function ComputeNodes() {
     {job && <p role="status" className="mt-2 break-all text-sm">{job.status==="verified"?t[10]:job.status==="queued"?t[13]:job.status==="running"?aiMarket[lang].loading:c.error} · {job.id} · {job.attempts}/3</p>}
     <div className="mt-4 grid gap-3 md:grid-cols-2">
       {rows.map(n=><div key={n.id} className="min-w-0 rounded-xl bg-[var(--bg)] p-4">
-        <h3 className="break-words font-semibold">{n.name} · {!n.enabled?t[6]:n.paused?(lang==="ru"?"Пауза":"Paused"):n.online?t[4]:t[5]}</h3>
+        <h3 className="break-words font-semibold">{n.name} · {!n.enabled?t[6]:n.paused?(lang==="ru"?"Пауза":"Paused"):n.dropped?(lang==="ru"?"Выпал":"Dropped"):n.online?t[4]:t[5]}</h3>
+        {(n.paused || n.dropped) ? <p role="status" className="text-xs text-[var(--text-muted)]">{lang==="ru"?"Система продолжает работу на оставшихся узлах.":"The system continues on the remaining nodes."}</p> : null}
         <NodeControls node={n} onChanged={()=>refresh(v=>v+1)}/>
         {n.enabled && <NodeModelClassConsent nodeId={n.id} onChanged={()=>refresh(v=>v+1)}/>}
         <p className="text-xs text-[var(--text-muted)]">{n.seen_at?new Date(n.seen_at).toLocaleString(lang):t[14]}</p>

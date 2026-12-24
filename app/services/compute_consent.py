@@ -48,6 +48,11 @@ async def require_active(session, owner_id: str) -> ComputeNodeConsent:
     return row
 
 
+async def accepted_owner_ids(session) -> set[str]:
+    rows = (await session.scalars(select(ComputeNodeConsent))).all()
+    return {str(row.owner_id) for row in rows if view(row)["accepted"]}
+
+
 async def accept(session, owner_id: str, body: NodeConsentAccept) -> dict:
     stamp = now()
     row = await current(session, owner_id)

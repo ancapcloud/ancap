@@ -30,4 +30,4 @@ forbidden. Already installed local models can still be discovered on the node.
 - `GET /v1/compute/learning` — live model, quality, governance flags
 
 Migration `133_compute_learning_models` follows `132_connect_earn_setup`.
-Stage 9 is not part of this document.
+Stage 9 reassembly checks are in `docs/COMPUTE_REASSEMBLY.md`.

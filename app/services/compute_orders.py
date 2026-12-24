@@ -528,11 +528,13 @@ async def _replacement(s, order, tried):
     )
 
 
-async def reroute(s, order) -> bool:
+async def reroute(s, order, *, live: bool = True) -> bool:
     from app.services.compute_dijkstra import mark_assigned
     from app.services.compute_owner import consume_job_slot
     from app.services.compute_result import remember_failure, tried_of
 
+    if not live:
+        return False
     if order.terms.get("parent") or order.status not in ACTIVE:
         return False
     tried = remember_failure(order, order.node_id)
@@ -569,7 +571,7 @@ async def reroute(s, order) -> bool:
     return True
 
 
-async def settle_or_reroute(s, order, counts=None, *, approved=False):
+async def settle_or_reroute(s, order, counts=None, *, approved=False, live: bool = True):
     success = approved or (
         order.operation not in LOCAL
         and counts is not None
@@ -578,12 +580,12 @@ async def settle_or_reroute(s, order, counts=None, *, approved=False):
     if success or order.terms.get("parent") or order.status == "review":
         await finish(s, order, counts, approved=approved)
         return
-    if await reroute(s, order):
+    if await reroute(s, order, live=live):
         return
     await finish(s, order, counts, approved=approved)
 
 
-async def sweep(s):
+async def sweep(s, *, live: bool = True):
     await compute_trials.expire(s)
     if await ledger.is_ledger_invariant_halted(s):
         return
@@ -602,12 +604,12 @@ async def sweep(s):
                 if order.status == "review":
                     await finish(s, order)
                 else:
-                    await settle_or_reroute(s, order)
+                    await settle_or_reroute(s, order, live=live)
         except Exception:
             logging.getLogger(__name__).exception("Compute refund failed")
 
 
-async def work(s, node):
+async def work(s, node, *, live: bool = True):
     stamp = now()
     require(
         node.seen_at and node.seen_at > stamp - timedelta(seconds=90),
@@ -620,10 +622,13 @@ async def work(s, node):
     )
     if order:
         if order.deadline <= stamp:
-            await settle_or_reroute(s, order)
+            if live:
+                await settle_or_reroute(s, order)
         elif order.status == "queued":
             from app.services.compute_owner import owner_allows_work
 
+            if not live:
+                return None
             if not owner_allows_work(node):
                 return None
             if (
@@ -663,7 +668,7 @@ async def work(s, node):
         from app.services.compute_owner import accepts_new_jobs
 
         renew(node, stamp)
-        if node.metrics.get("ai_trial") and accepts_new_jobs(node):
+        if live and node.metrics.get("ai_trial") and accepts_new_jobs(node):
             from app.services.compute_health_reserve import may_take_optional
             from app.services.compute_trial_state import active
 
