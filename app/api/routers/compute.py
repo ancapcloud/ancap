@@ -2,7 +2,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 
 from app.api.deps import (
     CommittedDbSession,
@@ -24,6 +24,7 @@ from app.schemas.compute import (
     ModelLoad,
     ModelLoadResult,
     ModelLoadView,
+    NetworkPublicView,
     NetworkView,
     NodeConsentAccept,
     NodeConsentView,
@@ -50,7 +51,7 @@ from app.services import compute_owner
 from app.services import compute_orders as orders
 from app.services import compute_queue as queue
 from app.services import compute_trials
-from app.services.rate_limit import enforce_rate_limit
+from app.services.rate_limit import enforce_rate_limit, get_request_ip
 
 router = APIRouter(prefix="/compute", tags=["Compute pilot"])
 
@@ -201,6 +202,19 @@ async def network_demand(
 
     response.headers["Cache-Control"] = "private, no-store"
     return await demand(session, None)
+
+
+@router.get("/network-public", response_model=NetworkPublicView)
+async def network_public(request: Request, session: DbSession, response: Response):
+    from app.services.compute_network import public_snapshot
+
+    response.headers["Cache-Control"] = "public, max-age=5"
+    await enforce_rate_limit(
+        key=f"compute-network-public:{get_request_ip(request)}",
+        limit=60,
+        window_seconds=60,
+    )
+    return await public_snapshot(session)
 
 
 @router.get("/network", response_model=NetworkView)

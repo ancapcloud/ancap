@@ -253,6 +253,20 @@ class NetworkView(BaseModel):
     my_unclassified: int
 
 
+class NetworkPublicView(BaseModel):
+    measured: bool
+    online: int
+    idle: int
+    cpu_threads: int
+    gpus: int
+    free_ram_mb: int
+    models: list[str]
+    reserve: Literal["sufficient", "thin", "unknown"]
+    eur_acp_rate: Literal[100] = 100
+    public_chat_free: bool = True
+    computer_help_free: bool = True
+
+
 class Price(BaseModel):
     daily_limit: int | None = Field(default=None, ge=1, le=50, strict=True)
     floor_eur: Decimal | None = Field(default=None, gt=0, le=10, decimal_places=2)
