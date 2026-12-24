@@ -4245,6 +4245,8 @@ class ComputeJob(Base):
     lease_until = Column(DateTime(timezone=True), index=True)
     attempts = Column(Integer, nullable=False, default=0)
     reward = Column(JSONB)
+    result = Column(JSONB)
+    tried_nodes = Column(JSONB)
 
 
 class AIModelOrder(Base):

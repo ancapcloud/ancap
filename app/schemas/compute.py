@@ -203,6 +203,7 @@ class JobView(BaseModel):
     status: str
     attempts: int
     reward: dict | None
+    result: dict | None = None
 
 
 class Assignment(BaseModel):

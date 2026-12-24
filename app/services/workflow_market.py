@@ -7,7 +7,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import Numeric, cast, func, or_, select
+from sqlalchemy import Numeric, case, cast, func, or_, select
 
 from app.config import get_settings
 from app.db.models import (
@@ -538,7 +538,15 @@ async def summarize(rows, since):
 
 async def earnings(s, user):
     event = LedgerEvent
-    role = func.coalesce(event.metadata_["service"].astext, "legacy")
+    marketplace_chat = event.metadata_["type"].astext == "home_chat_marketplace_reward"
+    recorded_payout = (event.metadata_["stage"].astext == "payout") & (
+        event.metadata_["ai_order_id"].astext.is_not(None)
+        | event.metadata_["compute_order_id"].astext.is_not(None)
+    )
+    role = case(
+        (marketplace_chat, "ai"),
+        else_=func.coalesce(event.metadata_["service"].astext, "legacy"),
+    )
     query = (
         select(role, func.sum(event.amount_value), func.count())
         .join(Account, Account.id == event.dst_account_id)
@@ -546,9 +554,7 @@ async def earnings(s, user):
             Account.owner_type == "user",
             Account.owner_id == str(user),
             event.amount_currency == "ACP",
-            event.metadata_["stage"].astext == "payout",
-            event.metadata_["ai_order_id"].astext.is_not(None)
-            | event.metadata_["compute_order_id"].astext.is_not(None),
+            recorded_payout | marketplace_chat,
         )
         .group_by(role)
     )

@@ -226,23 +226,26 @@ async def marketplace_chat_available(session: AsyncSession) -> tuple[bool, str |
     return True, _pretty_label(offer.model)
 
 
-async def answer_with_marketplace(
-    session: AsyncSession,
+async def _ordered_offers(
+    session: AsyncSession, *, session_model: str | None = None
+) -> list[tuple[AIProviderListing, WorkflowConnection]]:
+    offers = await _eligible_offers(session)
+    pinned = (session_model or "").strip()
+    if not pinned:
+        return offers
+    return [pair for pair in offers if str(pair[0].id) == pinned] + [
+        pair for pair in offers if str(pair[0].id) != pinned
+    ]
+
+
+async def _answer_from_offer(
+    listing: AIProviderListing,
+    connection: WorkflowConnection,
     *,
     messages,
     mode: str,
     lang: str,
-    session_model: str | None = None,
 ) -> MarketplaceChatAnswer | None:
-    offer = await select_marketplace_offer(session, session_model=session_model)
-    if offer is None:
-        return None
-    listing = await session.get(AIProviderListing, offer.listing_id)
-    if listing is None:
-        return None
-    connection = await session.get(WorkflowConnection, listing.connection_id)
-    if connection is None:
-        return None
     try:
         secret = pc_provider.credential(connection)
     except Exception:
@@ -250,7 +253,9 @@ async def answer_with_marketplace(
     prompt = pack_marketplace_prompt(messages=messages, mode=mode, lang=lang)
     if not prompt:
         return None
-    reply = await _invoke_marketplace_text(secret, listing, connection, prompt, offer.listing_id)
+    reply = await _invoke_marketplace_text(
+        secret, listing, connection, prompt, str(listing.id)
+    )
     if not reply:
         return None
     action = _lookup_action(reply)
@@ -267,7 +272,9 @@ async def answer_with_marketplace(
         )
         if not follow:
             return None
-        reply = await _invoke_marketplace_text(secret, listing, connection, follow, offer.listing_id)
+        reply = await _invoke_marketplace_text(
+            secret, listing, connection, follow, str(listing.id)
+        )
         if not reply or _lookup_action(reply) is not None:
             return None
     reply = _plain_model_reply(reply)
@@ -275,14 +282,50 @@ async def answer_with_marketplace(
         return None
     if len(reply) > 4000:
         reply = reply[:4000].rstrip() + "…"
+    reward = marketplace_reward_acp(listing.price_eur)
     return MarketplaceChatAnswer(
         reply=reply,
-        listing_id=offer.listing_id,
-        model=offer.listing_id,
-        label=_pretty_label(offer.model),
-        seller_id=offer.seller_id,
-        reward_acp=offer.reward_acp,
+        listing_id=str(listing.id),
+        model=str(listing.id),
+        label=_pretty_label(listing.model),
+        seller_id=str(connection.owner_user_id),
+        reward_acp=reward,
     )
+
+
+async def answer_with_marketplace(
+    session: AsyncSession,
+    *,
+    messages,
+    mode: str,
+    lang: str,
+    session_model: str | None = None,
+) -> MarketplaceChatAnswer | None:
+    """Collect one marketplace answer. If a listing fails, try the next joined one."""
+    for listing, connection in await _ordered_offers(
+        session, session_model=session_model
+    ):
+        reward = marketplace_reward_acp(listing.price_eur)
+        if not await _platform_can_pay(session, reward):
+            continue
+        try:
+            secret = pc_provider.credential(connection)
+        except Exception:
+            continue
+        if isinstance(secret, pc_provider.Worker):
+            pass
+        elif not str(secret or "").strip():
+            continue
+        answer = await _answer_from_offer(
+            listing,
+            connection,
+            messages=messages,
+            mode=mode,
+            lang=lang,
+        )
+        if answer is not None:
+            return answer
+    return None
 
 
 async def _invoke_marketplace_text(secret, listing, connection, prompt: str, listing_id: str) -> str:

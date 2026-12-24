@@ -1,3 +1,7 @@
+## Result and ACP settlement — 2026-12-24
+
+[x] Stage 5 collects one coordinator result for the person. If a node fails or times out, the job reroutes to another joined node. ACP is paid only after completed useful work. The rate stays 1 EUR = 100 ACP. Compute payout stays 95/5. Marketplace sellers are paid after a real model answer. Presence and waiting in reserve are not paid. `/dashboard/seller/earnings` and the node card show already recorded earnings. Stages 6-9 are not in this change. Do not merge or deploy until asked.
+
 ## Dijkstra job routing — 2026-12-24
 
 [x] Stage 4 builds a graph only from joined nodes that are free, not paused, and inside the owner ceiling. Edge weights are non-negative delay, load, and failures. The coordinator chooses the path with Dijkstra. After assignment the node load is updated and the next path is recomputed so one free node does not take the whole queue. The health reserve stays first. A*, Bellman-Ford, OSPF, IS-IS, BGP, and ant colony are not used. Stages 5-9 are not in this change. Do not merge or deploy until asked.

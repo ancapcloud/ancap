@@ -17,6 +17,12 @@ from app.db.models import ComputeOrder
 from app.services.compute_clock import now
 from app.services.compute_owner import public_fields
 from app.services.compute_pilot import SAMPLE, word_counts
+from app.services.compute_result import (
+    collect_job_result,
+    job_attempts_left,
+    remember_failure,
+    tried_of,
+)
 from app.services.compute_trial_state import active
 from app.services.marketplace_quote import QuoteLine, allocate
 
@@ -165,15 +171,25 @@ async def read(s, user, key):
 
 
 async def expire(s):
-    await s.execute(
-        update(Job)
-        .where(Job.status == "running", Job.lease_until <= now(), Job.attempts >= 3)
-        .values(status="failed")
+    stamp = now()
+    rows = list(
+        await s.scalars(
+            select(Job)
+            .where(Job.status == "running", Job.lease_until <= stamp)
+            .with_for_update(skip_locked=True)
+        )
     )
+    for job in rows:
+        remember_failure(job, job.node_id)
+        job.result = None
+        job.lease_id = None
+        job.lease_until = None
+        job.status = "queued" if job_attempts_left(job) else "failed"
+    await s.flush()
 
 
 async def claim(s, node):
-    from app.services.compute_dijkstra import chosen_for, mark_assigned
+    from app.services.compute_dijkstra import choose, mark_assigned
     from app.services.compute_owner import accepts_new_jobs, consume_job_slot
 
     if not accepts_new_jobs(node):
@@ -199,15 +215,23 @@ async def claim(s, node):
     )
     if running:
         return None
-    if not await chosen_for(s, node, optional=False):
-        return None
-    job = await s.scalar(
-        select(Job)
-        .where(or_(Job.status == "queued", expired), Job.attempts < 3)
-        .order_by(Job.created_at, Job.id)
-        .limit(1)
-        .with_for_update(skip_locked=True)
+    jobs = list(
+        await s.scalars(
+            select(Job)
+            .where(or_(Job.status == "queued", expired), Job.attempts < 3)
+            .order_by(Job.created_at, Job.id)
+            .with_for_update(skip_locked=True)
+        )
     )
+    job = None
+    for candidate in jobs:
+        exclude = set(tried_of(candidate))
+        winner = await choose(s, optional=False, exclude=exclude)
+        if winner is None and exclude:
+            winner = await choose(s, optional=False)
+        if winner and str(winner.id) == str(node.id):
+            job = candidate
+            break
     if not job:
         return None
     job.node_id = node.id
@@ -215,6 +239,7 @@ async def claim(s, node):
     job.lease_until = stamp + timedelta(seconds=60)
     job.status = "running"
     job.attempts += 1
+    job.result = None
     consume_job_slot(node)
     mark_assigned(node)
     await s.flush()
@@ -245,10 +270,16 @@ async def complete(s, node, key, result):
     if job.status == "verified":
         return job
     if result.counts != word_counts(SAMPLE):
-        job.status = "queued" if job.attempts < 3 else "failed"
+        remember_failure(job, node.id)
+        job.result = None
+        job.lease_id = None
+        job.lease_until = None
+        job.status = "queued" if job_attempts_left(job) else "failed"
     else:
         job.status = "verified"
-        # Pilot reference rate: 1 ACP per verified sample, in hundredths.
+        collect_job_result(job, result.counts)
+        # Pilot sample jobs stay estimate-only. Ledger ACP is not paid for the sample,
+        # for presence, or for waiting in reserve.
         (share,) = allocate([QuoteLine(str(node.owner_id), "compute", 100)])
         job.reward = {
             "estimate_only": True,
