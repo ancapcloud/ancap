@@ -1,3 +1,39 @@
+## Reassembly checks — 2026-12-24
+
+[~] After merge, deploy API and frontend together. No new migration. Alembic head stays `133_compute_learning_models`. Confirm a silent or paused node leaves the working graph, its unfinished job is assigned to a remaining consented node, a returned node with active consent can take spare capacity again, `/dashboard/devices` shows drop or pause and that the system continues on remaining nodes, and an unavailable coordinator assigns no new work. Public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Compute payout stays 95/5. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`.
+
+## Governed learning and checked models — 2026-12-24
+
+[~] After merge, apply migration `133_compute_learning_models` after `132_connect_earn_setup`, then deploy API and frontend together. Confirm an internet model is not claimed until source, license, and safety checks pass and the owner opts in, a failed check is recorded and does not become the live model, the owner can refuse, and `/v1/system/jobs/tick` runs the coordinator learning cycle. Public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Stage 9 stays unimplemented.
+
+## Connect and earn page — 2026-12-24
+
+[~] After merge, apply migration `132_connect_earn_setup` after `131_compute_job_result`, then deploy API and frontend together. Confirm `/connect-earn` shows honest rates, a signed-in owner with recorded consent receives one setup command, the page shows only recorded ACP, pause and ceiling work on that page, and join without consent fails. Public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Compute payout stays 95/5. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Stages 8-9 stay unimplemented.
+
+## Measured homepage power — 2026-12-24
+
+[~] After merge, deploy API and frontend together. No new migration. Confirm `GET /v1/compute/network-public` is public and reports only measured joined opted-in nodes, the homepage shows unknown or zero when nothing is measured, private node addresses are absent, and authenticated `GET /v1/compute/network` still requires sign-in. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 7-9 stay unimplemented.
+
+## Result and ACP settlement — 2026-12-24
+
+[~] After merge, apply migration `131_compute_job_result` after `130_compute_dijkstra_load`, then deploy API and frontend together. Confirm a failed or timed-out job reroutes to another joined node, the coordinator keeps one result, ACP is paid only after completed useful work, presence and reserve wait stay unpaid, and `/dashboard/seller/earnings` plus the node card show already recorded earnings. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 6-9 stay unimplemented.
+
+## Dijkstra job routing — 2026-12-24
+
+[~] After merge, apply migration `130_compute_dijkstra_load` after `129_compute_health_reserve`, then deploy the API. Confirm a free joined node inside the owner ceiling receives the Dijkstra path, a paused or over-ceiling node does not, two queued jobs go to different free nodes after load updates, and a thin health reserve still blocks new optional jobs. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 5-9 stay unimplemented.
+
+## Health reserve — 2026-12-24
+
+[~] After merge, apply migration `129_compute_health_reserve` after `128_compute_node_owner_controls`, then deploy the API. Confirm `GET /v1/compute/health-reserve` reports thin until five joined spare nodes are held, new paid matches and provider answers wait while the reserve is thin, a reserved node can still take a queue job, a busy or paused node is not reserved, and waiting in reserve does not pay ACP. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 4-9 stay unimplemented.
+
+## Node join, pause, and capacity ceiling — 2026-12-24
+
+[~] After merge, apply migration `128_compute_node_owner_controls` after `127_merge_node_consent_fk`, then deploy API and frontend together. Confirm a consented owner can register a node, `POST /v1/compute/nodes/{id}/controls` pauses the node so claim returns no new job, a CPU load above the owner ceiling is not taken, and leave still revokes the node. `/ai/models`, `/dashboard/devices`, and `/computer-help` show join, pause, ceiling, and leave. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 3-9 stay unimplemented.
+
+## Node terms and recorded consent — 2026-12-24
+
+[~] After merge, apply migrations through `127_merge_node_consent_fk`. That head joins `124_compute_node_consent` and master `126_missing_model_foreign_keys`, both of which revise `123_home_chat_guest_cookie`. Then deploy API and frontend together. Confirm `/legal/terms` shows node rules and reward terms, a signed-in owner must record consent before `POST /v1/compute/nodes`, and `/ai/models`, `/dashboard/devices`, and `/computer-help` show the terms before join. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 2-9 stay unimplemented.
+
 ## Cabinet devices and AI — 2026-12-23
 
 [~] After merge, deploy API and frontend together. Confirm a signed-in cabinet shows stored devices and AI, including unknown ping or earnings when no signal exists. Do not change `FF_COMPUTE_ORDERS`, `FF_AI_PAID_CALLS`, or `FF_EMBODIED_ADAPTER`. Keep 1 EUR = 100 ACP.

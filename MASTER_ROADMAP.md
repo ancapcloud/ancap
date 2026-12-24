@@ -1,3 +1,39 @@
+## Reassembly checks — 2026-12-24
+
+[x] Stage 9 removes a failed, silent, offline, or paused node from the working graph and assigns its unfinished job again. The graph is rebuilt only from remaining nodes whose owners still have active consent. The health reserve is filled first, then Dijkstra chooses paths on the new graph. When a node returns and consent is active again, its spare capacity can be used again. If the coordinator host is unavailable, no new work is assigned until the coordinator is restored, and the system does not search other machines. Reassembly does not copy the agent, hide, infect, or scan other computers. The owner dashboard shows that a node dropped or is paused, and that the system continues on the remaining nodes. Public chat and computer help stay free. The rate stays 1 EUR = 100 ACP. Compute payout stays 95/5. Presence is not paid. Do not merge or deploy until asked.
+
+## Governed learning and checked models — 2026-12-24
+
+[x] Stage 8 keeps continuous learning under coordinator governance: collect completed opted-in job outcomes, measure quality, compare a candidate, roll out only after checks, and roll back on regression. A model from the internet is not used until source, license, and safety checks pass. The check result is recorded. A failed check does not become the live model. The node owner must explicitly opt in before that node downloads or runs a new model, and can refuse. The node talks only to ANCAP. There is no self-propagating install and no scanning of the owner's files or local network. The node agent does not rewrite itself. Stage 1 model-class consent is checked here. Stage 9 is not in this change. Do not merge or deploy until asked.
+
+## Connect and earn page — 2026-12-24
+
+[x] Stage 7 adds the public `/connect-earn` page. After recorded consent, a signed-in owner gets one setup command that installs the agent, registers the node, and stores the token only on that computer. The page shows only recorded ACP, never estimated or invented payouts. The owner can set the spare-capacity ceiling and pause from this page with the stage 2 controls. Join still requires stage 1 consent. Links go from `/computer-help`, `/ai/models`, and `/dashboard/devices`. Public chat and computer help stay free. The rate stays 1 EUR = 100 ACP. Compute payout stays 95/5. Presence and waiting in reserve are not paid. Stages 8-9 are not in this change. Do not merge or deploy until asked.
+
+## Measured homepage power — 2026-12-24
+
+[x] Stage 6 shows measured network power on the homepage. `GET /v1/compute/network-public` returns only joined opted-in nodes that already reported a signal: online count, measured spare capacity, reported models, and health-reserve status. Empty or missing measurements stay unknown or zero. Private node addresses, names, tokens, and job contents are not returned. The authenticated `GET /v1/compute/network` stays closed. Public chat and computer help stay free. The rate stays 1 EUR = 100 ACP. Stages 7-9 are not in this change. Do not merge or deploy until asked.
+
+## Result and ACP settlement — 2026-12-24
+
+[x] Stage 5 collects one coordinator result for the person. If a node fails or times out, the job reroutes to another joined node. ACP is paid only after completed useful work. The rate stays 1 EUR = 100 ACP. Compute payout stays 95/5. Marketplace sellers are paid after a real model answer. Presence and waiting in reserve are not paid. `/dashboard/seller/earnings` and the node card show already recorded earnings. Stages 6-9 are not in this change. Do not merge or deploy until asked.
+
+## Dijkstra job routing — 2026-12-24
+
+[x] Stage 4 builds a graph only from joined nodes that are free, not paused, and inside the owner ceiling. Edge weights are non-negative delay, load, and failures. The coordinator chooses the path with Dijkstra. After assignment the node load is updated and the next path is recomputed so one free node does not take the whole queue. The health reserve stays first. A*, Bellman-Ford, OSPF, IS-IS, BGP, and ant colony are not used. Stages 5-9 are not in this change. Do not merge or deploy until asked.
+
+## Health reserve — 2026-12-24
+
+[x] Stage 3 reserves joined spare capacity before user answers and paid jobs. The reserve covers health checks, the queue, fallback answers, rerouting a dropped node, and burst headroom. If the reserve is thin, more spare capacity is taken from joined nodes and new optional jobs are not taken. Reserve is not taken from a busy owner machine, a paused node, or a computer that did not join. Heartbeat, node readiness, and the Compute queue are reused. Waiting in reserve is not paid. Stages 4-9 are not in this change. Do not merge or deploy until asked.
+
+## Node join, pause, and capacity ceiling — 2026-12-24
+
+[x] Stage 2 reuses the `ComputeNode` registry, heartbeat, and `enabled` flag. After stage 1 consent, the owner can join, pause, set a spare-capacity ceiling (CPU load, RAM left for the owner, jobs per day, UTC hours), and leave. While paused, the node gets no new jobs and can still heartbeat. A busy owner machine is not taken. The node talks only to ANCAP and does not copy itself, scan the local network, or change the owner system. `/ai/models`, `/dashboard/devices`, and `/computer-help` show join, pause, ceiling, and leave. Stages 3-9 are not in this change. Do not merge or deploy until asked.
+
+## Node terms and recorded consent — 2026-12-24
+
+[x] `/legal/terms` includes compute-node rules and node reward terms: unified system, spare capacity, ACP only for completed useful work, checked model classes, pause, ceiling, and reassembly only from nodes whose owners still consented. The terms do not authorize infection, hidden agents, or taking power without consent. A node registers only after `POST /v1/compute/node-consent` stores an explicit record. `/ai/models`, the cabinet, and `/computer-help` show the terms before join. Silence and installing the agent alone are not consent. Stages 2-9 are not in this change. Do not merge or deploy until asked.
+
 ## Cabinet devices and AI — 2026-12-23
 
 [x] Signed-in `/dashboard` and `/dashboard/devices` list stored computers, compute nodes, mobile apps, and connected AI from `GET /v1/cabinet/connections`. An installer report is distinct from a registered node. Computer cards show stored hostname, OS, status, last seen, latency, disk, memory, models, and earnings, or unknown when the backend has no signal. Paid flags were not changed. Accounting remains 1 EUR = 100 ACP.
@@ -980,7 +1016,7 @@ Verification (2026-05-26):
   - `dependabot_security_updates: enabled`
   - `secret_scanning: enabled`
   - `secret_scanning_push_protection: enabled`
-- new workflow `.github/workflows/dependency-review.yml` runs `actions/dependency-review-action@v4` on PRs that change Python or npm dependency manifests / lockfiles and fails on `moderate`+ findings
+- new workflow `.github/workflows/dependency-review.yml` runs `actions/dependency-review-action@v5.0.1` on PRs that change Python or npm dependency manifests / lockfiles and fails on `moderate`+ findings
 - `pytest tests/test_dependency_review_workflow.py tests/test_system_jobs_tick_workflow.py -q` passes
 
 Exit criteria: satisfied - dependency update automation is enabled, secret scanning / push protection are on, and dependency PRs get a real review gate instead of relying on docs-only intent.

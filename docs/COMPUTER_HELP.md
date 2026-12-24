@@ -11,10 +11,17 @@ and does not harvest credentials, hide itself, or enable remote control.
 
 ## Earn from unused capacity
 
-After install, the owner connects the computer through the existing ANCAP node
-flow at `/ai/models` (`POST /v1/compute/nodes`). The owner pastes
-`ANCAP_NODE_ID` and `ANCAP_NODE_TOKEN`, then starts the agent. Node registration
-does not require `FF_COMPUTE_ORDERS`.
+After install, the owner reads `/legal/terms`, records consent at
+`POST /v1/compute/node-consent`, and only then connects the computer through
+the existing ANCAP node flow at `/ai/models` (`POST /v1/compute/nodes`).
+Registration fails without that recorded consent. Silence, installing the
+agent alone, and a machine merely being online are not consent. The owner
+pastes `ANCAP_NODE_ID` and `ANCAP_NODE_TOKEN`, then starts the agent. Node
+registration does not require `FF_COMPUTE_ORDERS`. After join, the owner can
+pause the node, set a spare-capacity ceiling, or leave. While paused, the node
+gets no new jobs. A busy owner machine is not taken. The agent talks only to
+ANCAP and does not copy itself, scan the local network, or change the owner
+system.
 
 Offering paid marketplace work requires `FF_COMPUTE_ORDERS`. Paid AI workflow
 calls require `FF_AI_PAID_CALLS`. Both flags default to false. Computer help

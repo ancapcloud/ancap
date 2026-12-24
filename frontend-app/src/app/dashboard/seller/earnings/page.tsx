@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Navigation } from "@/components/Navigation";
 import { useAuth } from "@/components/AuthProvider";
-import { ApiError, creators } from "@/lib/api";
+import { ApiError, apiFetch, creators } from "@/lib/api";
 
 const DAYS_OPTIONS = [7, 30, 90];
 
@@ -114,6 +114,8 @@ export default function SellerEarningsDashboardPage() {
   const [days, setDays] = useState(30);
   const [earnings, setEarnings] = useState<any | null>(null);
   const [conversions, setConversions] = useState<any | null>(null);
+  const [recorded, setRecorded] = useState<{ total_acp?: string; lines?: { role: string; acp: string; payments: number }[] } | null>(null);
+  const [nodes, setNodes] = useState<{ id: string; name: string; earned_acp?: string | number | null }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -128,12 +130,16 @@ export default function SellerEarningsDashboardPage() {
     setLoading(true);
     setError("");
     try {
-      const [earningsData, conversionsData] = await Promise.all([
+      const [earningsData, conversionsData, recordedData, nodeRows] = await Promise.all([
         creators.getMyEarnings(days),
         creators.getMyConversions(days),
+        apiFetch("/ai-models/earnings", { cache: "no-store" }),
+        apiFetch("/compute/nodes", { cache: "no-store" }),
       ]);
       setEarnings(earningsData);
       setConversions(conversionsData);
+      setRecorded(recordedData && typeof recordedData === "object" ? recordedData : { total_acp: "0", lines: [] });
+      setNodes(Array.isArray(nodeRows) ? nodeRows : []);
     } catch (e: any) {
       if (e instanceof ApiError && e.status === 401) {
         setError("Login required to view creator earnings.");
@@ -242,6 +248,8 @@ export default function SellerEarningsDashboardPage() {
             <h1 className="text-2xl font-bold">Seller earnings</h1>
             <p className="text-sm opacity-60 mt-1">
               Revenue, payout backlog, and creator conversion coverage for the last {days} days.
+              Recorded ACP is shown only after completed useful work. 1 EUR = 100 ACP.
+              Presence in the network and waiting in reserve do not pay ACP.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -278,6 +286,44 @@ export default function SellerEarningsDashboardPage() {
 
         {!loading && !error && earnings && conversions && (
           <>
+            <section className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-5 space-y-3">
+              <div>
+                <h2 className="font-semibold">Recorded node and marketplace earnings</h2>
+                <p className="text-sm opacity-60">
+                  Ledger payouts already written after a verified Compute result or a real marketplace model answer.
+                  Compute owner share stays 95%, fee 5%. Estimates and online presence are not included.
+                </p>
+              </div>
+              <div className="text-2xl font-mono font-bold text-[var(--accent)]">
+                {fmtAmount(recorded?.total_acp)} ACP
+              </div>
+              {Array.isArray(recorded?.lines) && recorded.lines.length > 0 ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {recorded.lines.map((line) => (
+                    <div key={line.role} className="rounded-lg border border-[var(--border)] p-3 text-sm">
+                      <div className="opacity-60">{line.role}</div>
+                      <div className="font-mono">{fmtAmount(line.acp)} ACP · {line.payments} payments</div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm opacity-50">No recorded Compute or marketplace payouts yet.</p>
+              )}
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold">Node cards</h3>
+                {nodes.length === 0 ? (
+                  <p className="text-sm opacity-50">No registered nodes. Recorded node earnings stay 0.00 ACP until paid work completes.</p>
+                ) : (
+                  nodes.map((node) => (
+                    <div key={node.id} className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] p-3 text-sm">
+                      <div className="font-medium break-all">{node.name}</div>
+                      <div className="font-mono">{fmtAmount(node.earned_acp)} ACP</div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+
             <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
               <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 space-y-1">
                 <div className="text-xs opacity-60 uppercase tracking-wider">Window revenue</div>

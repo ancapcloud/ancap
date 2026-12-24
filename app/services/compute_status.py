@@ -30,11 +30,9 @@ def current(node):
 
 
 def ready(node):
-    return (
-        current(node)
-        and node.metrics["cpu_percent"] < 90
-        and node.metrics["ram_total_mb"] - node.metrics["ram_used_mb"] >= 128
-    )
+    from app.services.compute_owner import accepts_new_jobs
+
+    return current(node) and accepts_new_jobs(node)
 
 
 def device(node, operation="qwen", model=None):

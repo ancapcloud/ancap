@@ -65,15 +65,46 @@ def known(metrics, model: str | None) -> bool:
     return bool(model) and any(same_model(model, name) for name in advertised(metrics))
 
 
-def request_load(node, source: str, model: str):
+LOAD_OPEN = ("queued", "running", "awaiting_consent")
+
+
+def request_load(
+    node,
+    source: str,
+    model: str,
+    *,
+    status: str = "queued",
+    checks_passed: bool = False,
+    owner_consented: bool = False,
+    check_id: str | None = None,
+    model_class: str | None = None,
+    detail: str | None = None,
+):
     source, model = normalize(source, model)
+    if status not in ("queued", "awaiting_consent", "failed"):
+        raise HTTPException(422, "Invalid load status")
     proof = dict(node.benchmark or {})
     loads = [row for row in proof.get("loads") or [] if isinstance(row, dict)]
-    if any(row.get("model") == model and row.get("status") in ("queued", "running") for row in loads):
+    if any(
+        row.get("model") == model and row.get("status") in LOAD_OPEN for row in loads
+    ):
         raise HTTPException(409, "Model load already queued")
     if known(node.metrics, model):
         raise HTTPException(409, "Model already available on this node")
-    loads = (loads + [{"id": str(uuid4()), "source": source, "model": model, "status": "queued"}])[-MAX_LOADS:]
+    row = {
+        "id": str(uuid4()),
+        "source": source,
+        "model": model,
+        "status": status,
+        "checks_passed": bool(checks_passed),
+        "owner_consented": bool(owner_consented),
+        "check_id": check_id,
+        "model_class": model_class or source,
+        "silent_download": False,
+    }
+    if detail:
+        row["detail"] = detail[:180]
+    loads = (loads + [row])[-MAX_LOADS:]
     node.benchmark = {**proof, "loads": loads}
     return loads[-1]
 
@@ -83,10 +114,13 @@ def claim_load(node):
     loads = [dict(row) for row in proof.get("loads") or [] if isinstance(row, dict)]
     for wanted in ("queued", "running"):
         for row in loads:
-            if row.get("status") == wanted:
-                row["status"] = "running"
-                node.benchmark = {**proof, "loads": loads}
-                return row
+            if row.get("status") != wanted:
+                continue
+            if row.get("checks_passed") is not True or row.get("owner_consented") is not True:
+                continue
+            row["status"] = "running"
+            node.benchmark = {**proof, "loads": loads}
+            return row
     return None
 
 
@@ -98,6 +132,11 @@ def finish_load(node, load_id, status: str, detail: str | None = None):
     found = None
     for row in loads:
         if row.get("id") == str(load_id) and row.get("status") in ("queued", "running"):
+            if status == "ready" and (
+                row.get("checks_passed") is not True
+                or row.get("owner_consented") is not True
+            ):
+                raise HTTPException(409, "Failed check is not the live model")
             row["status"] = status
             if detail:
                 row["detail"] = detail[:180]

@@ -1,6 +1,7 @@
 "use client";
 import {models} from "./ComputeTools";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
@@ -8,6 +9,9 @@ import { aiMarket } from "@/locales/aiMarket";
 import { ComputeOrders, computeLabels } from "./ComputeOrders";
 import {Operation,Reliability,TrialPanel,useTools,kinds,type Rating} from "./ComputeTools";
 import { ConnectComputer } from "./ConnectComputer";
+import { NodeConsent } from "./NodeConsent";
+import { NodeModelClassConsent } from "./NodeModelClassConsent";
+import { NodeControls, NodeSafetyNote } from "./NodeOwnerControls";
 
 const labels = {
   en: ["My compute nodes","Node name","Register","Revoke access","Online","Offline","Revoked","Copy the secret now. It is shown only once.","Hide","Queue public sample","Verified","Estimated reward","Pilot only. No payouts. Nodes report their own metrics.","Queued","No signal"],
@@ -19,9 +23,11 @@ const labels = {
 type NodeRow = Rating & {
   daily_limit?:number|null;remaining_today?:number|null;
   floor_eur?:string;current_eur?:string;operation?:string;model?:string|null;
-  loads?:{id:string;source:string;model:string;status:string;detail?:string|null}[];
+  loads?:{id:string;source:string;model:string;status:string;detail?:string|null;checks_passed?:boolean;owner_consented?:boolean;model_class?:string|null}[];
   trading_enabled?: boolean; latency_ms?:number; valid_until?:string; price_eur?:string; earned_acp?:string;
-  id:string; name:string; enabled:boolean; online:boolean; seen_at:string|null;
+  id:string; name:string; enabled:boolean; paused?:boolean; dropped?:boolean; online:boolean; seen_at:string|null;
+  ceiling_cpu_percent?:number; ceiling_ram_spare_mb?:number; ceiling_jobs_per_day?:number|null;
+  ceiling_jobs_remaining?:number|null; ceiling_hour_start?:number|null; ceiling_hour_end?:number|null;
   metrics:null|{coder?:boolean;qwen?:boolean;catalog_v2?:boolean;models?:{id:string;source:string;name:string}[];cpu_percent:number;cpu_count:number;gpu_percent:number|null;gpu_count:number|null;ram_total_mb:number;ram_used_mb:number};
   verified_jobs:number; estimated_acp:string;
 };
@@ -39,6 +45,7 @@ export function ComputeNodes() {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState(false);
   const [secret,setSecret]=useState<{id:string;token:string}|null>(null);
+  const [consent,setConsent]=useState(false);
   const [job,setJob]=useState<{id:string;status:string;attempts:number}|null>(null);
   const pending=job?.status==="queued" || job?.status==="running";
   useEffect(()=>{
@@ -92,15 +99,18 @@ export function ComputeNodes() {
     <p className="mt-2 text-sm text-[var(--text-muted)]">{lang==="ru"?"Подключите компьютер, запустите агент и продавайте CPU, GPU или локальную модель. Это основной способ предложить мощности на этой странице.":lang==="de"?"Computer verbinden, Agent starten und CPU, GPU oder ein lokales Modell anbieten. Das ist der Hauptweg, Kapazität auf dieser Seite anzubieten.":lang==="uk"?"Підключіть комп’ютер, запустіть агент і продавайте CPU, GPU або локальну модель. Це основний спосіб запропонувати потужності на цій сторінці.":lang==="zh-Hant"?"連接電腦、啟動代理程式，並出售 CPU、GPU 或本機模型。這是本頁提供算力的主要方式。":"Connect a computer, start the agent, and sell CPU, GPU or a local model. This is the primary way to offer capacity on this page."}</p>
     <p className="my-3 text-sm text-[var(--text-muted)]">{trading[9]}</p>
     <ConnectComputer/>
+    <p className="my-3 text-sm"><Link href="/connect-earn" className="underline">{lang==="ru"?"Подключить и заработать":lang==="de"?"Verbinden und verdienen":lang==="uk"?"Підключити і заробити":lang==="zh-Hant"?"連接並賺取":"Connect and earn"}</Link></p>
+    <NodeSafetyNote/>
     {opened&&network&&<NetworkPanel data={network} ru={lang==="ru"}/>}
     {opened && <><ComputeOrders/><TrialPanel/></>}
+    <NodeConsent onAccepted={setConsent}/>
     <form className="flex flex-wrap gap-2" onSubmit={e=>{
       e.preventDefault();
       const name=String(new FormData(e.currentTarget).get("name")).trim();
-      if(name) void send("nodes",{name});
+      if(name && consent) void send("nodes",{name});
     }}>
       <input className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2" name="name" required maxLength={64} aria-label={t[1]} placeholder={t[1]}/>
-      <button className={button} disabled={busy || !!secret}>{t[2]}</button>
+      <button className={button} disabled={busy || !!secret || !consent}>{t[2]}</button>
       <button className={button} type="button" disabled={busy || pending} onClick={()=>void send("jobs",{request_id:crypto.randomUUID()})}>{t[9]}</button>
       <button className={button} type="button" onClick={()=>{setError(false);refresh(n=>n+1);}}>{c.refresh}</button>
     </form>
@@ -116,7 +126,10 @@ export function ComputeNodes() {
     {job && <p role="status" className="mt-2 break-all text-sm">{job.status==="verified"?t[10]:job.status==="queued"?t[13]:job.status==="running"?aiMarket[lang].loading:c.error} · {job.id} · {job.attempts}/3</p>}
     <div className="mt-4 grid gap-3 md:grid-cols-2">
       {rows.map(n=><div key={n.id} className="min-w-0 rounded-xl bg-[var(--bg)] p-4">
-        <h3 className="break-words font-semibold">{n.name} · {!n.enabled?t[6]:n.online?t[4]:t[5]}</h3>
+        <h3 className="break-words font-semibold">{n.name} · {!n.enabled?t[6]:n.paused?(lang==="ru"?"Пауза":"Paused"):n.dropped?(lang==="ru"?"Выпал":"Dropped"):n.online?t[4]:t[5]}</h3>
+        {(n.paused || n.dropped) ? <p role="status" className="text-xs text-[var(--text-muted)]">{lang==="ru"?"Система продолжает работу на оставшихся узлах.":"The system continues on the remaining nodes."}</p> : null}
+        <NodeControls node={n} onChanged={()=>refresh(v=>v+1)}/>
+        {n.enabled && <NodeModelClassConsent nodeId={n.id} onChanged={()=>refresh(v=>v+1)}/>}
         <p className="text-xs text-[var(--text-muted)]">{n.seen_at?new Date(n.seen_at).toLocaleString(lang):t[14]}</p>
         {n.metrics && <div className="my-3 grid gap-1 text-sm tabular-nums">
           <span>CPU × {n.metrics.cpu_count} · {n.metrics.cpu_percent}%</span>
@@ -124,9 +137,9 @@ export function ComputeNodes() {
           <span>RAM · {n.metrics.ram_used_mb} / {n.metrics.ram_total_mb} MiB</span>
         </div>}
         <p>{t[10]} · {n.verified_jobs}</p>
-        <p className="mb-3">{t[11]} · {n.estimated_acp} ACP</p>
+        <p>{trading[7]} · {n.earned_acp ?? "0.00"} ACP</p>
+        <p className="mb-3 text-sm text-[var(--text-muted)]">{t[11]} · {n.estimated_acp} ACP</p>
         {n.latency_ms && n.valid_until && <p className="text-sm">{trading[8]} · {n.latency_ms} ms · {new Date(n.valid_until).toLocaleString(lang)}</p>}
-        {n.earned_acp && <p>{trading[7]} · {n.earned_acp} ACP</p>}
         <Reliability node={n}/>
         {n.floor_eur&&<p>{lang==="ru"?"Сейчас":"Current"} €{n.current_eur} · €{n.floor_eur} – €{n.price_eur}</p>}
         {n.price_eur && <p>{n.operation==="local"?(n.model||models.local):models[n.operation||""]||tools[kinds.indexOf(n.operation || "count")]}</p>}
@@ -137,7 +150,8 @@ export function ComputeNodes() {
           const form=new FormData(e.currentTarget);
           const source=String(form.get("source"));
           const model=String(form.get("model")||"").trim();
-          if(model){ e.currentTarget.reset(); void send("nodes/"+n.id+"/models",{source,model}); }
+          const license=String(form.get("license")||"").trim();
+          if(model){ e.currentTarget.reset(); void send("nodes/"+n.id+"/models",{source,model,...(license?{license}:{})}); }
         }}>
           <label>{lang==="ru"?"Источник":"Source"} <select name="source" className="rounded-lg border bg-[var(--bg)] p-2">
             <option value="huggingface">Hugging Face</option>
@@ -145,7 +159,8 @@ export function ComputeNodes() {
             <option value="openai">{lang==="ru"?"LM Studio / llama.cpp / vLLM":"LM Studio / llama.cpp / vLLM"}</option>
           </select></label>
           <label>{lang==="ru"?"Модель":"Model"} <input className="min-w-0 rounded-xl border bg-[var(--bg)] p-2" name="model" required maxLength={128} placeholder="org/name or qwen2.5:3b"/></label>
-          <button className={button} disabled={busy}>{lang==="ru"?"Загрузить на этот компьютер":"Load on this computer"}</button>
+          <label>{lang==="ru"?"Лицензия":"License"} <input className="min-w-0 rounded-xl border bg-[var(--bg)] p-2" name="license" maxLength={64} placeholder="Apache-2.0"/></label>
+          <button className={button} disabled={busy}>{lang==="ru"?"Проверить модель":"Check model"}</button>
         </form>}
         {n.daily_limit && <p>{lang==="ru"?"Ежедневно · осталось заданий":"Daily · jobs remaining"} {n.remaining_today} / {n.daily_limit} · UTC</p>}
         {n.enabled && n.daily_limit ? <button type="button" className={button} disabled={busy} onClick={()=>void send("nodes/"+n.id+"/offer",{price_eur:null})}>{lang==="ru"?"Остановить продажи и продление":"Stop sales and renewal"}</button> : n.enabled && n.price_eur ? <button className={button} disabled={busy} onClick={()=>void send("nodes/"+n.id+"/offer",{price_eur:null})}>{trading[6]} · €{n.price_eur}</button> :

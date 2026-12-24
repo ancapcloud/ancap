@@ -2,7 +2,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 
 from app.api.deps import (
     CommittedDbSession,
@@ -15,16 +15,27 @@ from app.schemas.compute import (
     Assignment,
     DemandView,
     Enqueue,
+    HealthReserveView,
     History,
     Inference,
     JobView,
+    LearningCandidate,
+    LearningView,
     Match,
     Metrics,
+    ModelClassConsent,
+    ModelClassConsentView,
+    ModelIntakeView,
     ModelLoad,
     ModelLoadResult,
     ModelLoadView,
+    NetworkPublicView,
     NetworkView,
+    NodeConsentAccept,
+    NodeConsentView,
+    NodeOwnerControls,
     NodeView,
+    ReassemblyView,
     Operation,
     OrderView,
     Price,
@@ -39,11 +50,17 @@ from app.schemas.compute import (
 )
 from sqlalchemy import select
 
+from app.services import compute_consent
+from app.services import compute_health_reserve as health_reserve
+from app.services import compute_internet_models as internet_models
+from app.services import compute_learning as learning
 from app.services import compute_models as models
+from app.services import compute_owner
 from app.services import compute_orders as orders
 from app.services import compute_queue as queue
+from app.services import compute_reassembly as reassembly
 from app.services import compute_trials
-from app.services.rate_limit import enforce_rate_limit
+from app.services.rate_limit import enforce_rate_limit, get_request_ip
 
 router = APIRouter(prefix="/compute", tags=["Compute pilot"])
 
@@ -54,6 +71,43 @@ async def require_compute_node_auth(
     x_node_token: str = Header(min_length=30, max_length=128),
 ):
     return await queue.authenticate(session, node_id, x_node_token)
+
+
+@router.get("/node-consent", response_model=NodeConsentView)
+async def read_node_consent(
+    session: DbSession, response: Response, user: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return compute_consent.view(await compute_consent.current(session, user))
+
+
+@router.post("/node-consent", response_model=NodeConsentView)
+async def accept_node_consent(
+    body: NodeConsentAccept,
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    await enforce_rate_limit(
+        key=f"node-consent:{user}", limit=10, window_seconds=60
+    )
+    return await compute_consent.accept(session, user, body)
+
+
+@router.post("/node-consent/withdraw", response_model=NodeConsentView)
+async def withdraw_node_consent(
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    await enforce_rate_limit(
+        key=f"node-consent-withdraw:{user}", limit=10, window_seconds=60
+    )
+    view = await compute_consent.withdraw(session, user)
+    await reassembly.reassemble(session)
+    return view
 
 
 @router.post("/nodes", response_model=Registered, status_code=201)
@@ -99,7 +153,105 @@ async def request_model(
     await enforce_rate_limit(
         key=f"node-model:{user}", limit=10, window_seconds=60
     )
-    return models.request_load(node, body.source, body.model)
+    return await internet_models.intake(session, user, node, body)
+
+
+@router.get("/nodes/{node_id}/model-intake", response_model=ModelIntakeView)
+async def read_model_intake(
+    node_id: UUID,
+    session: DbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    node = await session.scalar(
+        select(ComputeNode).where(
+            ComputeNode.id == str(node_id),
+            ComputeNode.owner_id == str(user),
+            ComputeNode.enabled,
+        )
+    )
+    if not node:
+        raise HTTPException(404, "Node unavailable")
+    return await internet_models.list_pending(session, user, node)
+
+
+@router.post(
+    "/nodes/{node_id}/model-class-consent", response_model=ModelClassConsentView
+)
+async def decide_model_class(
+    node_id: UUID,
+    body: ModelClassConsent,
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    node = await session.scalar(
+        select(ComputeNode)
+        .where(
+            ComputeNode.id == str(node_id),
+            ComputeNode.owner_id == str(user),
+            ComputeNode.enabled,
+        )
+        .with_for_update()
+    )
+    if not node:
+        raise HTTPException(404, "Node unavailable")
+    await enforce_rate_limit(
+        key=f"node-model-consent:{user}", limit=20, window_seconds=60
+    )
+    return await internet_models.decide(session, user, node, body)
+
+
+@router.get("/learning", response_model=LearningView)
+async def read_learning(
+    session: DbSession, response: Response, user: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await learning.current_view(session)
+
+
+@router.post("/learning/candidates", response_model=LearningView)
+async def propose_learning_candidate(
+    body: LearningCandidate,
+    session: CommittedDbSession,
+    response: Response,
+    operator: str = Depends(require_platform_admin),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await learning.propose(session, body.source, body.model)
+
+
+@router.post("/learning/tick", response_model=LearningView)
+async def run_learning_tick(
+    session: CommittedDbSession,
+    response: Response,
+    operator: str = Depends(require_platform_admin),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await learning.tick(session)
+
+
+@router.post("/nodes/{node_id}/controls", response_model=NodeView)
+async def owner_controls(
+    node_id: UUID,
+    body: NodeOwnerControls,
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    await enforce_rate_limit(
+        key=f"node-controls:{user}", limit=20, window_seconds=60
+    )
+    await compute_owner.apply_controls(session, user, node_id, body)
+    await reassembly.reassemble(session)
+    rows = await queue.nodes(session, user)
+    for row in rows:
+        if str(row["id"]) == str(node_id):
+            return row
+    raise HTTPException(404, "Node not found")
 
 
 @router.delete("/nodes/{node_id}", status_code=204)
@@ -141,9 +293,22 @@ async def network_demand(
     return await demand(session, None)
 
 
+@router.get("/network-public", response_model=NetworkPublicView)
+async def network_public(request: Request, session: DbSession, response: Response):
+    from app.services.compute_network import public_snapshot
+
+    response.headers["Cache-Control"] = "public, max-age=5"
+    await enforce_rate_limit(
+        key=f"compute-network-public:{get_request_ip(request)}",
+        limit=60,
+        window_seconds=60,
+    )
+    return await public_snapshot(session)
+
+
 @router.get("/network", response_model=NetworkView)
 async def network(
-    session: DbSession, response: Response, user: str = Depends(require_auth)
+    session: CommittedDbSession, response: Response, user: str = Depends(require_auth)
 ):
     from app.services.compute_network import snapshot
 
@@ -151,9 +316,29 @@ async def network(
     return await snapshot(session, user)
 
 
+@router.get("/reassembly", response_model=ReassemblyView)
+async def reassembly_status(
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await reassembly.owner_view(session, user)
+
+
+@router.get("/health-reserve", response_model=HealthReserveView)
+async def health_reserve_status(
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return health_reserve.public_view(await health_reserve.refresh(session))
+
+
 @router.get("/match", response_model=Match | None)
 async def match(
-    session: DbSession,
+    session: CommittedDbSession,
     response: Response,
     max_eur: Annotated[Decimal, Query(gt=0, le=10)],
     operation: Operation = "count",
@@ -166,6 +351,8 @@ async def match(
     user: str = Depends(require_auth),
 ):
     response.headers["Cache-Control"] = "private, no-store"
+    if not await reassembly.before_assign(session):
+        return None
     return await orders.match(
         session,
         user,
@@ -183,6 +370,8 @@ async def match(
 @router.post("/trials", response_model=TrialView, status_code=201)
 async def trial(session: CommittedDbSession, user: str = Depends(require_auth)):
     await enforce_rate_limit(key=f"compute-trial:{user}", limit=2, window_seconds=60)
+    if not await reassembly.before_assign(session):
+        raise HTTPException(409, "Two opted-in workers with different owners required")
     return await compute_trials.start(session, user)
 
 
@@ -245,7 +434,8 @@ async def work(
     session: CommittedDbSession,
     node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
-    return await orders.work(session, node)
+    live = await reassembly.before_assign(session)
+    return await orders.work(session, node, live=live)
 
 
 @router.post("/nodes/{node_id}/work/{key}")
@@ -299,12 +489,25 @@ async def status(job_id: UUID, session: DbSession, user: str = Depends(require_a
 
 @router.post("/nodes/{node_id}/provider/claim")
 async def provider_claim(
+    session: CommittedDbSession,
     node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
     from app.services import pc_provider
+    from app.services.compute_owner import accepts_new_jobs, consume_job_slot
 
+    from app.services.compute_reassembly import before_assign
+
+    if not await before_assign(session):
+        return None
+    if not accepts_new_jobs(node):
+        return None
+    if not await health_reserve.may_take_optional(session, node):
+        return None
     if any((node.metrics or {}).get(k) for k in ("qwen", "qwen_cpu")):
-        return await pc_provider.take(node)
+        job = await pc_provider.take(node)
+        if job:
+            consume_job_slot(node)
+        return job
     return None
 
 

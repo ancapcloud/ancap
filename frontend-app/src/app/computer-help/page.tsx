@@ -6,6 +6,7 @@ import { Navigation } from "@/components/Navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
 import { computerHelp } from "@/lib/api";
+import { NodeJoinPanel } from "@/app/ai/models/NodeOwnerControls";
 
 const copy = {
   ru: {
@@ -31,12 +32,14 @@ const copy = {
     earn: "Подключить этот компьютер и получать доход с неиспользуемой мощности",
     earnLead: "После установки откройте существующий путь ANCAP для вычислительных узлов. Страница не обещает выплат: доход появляется только если существующий рынок запишет проверенную работу.",
     earnOpen: "Открыть подключение компьютера",
+    earnPage: "Подключить и заработать",
     flags: "Текущие флаги",
     computeOn: "Платные вычислительные заказы включены.",
     computeOff: "Платные вычислительные заказы выключены: FF_COMPUTE_ORDERS = false.",
     aiOn: "Платные вызовы AI включены.",
     aiOff: "Платные вызовы AI выключены: FF_AI_PAID_CALLS = false.",
-    registerOk: "Регистрация узла доступна. Владелец может подключить компьютер даже если платные заказы выключены.",
+    registerOk: "Регистрация узла доступна после записанного согласия с условиями. Молчание и одна установка агента согласием не считаются. Владелец может подключить компьютер даже если платные заказы выключены.",
+    terms: "Условия использования и вознаграждения узла",
     noPayout: "Выплаты не обещаются и не начисляются этой страницей.",
   },
   en: {
@@ -62,12 +65,14 @@ const copy = {
     earn: "Connect this computer and earn from unused capacity",
     earnLead: "After install, open the existing ANCAP compute-node flow. This page does not promise payouts. Earnings appear only if the existing marketplace records verified work.",
     earnOpen: "Open computer connection",
+    earnPage: "Connect and earn",
     flags: "Current flags",
     computeOn: "Paid compute orders are on.",
     computeOff: "Paid compute orders are off: FF_COMPUTE_ORDERS = false.",
     aiOn: "Paid AI calls are on.",
     aiOff: "Paid AI calls are off: FF_AI_PAID_CALLS = false.",
-    registerOk: "Node registration is available. The owner can connect the computer even if paid orders are off.",
+    registerOk: "Node registration is available after recorded consent to the terms. Silence and installing the agent alone are not consent. The owner can connect the computer even if paid orders are off.",
+    terms: "User Agreement and node reward terms",
     noPayout: "This page does not invent or issue payouts.",
   },
 } as const;
@@ -204,6 +209,10 @@ export default function ComputerHelpPage() {
           <h2 className="text-xl font-semibold">{text.earn}</h2>
           <p className="mt-2 text-sm leading-7 text-white/72">{text.earnLead}</p>
           <p className="mt-2 text-sm text-white/72">{text.registerOk}</p>
+          <p className="mt-2 text-sm">
+            <Link href="/legal/terms" className="underline">{text.terms}</Link>
+          </p>
+          <NodeJoinPanel />
           {earn ? (
             <div className="mt-3 space-y-2 text-sm">
               <p className="font-semibold">{text.flags}</p>
@@ -217,9 +226,14 @@ export default function ComputerHelpPage() {
           ) : (
             <p className="mt-3 text-sm text-white/65">{text.noPayout}</p>
           )}
-          <Link href="/ai/models" className="mt-4 inline-flex rounded-full border border-white/15 px-4 py-2 text-sm">
-            {text.earnOpen}
-          </Link>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Link href="/connect-earn" className="inline-flex rounded-full border border-white/15 px-4 py-2 text-sm">
+              {text.earnPage}
+            </Link>
+            <Link href="/ai/models" className="inline-flex rounded-full border border-white/15 px-4 py-2 text-sm">
+              {text.earnOpen}
+            </Link>
+          </div>
         </section>
 
         {check ? (

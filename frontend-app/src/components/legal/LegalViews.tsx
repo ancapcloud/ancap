@@ -191,7 +191,7 @@ export function LegalHubView() {
 
 export function TermsView() {
   const { t } = useLanguage();
-  const sections = Array.from({ length: 21 }, (_, i) => i + 1);
+  const sections = Array.from({ length: 23 }, (_, i) => i + 1);
   return (
     <LegalShell
       kickerClass="border-white/10 bg-white/[0.03]"

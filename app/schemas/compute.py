@@ -9,9 +9,55 @@ Operation = Literal["count", "stats", "lengths", "qwen", "coder", "local"]
 ModelSource = Literal["huggingface", "ollama", "openai"]
 
 
+NODE_TERMS_VERSION = "2026-12-24"
+NODE_CONSENT_CLAUSES = (
+    "unified_system",
+    "spare_capacity",
+    "acp_completed_work",
+    "checked_model_classes",
+    "pause_and_ceiling",
+    "reassembly_opted_in",
+)
+
+
 class Registration(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=64)
+
+
+class NodeConsentAccept(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    terms_version: Literal["2026-12-24"]
+    unified_system: bool = Field(strict=True)
+    spare_capacity: bool = Field(strict=True)
+    acp_completed_work: bool = Field(strict=True)
+    checked_model_classes: bool = Field(strict=True)
+    pause_and_ceiling: bool = Field(strict=True)
+    reassembly_opted_in: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def all_clauses_accepted(self):
+        if not all(getattr(self, clause) is True for clause in NODE_CONSENT_CLAUSES):
+            raise ValueError("Explicit consent to every node clause is required")
+        return self
+
+
+class NodeConsentView(BaseModel):
+    accepted: bool
+    terms_version: str
+    terms_url: str = "/legal/terms"
+    consent_endpoint: str = "/v1/compute/node-consent"
+    silence_is_not_consent: bool = True
+    install_is_not_consent: bool = True
+    required_clauses: list[str] = Field(default_factory=lambda: list(NODE_CONSENT_CLAUSES))
+    accepted_at: datetime | None = None
+    withdrawn_at: datetime | None = None
+    unified_system: bool = False
+    spare_capacity: bool = False
+    acp_completed_work: bool = False
+    checked_model_classes: bool = False
+    pause_and_ceiling: bool = False
+    reassembly_opted_in: bool = False
 
 
 class LocalModel(BaseModel):
@@ -25,14 +71,101 @@ class ModelLoad(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     source: ModelSource
     model: str = Field(min_length=1, max_length=128)
+    license: str | None = Field(default=None, max_length=64)
+    checksum: str | None = Field(default=None, max_length=128)
+    remote_access: bool = Field(default=False, strict=True)
+    reads_personal_files: bool = Field(default=False, strict=True)
+    changes_owner_system: bool = Field(default=False, strict=True)
+    scans_local_network: bool = Field(default=False, strict=True)
 
 
 class ModelLoadView(BaseModel):
     id: UUID
     source: ModelSource
     model: str
-    status: Literal["queued", "running", "ready", "failed"]
+    status: Literal["queued", "running", "ready", "failed", "awaiting_consent"]
     detail: str | None = None
+    checks_passed: bool = False
+    owner_consented: bool = False
+    check_id: UUID | None = None
+    model_class: str | None = None
+    silent_download: bool = False
+
+
+class ModelClassConsent(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    source: ModelSource
+    model: str = Field(min_length=1, max_length=128)
+    model_class: str | None = Field(default=None, max_length=32)
+    accepted: bool = Field(strict=True)
+
+
+class ModelCheckView(BaseModel):
+    id: UUID
+    node_id: UUID
+    source: str
+    model: str
+    model_class: str
+    publisher: str | None = None
+    license: str | None = None
+    checksum: str | None = None
+    source_ok: bool
+    license_ok: bool
+    safety_ok: bool
+    passed: bool
+    detail: str | None = None
+    checked_at: datetime
+    silent_download: bool = False
+    live_model: bool = False
+
+
+class ModelClassConsentView(BaseModel):
+    accepted: bool
+    node_id: UUID
+    source: str
+    model: str
+    model_class: str
+    check: ModelCheckView | None = None
+    load: ModelLoadView | None = None
+    silent_download: bool = False
+    talks_only_to_ancap: bool = True
+
+
+class ModelIntakeView(BaseModel):
+    pending: list[ModelLoadView] = Field(default_factory=list)
+    checks: list[ModelCheckView] = Field(default_factory=list)
+    decisions: list[dict] = Field(default_factory=list)
+    silent_download: bool = False
+    owner_can_refuse: bool = True
+
+
+class LearningCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    source: ModelSource
+    model: str = Field(min_length=1, max_length=128)
+
+
+class LearningView(BaseModel):
+    live_source: str | None = None
+    live_model: str | None = None
+    previous_model: str | None = None
+    candidate_source: str | None = None
+    candidate_model: str | None = None
+    quality: dict | None = None
+    baseline_quality: dict | None = None
+    last_cycle: dict | None = None
+    rolled_out_at: datetime | None = None
+    updated_at: datetime | None = None
+    collected: int | None = None
+    action: str | None = None
+    reads_personal_files: bool = False
+    rewrites_node_agent: bool = False
+    self_propagating_install: bool = False
+    scans_local_network: bool = False
+    scans_owner_files: bool = False
+    talks_only_to_ancap: bool = True
+    silent_download: bool = False
+    coordinator_governed: bool = True
 
 
 class ModelLoadResult(BaseModel):
@@ -84,6 +217,20 @@ class Metrics(BaseModel):
         return self
 
 
+class NodeOwnerControls(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    paused: bool | None = Field(default=None, strict=True)
+    ceiling_cpu_percent: int | None = Field(default=None, ge=1, le=90, strict=True)
+    ceiling_ram_spare_mb: int | None = Field(
+        default=None, ge=128, le=10**7, strict=True
+    )
+    ceiling_jobs_per_day: int | None = Field(default=None, ge=1, le=50, strict=True)
+    ceiling_hour_start: int | None = Field(default=None, ge=0, le=23, strict=True)
+    ceiling_hour_end: int | None = Field(default=None, ge=0, le=23, strict=True)
+    clear_jobs_ceiling: bool = Field(default=False, strict=True)
+    clear_hours: bool = Field(default=False, strict=True)
+
+
 class NodeView(BaseModel):
     daily_limit: int | None = None
     remaining_today: int | None = None
@@ -103,11 +250,70 @@ class NodeView(BaseModel):
     id: UUID
     name: str
     enabled: bool
+    paused: bool = False
+    ceiling_cpu_percent: int = 90
+    ceiling_ram_spare_mb: int = 128
+    ceiling_jobs_per_day: int | None = None
+    ceiling_jobs_remaining: int | None = None
+    ceiling_hour_start: int | None = None
+    ceiling_hour_end: int | None = None
+    talks_only_to_ancap: bool = True
+    does_not_copy_itself: bool = True
+    does_not_scan_local_network: bool = True
+    does_not_change_owner_system: bool = True
     online: bool
+    dropped: bool = False
+    drop_reason: str | None = None
+    in_working_graph: bool = False
+    continues_on_remaining_nodes: bool = True
+    coordinator_available: bool = True
     seen_at: datetime | None
     metrics: Metrics | None
     verified_jobs: int
     estimated_acp: Decimal
+
+
+class ReassemblyNodeView(BaseModel):
+    id: str
+    name: str
+    enabled: bool
+    paused: bool = False
+    dropped: bool = False
+    drop_reason: str | None = None
+    in_working_graph: bool = False
+    continues_on_remaining_nodes: bool = True
+    coordinator_available: bool = True
+
+
+class ReassemblyView(BaseModel):
+    coordinator_available: bool = True
+    assigns_new_work: bool = True
+    continues_on_remaining_nodes: bool = True
+    remaining_nodes: int = 0
+    dropped_nodes: int = 0
+    dropped: list[dict] = Field(default_factory=list)
+    released_jobs: int = 0
+    released_orders: int = 0
+    reserve_status: str | None = None
+    reserve_filled_first: bool = True
+    path_node: str | None = None
+    path: list[str] = Field(default_factory=list)
+    working_ids: list[str] = Field(default_factory=list)
+    nodes: list[ReassemblyNodeView] = Field(default_factory=list)
+    owner_node_dropped: bool = False
+    owner_node_paused: bool = False
+    copies_agent: bool = False
+    hides: bool = False
+    infects: bool = False
+    scans_other_computers: bool = False
+    searches_other_machines: bool = False
+    waiting_pays_acp: bool = False
+    presence_pays_acp: bool = False
+    eur_acp_rate: int = 100
+    compute_payout_owner_percent: int = 95
+    compute_payout_fee_percent: int = 5
+    public_chat_free: bool = True
+    computer_help_free: bool = True
 
 
 class Registered(BaseModel):
@@ -132,6 +338,7 @@ class JobView(BaseModel):
     status: str
     attempts: int
     reward: dict | None
+    result: dict | None = None
 
 
 class Assignment(BaseModel):
@@ -139,6 +346,20 @@ class Assignment(BaseModel):
     lease_id: UUID
     lease_until: datetime
     text: str
+
+
+class HealthReserveView(BaseModel):
+    status: Literal["sufficient", "thin", "unknown"]
+    target: int
+    purposes: dict[str, int]
+    reserved: int
+    remainder: int
+    eligible: int
+    online: int
+    waiting_pays_acp: bool = False
+    takes_busy_owner_machine: bool = False
+    takes_paused_node: bool = False
+    takes_unjoined_computer: bool = False
 
 
 class DemandView(BaseModel):
@@ -165,6 +386,20 @@ class NetworkView(BaseModel):
     my_repeat_acp: Decimal
     my_repeat_workflows: int
     my_unclassified: int
+
+
+class NetworkPublicView(BaseModel):
+    measured: bool
+    online: int
+    idle: int
+    cpu_threads: int
+    gpus: int
+    free_ram_mb: int
+    models: list[str]
+    reserve: Literal["sufficient", "thin", "unknown"]
+    eur_acp_rate: Literal[100] = 100
+    public_chat_free: bool = True
+    computer_help_free: bool = True
 
 
 class Price(BaseModel):

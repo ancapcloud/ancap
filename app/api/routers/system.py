@@ -513,9 +513,15 @@ async def _run_all_jobs(session: DbSession) -> dict:
     from app.services.compute_queue import expire
 
     await expire(session)
+    from app.services.compute_reassembly import coordinator_available, reassemble
+
+    await reassemble(session)
     from app.services.compute_orders import sweep as sweep_compute
 
-    await sweep_compute(session)
+    await sweep_compute(session, live=coordinator_available())
+    from app.services.compute_learning import tick as learning_tick
+
+    compute_learning = await learning_tick(session)
     bridge_rail = await bridge_rail_tick(session)
     try:
         async with session.begin_nested():
@@ -592,6 +598,7 @@ async def _run_all_jobs(session: DbSession) -> dict:
         "acp_utxo_index": utxo_index,
         "acp_explorer_index": explorer_index,
         "chain_scan_warm": chain_scan_warm,
+        "compute_learning": compute_learning,
     }
 
 

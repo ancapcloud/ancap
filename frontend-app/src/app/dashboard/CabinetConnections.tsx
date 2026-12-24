@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
+import { NodeJoinPanel } from "../ai/models/NodeOwnerControls";
 
 type ModelRow = {
   id: string;
@@ -31,6 +32,9 @@ type Item = {
   verified_jobs?: number | null;
   start_command?: string | null;
   details_href?: string | null;
+  dropped?: boolean | null;
+  drop_reason?: string | null;
+  continues_on_remaining_nodes?: boolean | null;
   actions?: string[];
 };
 
@@ -39,6 +43,9 @@ type Payload = {
   ai: Item[];
   empty: boolean;
   accounting_rate: string;
+  continues_on_remaining_nodes?: boolean;
+  coordinator_available?: boolean;
+  remaining_nodes?: number | null;
 };
 
 const copy = {
@@ -70,6 +77,7 @@ const copy = {
     revokeConfirm: "Отозвать доступ этого узла?",
     openModels: "Открыть модели и узлы",
     openHelp: "Помощь с компьютером",
+    openEarn: "Подключить и заработать",
     loadError: "Не удалось загрузить список подключений.",
     actionError: "Не удалось выполнить действие.",
     kinds: {
@@ -87,6 +95,8 @@ const copy = {
       registered_never_seen: "Зарегистрирован, агент ещё не выходил на связь",
       online: "В сети",
       offline: "Нет связи",
+      paused: "Пауза",
+      dropped: "Выпал",
       revoked: "Отключён",
       configured: "Настроено",
       missing_credential: "Нет ключа",
@@ -108,7 +118,10 @@ const copy = {
       "Если отчёт не дошёл, видна только загрузка установщика, без имени компьютера.",
       "Зарегистрированный узел — отдельная запись. Установщик сам узел не регистрирует.",
       "Задержка появляется только после проверки узла. Доход появляется только после оплаченной проверенной работы.",
+      "Если узел выпал или стоит на паузе, система продолжает работу на оставшихся вступивших узлах.",
     ],
+    continues: "Система продолжает работу на оставшихся узлах.",
+    coordinatorDown: "Координатор недоступен. Новая работа не назначается, пока координатор не восстановлен.",
     details: {
       compute_node: "Зарегистрированный вычислительный узел",
       installed_computer: "Установщик завершился, отчёт сохранён. Этот компьютер ещё не зарегистрирован как узел.",
@@ -144,6 +157,7 @@ const copy = {
     revokeConfirm: "Revoke access for this node?",
     openModels: "Open models and nodes",
     openHelp: "Computer help",
+    openEarn: "Connect and earn",
     loadError: "Could not load connected devices and AI.",
     actionError: "Could not complete that action.",
     kinds: {
@@ -161,6 +175,8 @@ const copy = {
       registered_never_seen: "Registered, agent has not checked in",
       online: "Online",
       offline: "Offline",
+      paused: "Paused",
+      dropped: "Dropped",
       revoked: "Revoked",
       configured: "Configured",
       missing_credential: "Credential missing",
@@ -182,7 +198,10 @@ const copy = {
       "If that report never arrived, only the installer download is listed, without a computer name.",
       "A registered node is a separate record. The installer does not register a node by itself.",
       "Latency appears only after a node benchmark. Earnings appear only after paid verified work.",
+      "If a node dropped or is paused, the system continues on the remaining joined nodes.",
     ],
+    continues: "The system continues on the remaining nodes.",
+    coordinatorDown: "The coordinator is unavailable. No new work is assigned until the coordinator is restored.",
     details: {
       compute_node: "Registered compute node",
       installed_computer: "Installer finished and a status report was stored. This computer is not a registered compute node.",
@@ -262,7 +281,7 @@ function ComputerFacts({ row, text, lang }: { row: Item; text: Copy; lang: strin
       <div>{text.latency}: {row.latency_ms == null ? text.unknown : `${row.latency_ms} ms`}</div>
       <div>{text.disk}: {row.disk_free_gb == null ? text.unknown : `${row.disk_free_gb} ${text.gb}`}</div>
       <div>{text.memory}: {memoryLabel(row, text)}</div>
-      <div>{text.earnings}: {row.earned_acp == null ? text.unknown : `${row.earned_acp} ACP`}</div>
+      <div>{text.earnings}: {row.earned_acp == null ? "0.00 ACP" : `${row.earned_acp} ACP`}</div>
       <div>{text.estimated}: {row.estimated_acp == null ? text.unknown : `${row.estimated_acp} ACP`}</div>
       <div className="sm:col-span-2">{text.verified}: {row.verified_jobs == null ? text.unknown : String(row.verified_jobs)}</div>
       <div className="sm:col-span-2">
@@ -309,6 +328,9 @@ function ItemList({
             <span className="text-xs text-white/60">{kindLabel(text, row.kind)}</span>
           </div>
           <p className="mt-1 text-sm text-white/75">{statusLabel(text, row.status)}</p>
+          {row.kind === "compute_node" && (row.status === "dropped" || row.status === "paused" || row.dropped) ? (
+            <p className="mt-1 text-xs text-white/60" role="status">{text.continues}</p>
+          ) : null}
           {detailLabel(text, row) ? <p className="mt-1 text-xs text-white/50">{detailLabel(text, row)}</p> : null}
           {computers && isComputer(row.kind) ? (
             <ComputerFacts row={row} text={text} lang={lang} />
@@ -395,7 +417,14 @@ export function CabinetConnections({ compact = false }: { compact?: boolean }) {
       <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>
         {text.lead}
       </p>
+      <NodeJoinPanel />
       {error ? <p className="mt-3 text-amber-200">{error}</p> : null}
+      {data && data.coordinator_available === false ? (
+        <p className="mt-3 text-sm text-amber-200" role="status">{text.coordinatorDown}</p>
+      ) : null}
+      {data && data.devices.some((row) => row.kind === "compute_node" && (row.status === "dropped" || row.status === "paused" || row.dropped)) ? (
+        <p className="mt-3 text-sm" style={{ color: "var(--text-muted)" }} role="status">{text.continues}</p>
+      ) : null}
       {!data && !error ? <p className="mt-3 text-sm" style={{ color: "var(--text-muted)" }}>…</p> : null}
       {data?.empty ? <p className="mt-3 text-sm" style={{ color: "var(--text-muted)" }}>{text.empty}</p> : null}
       {data && !data.empty ? (
@@ -429,6 +458,9 @@ export function CabinetConnections({ compact = false }: { compact?: boolean }) {
         </Link>
         <Link href="/computer-help" className="rounded-full border border-white/15 px-4 py-2 text-sm">
           {text.openHelp}
+        </Link>
+        <Link href="/connect-earn" className="rounded-full border border-white/15 px-4 py-2 text-sm">
+          {text.openEarn}
         </Link>
         {compact ? (
           <Link href="/dashboard/devices" className="rounded-full border border-white/15 px-4 py-2 text-sm">

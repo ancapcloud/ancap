@@ -1,8 +1,12 @@
 from datetime import timedelta
 from uuid import uuid4
 
+import asyncio
+
 from app.services import compute_queue
 from app.services.compute_pilot import word_counts
+from tests.compute_consent import grant_node_consent
+from tests.compute_isolate import isolate_nodes
 
 
 def test_compute_leases(client, monkeypatch):
@@ -16,7 +20,9 @@ def test_compute_leases(client, monkeypatch):
                 "display_name": "Tester",
             },
         )
-        return {"Authorization": "Bearer " + r.json()["access_token"]}
+        headers = {"Authorization": "Bearer " + r.json()["access_token"]}
+        grant_node_consent(client, headers)
+        return headers
 
     owner = register()
     other = register()
@@ -53,18 +59,40 @@ def test_compute_leases(client, monkeypatch):
         len(rows) == 1 and rows[0]["online"] and rows[0]["metrics"]["gpu_percent"] == 45
     )
     assert "token" not in str(rows)
+    asyncio.run(isolate_nodes([a.rsplit("/", 1)[-1], b.rsplit("/", 1)[-1]]))
+    for url, h in ((a, ha), (b, hb)):
+        resp = client.post(url + "/heartbeat", headers=h, json=data)
+        assert resp.status_code == 204, resp.text
     key = str(uuid4())
     for _ in range(2):
         posted = client.post(jobs, headers=other, json={"request_id": key})
         assert posted.json()["id"] == key
     assert client.get(jobs + "/" + key, headers=owner).status_code == 404
-    first = client.post(a + "/claim", headers=ha).json()
+    claimed = {
+        a: client.post(a + "/claim", headers=ha).json(),
+        b: client.post(b + "/claim", headers=hb).json(),
+    }
+    winners = [path for path, body in claimed.items() if body]
+    assert len(winners) == 1
+    first_path = winners[0]
+    first_headers = ha if first_path == a else hb
+    first = claimed[first_path]
     assert first["id"] == key
-    empty = client.post(b + "/claim", headers=hb)
+    other_path = b if first_path == a else a
+    other_headers = hb if first_path == a else ha
+    empty = client.post(other_path + "/claim", headers=other_headers)
     assert empty.json() is None
     future = compute_queue.now() + timedelta(seconds=65)
     monkeypatch.setattr(compute_queue, "now", lambda: future)
-    second = client.post(b + "/claim", headers=hb).json()
+    retry = {
+        a: client.post(a + "/claim", headers=ha).json(),
+        b: client.post(b + "/claim", headers=hb).json(),
+    }
+    retry_winners = [path for path, body in retry.items() if body]
+    assert len(retry_winners) == 1
+    second_path = retry_winners[0]
+    second_headers = ha if second_path == a else hb
+    second = retry[second_path]
     assert first["lease_id"] != second["lease_id"]
 
     def result(url, h, task, counts):
@@ -74,20 +102,29 @@ def test_compute_leases(client, monkeypatch):
             json={"lease_id": task["lease_id"], "counts": counts},
         )
 
-    stale = result(a, ha, first, word_counts(first["text"]))
+    stale = result(first_path, first_headers, first, word_counts(first["text"]))
     assert stale.status_code == 409
-    wrong = result(b, hb, second, {"bad": 1})
+    wrong = result(second_path, second_headers, second, {"bad": 1})
     assert wrong.json()["status"] == "queued"
-    third = client.post(a + "/claim", headers=ha).json()
+    retry = {
+        a: client.post(a + "/claim", headers=ha).json(),
+        b: client.post(b + "/claim", headers=hb).json(),
+    }
+    third_winners = [path for path, body in retry.items() if body]
+    assert len(third_winners) == 1
+    third_path = third_winners[0]
+    third_headers = ha if third_path == a else hb
+    third = retry[third_path]
     for _ in range(2):
-        accepted = result(a, ha, third, word_counts(third["text"]))
+        accepted = result(third_path, third_headers, third, word_counts(third["text"]))
         assert accepted.json()["reward"] == {
             "estimate_only": True,
             "gross_units": 100,
             "fee_units": 5,
             "net_units": 95,
         }
-    row = client.get(nodes, headers=owner).json()[0]
+    verified_owner = owner if third_path == a else other
+    row = client.get(nodes, headers=verified_owner).json()[0]
     assert row["verified_jobs"] == 1 and row["estimated_acp"] == "0.95"
     denied = client.delete(a, headers=other)
     assert denied.status_code == 404
@@ -110,7 +147,9 @@ def test_agent_tick(client):
 
     if not importlib.util.find_spec("psutil"):
         pytest.skip("Optional node telemetry dependency not installed")
+    grant_node_consent(client)
     registered = client.post("/v1/compute/nodes", json={"name": "local-agent"}).json()
+    asyncio.run(isolate_nodes([registered["id"]]))
     job = client.post("/v1/compute/jobs", json={"request_id": str(uuid4())}).json()
 
     def forward(request):

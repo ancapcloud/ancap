@@ -132,6 +132,9 @@ async def offer(
             require(valid_model_id(model or ""), "Choose a loaded local model")
             require(known(node.metrics, model), "Local model unavailable")
             model = canonical(node.metrics, model)
+            from app.services.compute_internet_models import require_runnable
+
+            await require_runnable(s, node, model)
             node.benchmark = {**(node.benchmark or {}), "model": model}
         require(
             operation not in LOCAL or device(node, operation), "Local model unavailable"
@@ -177,6 +180,10 @@ async def match(
         return None
     if operation == "local" and not model:
         return None
+    from app.services.compute_health_reserve import is_reserved, optional_allowed
+
+    if not await optional_allowed(s):
+        return None
     rows = await s.scalars(
         select(Node).where(
             Node.enabled,
@@ -190,6 +197,7 @@ async def match(
         n
         for n in rows
         if ready(n)
+        and not is_reserved(n)
         and n.metrics["cpu_count"] >= min_threads
         and n.metrics["ram_total_mb"] - n.metrics["ram_used_mb"] >= min_ram_mb
         and (not gpu_only or (operation in LOCAL and device(n, operation) == "gpu"))
@@ -336,9 +344,12 @@ async def buy(s, user, body):
             "Operation mismatch",
         )
         return old
+    from app.services.compute_health_reserve import may_take_optional
+
     require(
         node
         and ready(node)
+        and await may_take_optional(s, node)
         and (not local or device(node, body.operation, body.model))
         and node.price_eur
         and node.benchmark.get("operation", "count") == body.operation
@@ -360,6 +371,7 @@ async def buy(s, user, body):
     (share,) = allocate(
         [QuoteLine(str(node.owner_id), "compute", int(body.confirmed_acp * 100))]
     )
+    window = now() + timedelta(minutes=3)
     order = await s.scalar(
         insert(Order)
         .values(
@@ -368,7 +380,7 @@ async def buy(s, user, body):
             node_id=node.id,
             owner_id=node.owner_id,
             status="queued",
-            deadline=now() + timedelta(minutes=3),
+            deadline=window,
             payload=body.public_text,
             terms={
                 "operation": body.operation,
@@ -392,12 +404,18 @@ async def buy(s, user, body):
                 "fee": share.platform_fee,
                 "price_eur": str(price_for(node)),
                 "fingerprint": fingerprint,
+                "attempts": 1,
+                "tried_nodes": [],
+                "window": window.isoformat(),
             },
         )
         .on_conflict_do_nothing()
         .returning(Order)
     )
     require(order, "Request ID conflict")
+    from app.services.compute_owner import consume_job_slot
+
+    require(consume_job_slot(node), "Node paused or over owner ceiling")
     consume(node)
     await transfer(
         s, order, account, "compute_order", order.id, share.charge, "reserve"
@@ -478,7 +496,96 @@ async def finish(s, order, counts=None, *, approved=False):
     await s.flush()
 
 
-async def sweep(s):
+async def _replacement(s, order, tried):
+    from app.services.compute_dijkstra import choose
+    from app.services.compute_result import MAX_ATTEMPTS
+
+    if int(order.terms.get("attempts") or 1) >= MAX_ATTEMPTS:
+        return None
+    window = order.terms.get("window")
+    limit = datetime.fromisoformat(window) if window else order.deadline
+    if not order.payload or limit <= now():
+        return None
+    charge = Decimal(order.terms["gross"]).scaleb(-2)
+    operation = order.operation
+    model = order.model
+    local = operation in LOCAL
+
+    def fits(node):
+        return (
+            ready(node)
+            and str(node.owner_id) != str(order.buyer_id)
+            and node.price_eur
+            and node.benchmark.get("operation", "count") == operation
+            and (operation == "count" or node.metrics.get("catalog_v2"))
+            and (not local or device(node, operation, model))
+            and (operation != "local" or same_model(node.benchmark.get("model"), model))
+            and eur_to_acp(price_for(node)) == charge
+        )
+
+    return await choose(
+        s, optional=False, exclude=set(tried), require_ready=True, predicate=fits
+    )
+
+
+async def reroute(s, order, *, live: bool = True) -> bool:
+    from app.services.compute_dijkstra import mark_assigned
+    from app.services.compute_owner import consume_job_slot
+    from app.services.compute_result import remember_failure, tried_of
+
+    if not live:
+        return False
+    if order.terms.get("parent") or order.status not in ACTIVE:
+        return False
+    tried = remember_failure(order, order.node_id)
+    winner = await _replacement(s, order, tried)
+    if not winner:
+        return False
+    if not consume_job_slot(winner):
+        return False
+    (share,) = allocate(
+        [QuoteLine(str(winner.owner_id), "compute", int(order.terms["gross"]))]
+    )
+    window = order.terms.get("window")
+    order.node_id = winner.id
+    order.owner_id = winner.owner_id
+    order.status = "queued"
+    order.lease_id = None
+    order.counts = None
+    if window:
+        order.deadline = datetime.fromisoformat(window)
+    order.terms = {
+        **order.terms,
+        "tried_nodes": tried_of(order),
+        "attempts": int(order.terms.get("attempts") or 1) + 1,
+        "net": share.payout,
+        "fee": share.platform_fee,
+        "model": winner.benchmark.get("model") if order.operation == "local" else None,
+        "device": device(winner, order.operation, order.model)
+        if order.operation in LOCAL
+        else None,
+    }
+    consume(winner)
+    mark_assigned(winner)
+    await s.flush()
+    return True
+
+
+async def settle_or_reroute(s, order, counts=None, *, approved=False, live: bool = True):
+    success = approved or (
+        order.operation not in LOCAL
+        and counts is not None
+        and counts == catalog.evaluate(order.operation, order.payload)
+    )
+    if success or order.terms.get("parent") or order.status == "review":
+        await finish(s, order, counts, approved=approved)
+        return
+    if await reroute(s, order, live=live):
+        return
+    await finish(s, order, counts, approved=approved)
+
+
+async def sweep(s, *, live: bool = True):
     await compute_trials.expire(s)
     if await ledger.is_ledger_invariant_halted(s):
         return
@@ -494,12 +601,15 @@ async def sweep(s):
     for order in rows:
         try:
             async with s.begin_nested():
-                await finish(s, order)
+                if order.status == "review":
+                    await finish(s, order)
+                else:
+                    await settle_or_reroute(s, order, live=live)
         except Exception:
             logging.getLogger(__name__).exception("Compute refund failed")
 
 
-async def work(s, node):
+async def work(s, node, *, live: bool = True):
     stamp = now()
     require(
         node.seen_at and node.seen_at > stamp - timedelta(seconds=90),
@@ -512,8 +622,15 @@ async def work(s, node):
     )
     if order:
         if order.deadline <= stamp:
-            await finish(s, order)
+            if live:
+                await settle_or_reroute(s, order)
         elif order.status == "queued":
+            from app.services.compute_owner import owner_allows_work
+
+            if not live:
+                return None
+            if not owner_allows_work(node):
+                return None
             if (
                 not get_settings().ff_compute_orders
                 or not current(node)
@@ -523,7 +640,7 @@ async def work(s, node):
                 )
                 or (order.operation != "count" and not node.metrics.get("catalog_v2"))
             ):
-                await finish(s, order)
+                await settle_or_reroute(s, order)
                 return None
             if order.operation in LOCAL:
                 order.terms = {
@@ -548,9 +665,16 @@ async def work(s, node):
             }
         return None
     if current(node):
+        from app.services.compute_owner import accepts_new_jobs
+
         renew(node, stamp)
-        if node.metrics.get("ai_trial"):
-            return await compute_trials.claim(s, node)
+        if live and node.metrics.get("ai_trial") and accepts_new_jobs(node):
+            from app.services.compute_health_reserve import may_take_optional
+            from app.services.compute_trial_state import active
+
+            assigned = await s.scalar(select(active(node.id)))
+            if assigned or await may_take_optional(s, node):
+                return await compute_trials.claim(s, node)
         return None
     previous = node.benchmark or {}
     if previous.get("challenge") and datetime.fromisoformat(previous["until"]) > stamp:
@@ -647,5 +771,7 @@ async def prove(s, node, key, body):
             order.deadline = stamp + timedelta(hours=48)
             order.status = "submitted" if order.terms.get("parent") else "review"
         else:
-            await finish(s, order, body.counts if order.deadline > stamp else None)
+            await settle_or_reroute(
+                s, order, body.counts if order.deadline > stamp else None
+            )
     return {"status": order.status}

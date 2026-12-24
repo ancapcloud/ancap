@@ -538,6 +538,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     ff_ai_paid_calls: bool = False
     ff_compute_orders: bool = False
+    ff_compute_coordinator: bool = True
     openai_api_key: str = ""
     # Homepage dialog. Marketplace models are preferred; OpenRouter free models
     # remain the fallback when no marketplace listing can answer. The key stays

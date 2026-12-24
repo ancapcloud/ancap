@@ -208,6 +208,11 @@ test("node owner can register, review telemetry and revoke", async ({page})=>{
     if(path.endsWith("/compute/nodes/node")){enabled=false;return route.fulfill({status:204});}
     if(path.endsWith("/compute/jobs"))return ok({id:"sample-test",status:"queued",attempts:0});
     if(path.endsWith("/compute/jobs/sample-test"))return ok({id:"sample-test",status:"verified",attempts:1});
+    if(path.endsWith("/compute/node-consent") || path.endsWith("/compute/node-consent/withdraw")){
+      if(route.request().method()==="POST" && path.endsWith("/withdraw")) return ok({accepted:false,withdrawn_at:"2099-01-01T00:00:00Z"});
+      if(route.request().method()==="POST") return ok({accepted:true,terms_version:"2026-12-24"});
+      return ok({accepted:false,terms_version:"2026-12-24",terms_url:"/legal/terms"});
+    }
     if(path.endsWith("/compute/nodes")){
       if(route.request().method()==="POST"){registered=true;return ok({id:"node",token:"one-time-secret"});}
       return ok(registered?[{id:"node",name:"Desktop",enabled,online:true,verified_jobs:1,estimated_acp:"0.95",
@@ -217,6 +222,15 @@ test("node owner can register, review telemetry and revoke", async ({page})=>{
   });
   await page.goto("/ai/models");
   await page.getByRole("heading", { name: "My compute nodes" }).click();
+  await expect(page.getByRole("button",{name:"Register",exact:true})).toBeDisabled();
+  await page.getByLabel("The node joins the unified ANCAP system.").check();
+  await page.getByLabel("ANCAP may use spare capacity of this node within my ceiling.").check();
+  await page.getByLabel("ACP is paid only for completed useful work. Income is not guaranteed.").check();
+  await page.getByLabel("Internet models need source, license, safety checks, and my consent for that model class.").check();
+  await page.getByLabel("I can pause the node and set a ceiling.").check();
+  await page.getByLabel("Reassembly uses only nodes whose owners still consented.").check();
+  await page.getByRole("button",{name:"Record consent"}).click();
+  await expect(page.getByText("Consent recorded. You can register a node.")).toBeVisible();
   await page.getByLabel("Node name").fill("Desktop");
   await page.getByRole("button",{name:"Register",exact:true}).click();
   await expect(page.getByText(/ANCAP_NODE_TOKEN=one-time-secret/)).toBeVisible();

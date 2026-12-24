@@ -10,6 +10,8 @@ from app.db.session import SessionLocal
 from app.services import compute_orders as orders
 from app.services import ledger
 from app.services.compute_pilot import word_counts
+from tests.compute_consent import grant_node_consent
+from tests.compute_reserve import fill_health_reserve
 
 
 def test_compute_trading(client, monkeypatch):
@@ -25,8 +27,11 @@ def test_compute_trading(client, monkeypatch):
                 "display_name": "Owner",
             },
         )
-        return {"Authorization": "Bearer " + resp.json()["access_token"]}
+        headers = {"Authorization": "Bearer " + resp.json()["access_token"]}
+        grant_node_consent(client, headers)
+        return headers
 
+    fleet = fill_health_reserve(client)
     buyer = user()
     seller = user()
 
@@ -81,6 +86,7 @@ def test_compute_trading(client, monkeypatch):
         return word_counts(job["text"])
 
     def match(maximum="1"):
+        fleet.beat(client)
         return client.get(base + "/match?max_eur=" + maximum, headers=buyer).json()
 
     monkeypatch.setattr(get_settings(), "ff_compute_orders", False)
@@ -111,15 +117,19 @@ def test_compute_trading(client, monkeypatch):
     )
     heartbeat({**metrics, "cpu_percent": 40})
     assert Decimal(match("0.06")["price_eur"]) == Decimal("0.06")
+    fleet.beat(client)
     report = client.get(base + "/network", headers=buyer).json()
+    fleet.beat(client)
     assert (
         client.get(base + "/match?max_eur=1&min_threads=5", headers=buyer).json()
         is None
     )
+    fleet.beat(client)
     assert (
         client.get(base + "/match?max_eur=1&min_ram_mb=8192", headers=buyer).json()
         is None
     )
+    fleet.beat(client)
     assert (
         client.get(base + "/match?max_eur=1&gpu_only=true", headers=buyer).json()
         is None
@@ -150,6 +160,7 @@ def test_compute_trading(client, monkeypatch):
         assert listed.status_code == 204 and match()["node_id"] == expected
     revoked = client.delete(second_path, headers=seller)
     assert revoked.status_code == 204 and match()["node_id"] == key
+    fleet.beat(client)
     assert client.get(base + "/match?max_eur=1", headers=seller).json() is None
     heartbeat({**metrics, "cpu_percent": 95})
     assert match() is None
@@ -190,6 +201,7 @@ def test_compute_trading(client, monkeypatch):
     }
 
     def buy(**kwargs):
+        fleet.beat(client)
         return client.post(base + "/orders", headers=buyer, json={**body, **kwargs})
 
     rejected = buy(confirmed_acp="1")
@@ -248,6 +260,7 @@ def test_compute_trading(client, monkeypatch):
         )
         assert granted.status_code == 204
         assert match() is None
+        fleet.beat(client)
         candidate = client.get(
             base + "/match?max_eur=1&operation=" + kind, headers=buyer
         ).json()
@@ -286,6 +299,7 @@ def test_compute_trading(client, monkeypatch):
         ("balanced", key),
         ("reliability", key),
     ):
+        fleet.beat(client)
         selected = client.get(base + "/match?max_eur=1&policy=" + policy, headers=buyer)
         assert selected.json()["node_id"] == chosen
     removed = client.delete(third_path, headers=seller)
