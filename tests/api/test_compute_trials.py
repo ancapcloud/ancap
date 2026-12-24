@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from app.services.compute_pilot import word_counts
 from app.services.compute_trials import reference
+from tests.compute_consent import grant_node_consent
 
 
 def test_two_shard_trial(client, monkeypatch):
@@ -19,7 +20,9 @@ def test_two_shard_trial(client, monkeypatch):
                 "display_name": "Tester",
             },
         )
-        return {"Authorization": "Bearer " + r.json()["access_token"]}
+        headers = {"Authorization": "Bearer " + r.json()["access_token"]}
+        grant_node_consent(client, headers)
+        return headers
 
     a, b = user(), user()
 

@@ -10,6 +10,7 @@ from app.db.session import SessionLocal
 from app.services import compute_orders as orders
 from app.services import ledger
 from app.services.compute_pilot import word_counts
+from tests.compute_consent import grant_node_consent
 
 
 def test_compute_trading(client, monkeypatch):
@@ -25,7 +26,9 @@ def test_compute_trading(client, monkeypatch):
                 "display_name": "Owner",
             },
         )
-        return {"Authorization": "Bearer " + resp.json()["access_token"]}
+        headers = {"Authorization": "Bearer " + resp.json()["access_token"]}
+        grant_node_consent(client, headers)
+        return headers
 
     buyer = user()
     seller = user()

@@ -24,6 +24,8 @@ from app.schemas.compute import (
     ModelLoadResult,
     ModelLoadView,
     NetworkView,
+    NodeConsentAccept,
+    NodeConsentView,
     NodeView,
     Operation,
     OrderView,
@@ -39,6 +41,7 @@ from app.schemas.compute import (
 )
 from sqlalchemy import select
 
+from app.services import compute_consent
 from app.services import compute_models as models
 from app.services import compute_orders as orders
 from app.services import compute_queue as queue
@@ -54,6 +57,41 @@ async def require_compute_node_auth(
     x_node_token: str = Header(min_length=30, max_length=128),
 ):
     return await queue.authenticate(session, node_id, x_node_token)
+
+
+@router.get("/node-consent", response_model=NodeConsentView)
+async def read_node_consent(
+    session: DbSession, response: Response, user: str = Depends(require_auth)
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    return compute_consent.view(await compute_consent.current(session, user))
+
+
+@router.post("/node-consent", response_model=NodeConsentView)
+async def accept_node_consent(
+    body: NodeConsentAccept,
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    await enforce_rate_limit(
+        key=f"node-consent:{user}", limit=10, window_seconds=60
+    )
+    return await compute_consent.accept(session, user, body)
+
+
+@router.post("/node-consent/withdraw", response_model=NodeConsentView)
+async def withdraw_node_consent(
+    session: CommittedDbSession,
+    response: Response,
+    user: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    await enforce_rate_limit(
+        key=f"node-consent-withdraw:{user}", limit=10, window_seconds=60
+    )
+    return await compute_consent.withdraw(session, user)
 
 
 @router.post("/nodes", response_model=Registered, status_code=201)

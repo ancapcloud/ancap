@@ -17,6 +17,7 @@ describe("cabinet connections view", () => {
     expect(source).toContain("unknown");
     expect(source).toContain("неизвестно");
     expect(source).toContain("/compute/nodes/");
+    expect(source).toContain("NodeConsent");
     expect(source).toContain("Copy start command");
     expect(page).toContain("CabinetConnections");
     expect(dashboard).toContain("CabinetConnections");

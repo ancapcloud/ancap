@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
+import { NodeConsent } from "../ai/models/NodeConsent";
 
 type ModelRow = {
   id: string;
@@ -395,6 +396,7 @@ export function CabinetConnections({ compact = false }: { compact?: boolean }) {
       <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>
         {text.lead}
       </p>
+      <NodeConsent />
       {error ? <p className="mt-3 text-amber-200">{error}</p> : null}
       {!data && !error ? <p className="mt-3 text-sm" style={{ color: "var(--text-muted)" }}>…</p> : null}
       {data?.empty ? <p className="mt-3 text-sm" style={{ color: "var(--text-muted)" }}>{text.empty}</p> : null}

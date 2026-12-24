@@ -1,6 +1,6 @@
 # ANCAP client legal notices
 
-Last updated: 2026-09-28
+Last updated: 2026-12-24
 
 These documents mirror the live client-facing pages on [ancap.cloud](https://ancap.cloud).
 They are software-product terms for the ANCAP platform operator of ancap.cloud.
@@ -58,6 +58,7 @@ Publish formal company name, registered office, registration number, and tax ide
 - Governing law / disputes / mandatory consumer rights
 - Risk disclosure (AI, wallet, bridge, regulatory)
 - Payments & refunds review path
+- Compute-node rules and node reward terms (recorded consent, spare capacity, ACP for completed work, no infection or hidden agents)
 
 ## Related docs
 

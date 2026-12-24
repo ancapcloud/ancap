@@ -9,9 +9,55 @@ Operation = Literal["count", "stats", "lengths", "qwen", "coder", "local"]
 ModelSource = Literal["huggingface", "ollama", "openai"]
 
 
+NODE_TERMS_VERSION = "2026-12-24"
+NODE_CONSENT_CLAUSES = (
+    "unified_system",
+    "spare_capacity",
+    "acp_completed_work",
+    "checked_model_classes",
+    "pause_and_ceiling",
+    "reassembly_opted_in",
+)
+
+
 class Registration(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=64)
+
+
+class NodeConsentAccept(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    terms_version: Literal["2026-12-24"]
+    unified_system: bool = Field(strict=True)
+    spare_capacity: bool = Field(strict=True)
+    acp_completed_work: bool = Field(strict=True)
+    checked_model_classes: bool = Field(strict=True)
+    pause_and_ceiling: bool = Field(strict=True)
+    reassembly_opted_in: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def all_clauses_accepted(self):
+        if not all(getattr(self, clause) is True for clause in NODE_CONSENT_CLAUSES):
+            raise ValueError("Explicit consent to every node clause is required")
+        return self
+
+
+class NodeConsentView(BaseModel):
+    accepted: bool
+    terms_version: str
+    terms_url: str = "/legal/terms"
+    consent_endpoint: str = "/v1/compute/node-consent"
+    silence_is_not_consent: bool = True
+    install_is_not_consent: bool = True
+    required_clauses: list[str] = Field(default_factory=lambda: list(NODE_CONSENT_CLAUSES))
+    accepted_at: datetime | None = None
+    withdrawn_at: datetime | None = None
+    unified_system: bool = False
+    spare_capacity: bool = False
+    acp_completed_work: bool = False
+    checked_model_classes: bool = False
+    pause_and_ceiling: bool = False
+    reassembly_opted_in: bool = False
 
 
 class LocalModel(BaseModel):
