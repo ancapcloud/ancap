@@ -397,7 +397,6 @@ async def decide(session, owner_id: str, node: ComputeNode, body) -> dict:
             check_id=str(check.id),
             model_class=model_class,
         )
-        loads = _loads(node)
     else:
         _save_loads(node, loads)
     await session.flush()
