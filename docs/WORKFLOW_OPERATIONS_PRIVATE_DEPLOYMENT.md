@@ -49,5 +49,11 @@ remain until their owner deletes them; database backups have a separate policy.
 Delivery claims persist before network calls. An interrupted/uncertain delivery is
 not automatically retried: first check the recipient, then explicitly retry in Studio.
 Pausing a schedule prevents future enqueues; cancel an already queued operation
-separately. Completed steps remain billable. Degraded model fallback refunds the
+separately. The scheduler quotes against the remaining ACP allowance for the UTC
+calendar month. It pauses if that allowance is exhausted or the quote will not fit.
+The worker checks the actual step price again before reserving credits or invoking
+a model; a monthly-limit failure marks that run failed and pauses future enqueues.
+Paused schedules do not automatically resume at the next month boundary; the
+owner must enable them again. Completed steps remain billable; provider invoices
+are separate from ACP limits. Degraded model fallback refunds the
 current reserved step and cannot be automatically delivered.
