@@ -933,6 +933,7 @@ export function WorkflowStudio() {
                     setStepModels([""]);
                     setExtraInputs({});
                     setTask("");
+                    setAssets("");
                     setReportLanguage(lang);
                     setRequireReview(true);
                     setVersion(1);
@@ -1002,11 +1003,13 @@ export function WorkflowStudio() {
                       className={`${field} flex-1`}
                       value={slug}
                       disabled={!isOwner}
-                      onChange={(e) =>
-                        setSteps((s) =>
-                          s.map((v, j) => (j === i ? e.target.value : v)),
-                        )
-                      }
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        if (next === slug) return;
+                        setSteps((s) => s.map((v, j) => j === i ? next : v));
+                        // Imported inputs belong to the old template, not this position.
+                        setStepInputs((values) => values.map((v, j) => j === i ? {} : v));
+                      }}
                     >
                       {catalog.map((t) => (
                         <option key={t.slug} value={t.slug}>
@@ -1052,6 +1055,16 @@ export function WorkflowStudio() {
                     <StepModel choices={offers} connections={data.connections} index={i}
                       disabled={!isOwner} value={stepModels[i] || ""}
                       update={(id) => setStepModels(values => values.map((v, j) => j === i ? id : v))} />
+                    {isOwner && Object.keys(stepInputs[i] || {}).length > 0 && (
+                      <details className="w-full text-sm">
+                        <summary className="cursor-pointer">{c.stepOverrides} {i + 1}</summary>
+                        <p className="my-2 text-xs text-[var(--text-muted)]">{c.stepOverridesNote}</p>
+                        <pre className="whitespace-pre-wrap break-all rounded border border-[var(--border)] p-2 text-xs">{JSON.stringify(stepInputs[i], null, 2)}</pre>
+                        <button className={button} disabled={busy} onClick={() =>
+                          setStepInputs(values => values.map((v, j) => j === i ? {} : v))
+                        }>{c.clearStepOverrides} {i + 1}</button>
+                      </details>
+                    )}
                   </li>
                 ))}
               </ol>
