@@ -1,12 +1,12 @@
 """Add foreign keys already declared on models but missing from earlier migrations.
 
-Revision ID: 124_missing_model_foreign_keys
+Revision ID: 126_missing_model_foreign_keys
 Revises: 123_home_chat_guest_cookie
 """
 
 from alembic import op
 
-revision = "124_missing_model_foreign_keys"
+revision = "126_missing_model_foreign_keys"
 down_revision = "123_home_chat_guest_cookie"
 branch_labels = None
 depends_on = None
