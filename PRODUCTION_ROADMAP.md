@@ -1,6 +1,6 @@
 ## Node terms and recorded consent — 2026-12-24
 
-[~] After merge, apply migration `124_compute_node_consent` after `123_home_chat_guest_cookie`, then deploy API and frontend together. Confirm `/legal/terms` shows node rules and reward terms, a signed-in owner must record consent before `POST /v1/compute/nodes`, and `/ai/models`, `/dashboard/devices`, and `/computer-help` show the terms before join. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 2-9 stay unimplemented.
+[~] After merge, apply migrations through `127_merge_node_consent_fk`. That head joins `124_compute_node_consent` and master `126_missing_model_foreign_keys`, both of which revise `123_home_chat_guest_cookie`. Then deploy API and frontend together. Confirm `/legal/terms` shows node rules and reward terms, a signed-in owner must record consent before `POST /v1/compute/nodes`, and `/ai/models`, `/dashboard/devices`, and `/computer-help` show the terms before join. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 2-9 stay unimplemented.
 
 ## Cabinet devices and AI — 2026-12-23
 
