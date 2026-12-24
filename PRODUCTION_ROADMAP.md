@@ -1,3 +1,7 @@
+## Dijkstra job routing — 2026-12-24
+
+[~] After merge, apply migration `128_compute_dijkstra_load` after `127_compute_health_reserve`, then deploy the API. Confirm a free joined node inside the owner ceiling receives the Dijkstra path, a paused or over-ceiling node does not, two queued jobs go to different free nodes after load updates, and a thin health reserve still blocks new optional jobs. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 5-9 stay unimplemented.
+
 ## Health reserve — 2026-12-24
 
 [~] After merge, apply migration `129_compute_health_reserve` after `128_compute_node_owner_controls`, then deploy the API. Confirm `GET /v1/compute/health-reserve` reports thin until five joined spare nodes are held, new paid matches and provider answers wait while the reserve is thin, a reserved node can still take a queue job, a busy or paused node is not reserved, and waiting in reserve does not pay ACP. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 4-9 stay unimplemented.

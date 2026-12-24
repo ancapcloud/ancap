@@ -1,3 +1,7 @@
+## Dijkstra job routing — 2026-12-24
+
+[x] Stage 4 builds a graph only from joined nodes that are free, not paused, and inside the owner ceiling. Edge weights are non-negative delay, load, and failures. The coordinator chooses the path with Dijkstra. After assignment the node load is updated and the next path is recomputed so one free node does not take the whole queue. The health reserve stays first. A*, Bellman-Ford, OSPF, IS-IS, BGP, and ant colony are not used. Stages 5-9 are not in this change. Do not merge or deploy until asked.
+
 ## Health reserve — 2026-12-24
 
 [x] Stage 3 reserves joined spare capacity before user answers and paid jobs. The reserve covers health checks, the queue, fallback answers, rerouting a dropped node, and burst headroom. If the reserve is thin, more spare capacity is taken from joined nodes and new optional jobs are not taken. Reserve is not taken from a busy owner machine, a paused node, or a computer that did not join. Heartbeat, node readiness, and the Compute queue are reused. Waiting in reserve is not paid. Stages 4-9 are not in this change. Do not merge or deploy until asked.

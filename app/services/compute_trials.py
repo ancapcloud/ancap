@@ -6,7 +6,6 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import or_, select, update
 
-from app.db.models import ComputeNode as Node
 from app.db.models import ComputeTrial as Trial
 from app.services.compute_clock import now
 
@@ -20,38 +19,31 @@ def reference():
 
 
 async def start(s, user):
-    from app.services.compute_health_reserve import is_reserved, optional_allowed
-    from app.services.compute_status import idle, ready
+    from app.services.compute_health_reserve import optional_allowed
 
     if not await optional_allowed(s):
         raise HTTPException(409, "Health reserve is thin")
+    from app.services.compute_dijkstra import choose, mark_assigned
+
     pair = []
     for _ in range(2):
-        query = select(Node).where(
-            Node.enabled,
-            Node.metrics["ai_trial"].as_boolean().is_(True),
-            Node.price_eur.is_(None),
-            Node.seen_at > now() - timedelta(seconds=90),
-            idle(),
+        owner_block = pair[0].owner_id if pair else None
+        chosen = await choose(
+            s,
+            optional=True,
+            exclude={str(pair[0].id)} if pair else None,
+            require_ready=True,
+            predicate=lambda node, owner_block=owner_block: (
+                bool((node.metrics or {}).get("ai_trial"))
+                and node.price_eur is None
+                and (owner_block is None or node.owner_id != owner_block)
+            ),
         )
-        if pair:
-            query = query.where(Node.owner_id != pair[0].owner_id)
-        candidates = await s.scalars(query.order_by(Node.seen_at.desc(), Node.id))
-        chosen = None
-        for candidate in candidates:
-            if not ready(candidate) or is_reserved(candidate):
-                continue
-            row = await s.scalar(
-                query.where(Node.id == candidate.id)
-                .with_for_update(skip_locked=True)
-                .execution_options(populate_existing=True)
-            )
-            if row and ready(row) and not is_reserved(row):
-                chosen = row
-                break
         if not chosen:
             break
         pair.append(chosen)
+        mark_assigned(chosen)
+        await s.flush()
     if len(pair) != 2:
         raise HTTPException(409, "Two opted-in workers with different owners required")
     from app.services.compute_owner import consume_job_slot
