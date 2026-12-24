@@ -47,7 +47,13 @@ def test_metrics_keep_valid_local_models():
 
 def test_load_queue_and_local_device():
     node = SimpleNamespace(benchmark={}, metrics={"models": []})
-    load = request_load(node, "ollama", "llama3.2:latest")
+    load = request_load(
+        node,
+        "ollama",
+        "llama3.2:latest",
+        checks_passed=True,
+        owner_consented=True,
+    )
     assert load["status"] == "queued"
     claimed = claim_load(node)
     assert claimed["id"] == load["id"] and claimed["status"] == "running"

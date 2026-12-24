@@ -1,3 +1,7 @@
+## Governed learning and checked models — 2026-12-24
+
+[~] After merge, apply migration `133_compute_learning_models` after `132_connect_earn_setup`, then deploy API and frontend together. Confirm an internet model is not claimed until source, license, and safety checks pass and the owner opts in, a failed check is recorded and does not become the live model, the owner can refuse, and `/v1/system/jobs/tick` runs the coordinator learning cycle. Public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Stage 9 stays unimplemented.
+
 ## Connect and earn page — 2026-12-24
 
 [~] After merge, apply migration `132_connect_earn_setup` after `131_compute_job_result`, then deploy API and frontend together. Confirm `/connect-earn` shows honest rates, a signed-in owner with recorded consent receives one setup command, the page shows only recorded ACP, pause and ceiling work on that page, and join without consent fails. Public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Compute payout stays 95/5. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Stages 8-9 stay unimplemented.
