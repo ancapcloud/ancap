@@ -58,11 +58,27 @@ def test_any_local_model_load_and_match(client, monkeypatch):
     queued = client.post(
         path + "/models",
         headers=seller,
-        json={"source": "huggingface", "model": "org/custom-model"},
+        json={
+            "source": "huggingface",
+            "model": "org/custom-model",
+            "license": "Apache-2.0",
+        },
     )
     assert queued.status_code == 200, queued.text
     load = queued.json()
-    assert load["status"] == "queued"
+    assert load["status"] == "awaiting_consent"
+    blocked = client.post(path + "/models/claim", headers=node_headers)
+    assert blocked.json() is None
+    accepted = client.post(
+        path + "/model-class-consent",
+        headers=seller,
+        json={
+            "source": "huggingface",
+            "model": "org/custom-model",
+            "accepted": True,
+        },
+    )
+    assert accepted.status_code == 200, accepted.text
     claimed = client.post(path + "/models/claim", headers=node_headers)
     assert claimed.json()["id"] == load["id"]
     ready = client.post(

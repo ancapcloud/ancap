@@ -1,3 +1,7 @@
+## Governed learning and checked models — 2026-12-24
+
+[x] Stage 8 keeps continuous learning under coordinator governance: collect completed opted-in job outcomes, measure quality, compare a candidate, roll out only after checks, and roll back on regression. A model from the internet is not used until source, license, and safety checks pass. The check result is recorded. A failed check does not become the live model. The node owner must explicitly opt in before that node downloads or runs a new model, and can refuse. The node talks only to ANCAP. There is no self-propagating install and no scanning of the owner's files or local network. The node agent does not rewrite itself. Stage 1 model-class consent is checked here. Stage 9 is not in this change. Do not merge or deploy until asked.
+
 ## Connect and earn page — 2026-12-24
 
 [x] Stage 7 adds the public `/connect-earn` page. After recorded consent, a signed-in owner gets one setup command that installs the agent, registers the node, and stores the token only on that computer. The page shows only recorded ACP, never estimated or invented payouts. The owner can set the spare-capacity ceiling and pause from this page with the stage 2 controls. Join still requires stage 1 consent. Links go from `/computer-help`, `/ai/models`, and `/dashboard/devices`. Public chat and computer help stay free. The rate stays 1 EUR = 100 ACP. Compute payout stays 95/5. Presence and waiting in reserve are not paid. Stages 8-9 are not in this change. Do not merge or deploy until asked.

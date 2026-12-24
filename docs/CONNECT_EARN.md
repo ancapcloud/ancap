@@ -24,6 +24,13 @@ The owner can pause the node and set the spare-capacity ceiling on
 `/connect-earn` with `POST /v1/compute/nodes/{id}/controls`. While paused, new
 jobs do not arrive.
 
+## Checked models
+
+A new internet model is not downloaded or run on the node until source, license,
+and safety checks pass and the owner opts in for that model class. The owner can
+refuse. Check results are recorded. A failed check does not become the live
+model. Learning stays under coordinator control.
+
 ## Earnings
 
 The page reads `earned_acp` and recorded marketplace payouts. If nothing is

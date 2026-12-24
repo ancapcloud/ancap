@@ -71,14 +71,101 @@ class ModelLoad(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     source: ModelSource
     model: str = Field(min_length=1, max_length=128)
+    license: str | None = Field(default=None, max_length=64)
+    checksum: str | None = Field(default=None, max_length=128)
+    remote_access: bool = Field(default=False, strict=True)
+    reads_personal_files: bool = Field(default=False, strict=True)
+    changes_owner_system: bool = Field(default=False, strict=True)
+    scans_local_network: bool = Field(default=False, strict=True)
 
 
 class ModelLoadView(BaseModel):
     id: UUID
     source: ModelSource
     model: str
-    status: Literal["queued", "running", "ready", "failed"]
+    status: Literal["queued", "running", "ready", "failed", "awaiting_consent"]
     detail: str | None = None
+    checks_passed: bool = False
+    owner_consented: bool = False
+    check_id: UUID | None = None
+    model_class: str | None = None
+    silent_download: bool = False
+
+
+class ModelClassConsent(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    source: ModelSource
+    model: str = Field(min_length=1, max_length=128)
+    model_class: str | None = Field(default=None, max_length=32)
+    accepted: bool = Field(strict=True)
+
+
+class ModelCheckView(BaseModel):
+    id: UUID
+    node_id: UUID
+    source: str
+    model: str
+    model_class: str
+    publisher: str | None = None
+    license: str | None = None
+    checksum: str | None = None
+    source_ok: bool
+    license_ok: bool
+    safety_ok: bool
+    passed: bool
+    detail: str | None = None
+    checked_at: datetime
+    silent_download: bool = False
+    live_model: bool = False
+
+
+class ModelClassConsentView(BaseModel):
+    accepted: bool
+    node_id: UUID
+    source: str
+    model: str
+    model_class: str
+    check: ModelCheckView | None = None
+    load: ModelLoadView | None = None
+    silent_download: bool = False
+    talks_only_to_ancap: bool = True
+
+
+class ModelIntakeView(BaseModel):
+    pending: list[ModelLoadView] = Field(default_factory=list)
+    checks: list[ModelCheckView] = Field(default_factory=list)
+    decisions: list[dict] = Field(default_factory=list)
+    silent_download: bool = False
+    owner_can_refuse: bool = True
+
+
+class LearningCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    source: ModelSource
+    model: str = Field(min_length=1, max_length=128)
+
+
+class LearningView(BaseModel):
+    live_source: str | None = None
+    live_model: str | None = None
+    previous_model: str | None = None
+    candidate_source: str | None = None
+    candidate_model: str | None = None
+    quality: dict | None = None
+    baseline_quality: dict | None = None
+    last_cycle: dict | None = None
+    rolled_out_at: datetime | None = None
+    updated_at: datetime | None = None
+    collected: int | None = None
+    action: str | None = None
+    reads_personal_files: bool = False
+    rewrites_node_agent: bool = False
+    self_propagating_install: bool = False
+    scans_local_network: bool = False
+    scans_owner_files: bool = False
+    talks_only_to_ancap: bool = True
+    silent_download: bool = False
+    coordinator_governed: bool = True
 
 
 class ModelLoadResult(BaseModel):

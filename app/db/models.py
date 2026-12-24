@@ -4131,6 +4131,84 @@ class ComputeNodeConsent(Base):
     withdrawn_at = Column(DateTime(timezone=True))
 
 
+class ComputeModelCheck(Base):
+    __tablename__ = "compute_model_checks"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    owner_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False, index=True)
+    node_id = Column(
+        UUID(as_uuid=False), ForeignKey("compute_nodes.id"), nullable=False, index=True
+    )
+    source = Column(String(32), nullable=False)
+    model = Column(String(128), nullable=False)
+    model_class = Column(String(32), nullable=False)
+    publisher = Column(String(80))
+    license = Column(String(64))
+    checksum = Column(String(128))
+    source_ok = Column(Boolean, nullable=False)
+    license_ok = Column(Boolean, nullable=False)
+    safety_ok = Column(Boolean, nullable=False)
+    passed = Column(Boolean, nullable=False)
+    detail = Column(String(180))
+    checked_at = Column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        Index("ix_compute_model_checks_source_model", "source", "model"),
+    )
+
+
+class ComputeModelClassConsent(Base):
+    __tablename__ = "compute_model_class_consents"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    owner_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False, index=True)
+    node_id = Column(UUID(as_uuid=False), ForeignKey("compute_nodes.id"), nullable=False)
+    model_class = Column(String(32), nullable=False)
+    source = Column(String(32), nullable=False)
+    model = Column(String(128), nullable=False)
+    accepted = Column(Boolean, nullable=False)
+    decided_at = Column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        UniqueConstraint(
+            "node_id",
+            "source",
+            "model",
+            name="uq_compute_model_class_consents_node_model",
+        ),
+    )
+
+
+class ComputeLearningState(Base):
+    __tablename__ = "compute_learning_states"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    live_source = Column(String(32))
+    live_model = Column(String(128))
+    previous_source = Column(String(32))
+    previous_model = Column(String(128))
+    candidate_source = Column(String(32))
+    candidate_model = Column(String(128))
+    quality = Column(JSONB)
+    baseline_quality = Column(JSONB)
+    last_cycle = Column(JSONB)
+    rolled_out_at = Column(DateTime(timezone=True))
+    updated_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class ComputeLearningOutcome(Base):
+    __tablename__ = "compute_learning_outcomes"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    kind = Column(String(16), nullable=False)
+    ref_id = Column(UUID(as_uuid=False), nullable=False)
+    success = Column(Boolean, nullable=False)
+    refused = Column(Boolean, nullable=False)
+    repeated = Column(Boolean, nullable=False)
+    latency_ms = Column(Integer)
+    model = Column(String(128))
+    collected_at = Column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        UniqueConstraint(
+            "kind", "ref_id", name="uq_compute_learning_outcomes_kind_ref"
+        ),
+    )
+
+
 class ComputeNodeSetup(Base):
     __tablename__ = "compute_node_setups"
     id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)

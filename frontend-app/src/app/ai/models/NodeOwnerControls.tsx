@@ -5,6 +5,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
 import { NodeConsent } from "./NodeConsent";
+import { NodeModelClassConsent } from "./NodeModelClassConsent";
 
 export type OwnerNode = {
   id: string;
@@ -360,6 +361,12 @@ export function NodeJoinPanel() {
           <strong>{node.name}</strong>
           {node.paused ? <span> · {t.pause}</span> : null}
           <NodeControls node={node} onChanged={() => setVersion((n) => n + 1)} />
+          {node.enabled ? (
+            <NodeModelClassConsent
+              nodeId={node.id}
+              onChanged={() => setVersion((n) => n + 1)}
+            />
+          ) : null}
         </div>
       ))}
       {error ? <p role="alert">{t.register}</p> : null}

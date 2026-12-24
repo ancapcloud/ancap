@@ -516,6 +516,9 @@ async def _run_all_jobs(session: DbSession) -> dict:
     from app.services.compute_orders import sweep as sweep_compute
 
     await sweep_compute(session)
+    from app.services.compute_learning import tick as learning_tick
+
+    compute_learning = await learning_tick(session)
     bridge_rail = await bridge_rail_tick(session)
     try:
         async with session.begin_nested():
@@ -592,6 +595,7 @@ async def _run_all_jobs(session: DbSession) -> dict:
         "acp_utxo_index": utxo_index,
         "acp_explorer_index": explorer_index,
         "chain_scan_warm": chain_scan_warm,
+        "compute_learning": compute_learning,
     }
 
 
