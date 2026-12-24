@@ -130,6 +130,20 @@ class Metrics(BaseModel):
         return self
 
 
+class NodeOwnerControls(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    paused: bool | None = Field(default=None, strict=True)
+    ceiling_cpu_percent: int | None = Field(default=None, ge=1, le=90, strict=True)
+    ceiling_ram_spare_mb: int | None = Field(
+        default=None, ge=128, le=10**7, strict=True
+    )
+    ceiling_jobs_per_day: int | None = Field(default=None, ge=1, le=50, strict=True)
+    ceiling_hour_start: int | None = Field(default=None, ge=0, le=23, strict=True)
+    ceiling_hour_end: int | None = Field(default=None, ge=0, le=23, strict=True)
+    clear_jobs_ceiling: bool = Field(default=False, strict=True)
+    clear_hours: bool = Field(default=False, strict=True)
+
+
 class NodeView(BaseModel):
     daily_limit: int | None = None
     remaining_today: int | None = None
@@ -149,6 +163,17 @@ class NodeView(BaseModel):
     id: UUID
     name: str
     enabled: bool
+    paused: bool = False
+    ceiling_cpu_percent: int = 90
+    ceiling_ram_spare_mb: int = 128
+    ceiling_jobs_per_day: int | None = None
+    ceiling_jobs_remaining: int | None = None
+    ceiling_hour_start: int | None = None
+    ceiling_hour_end: int | None = None
+    talks_only_to_ancap: bool = True
+    does_not_copy_itself: bool = True
+    does_not_scan_local_network: bool = True
+    does_not_change_owner_system: bool = True
     online: bool
     seen_at: datetime | None
     metrics: Metrics | None

@@ -398,6 +398,9 @@ async def buy(s, user, body):
         .returning(Order)
     )
     require(order, "Request ID conflict")
+    from app.services.compute_owner import consume_job_slot
+
+    require(consume_job_slot(node), "Node paused or over owner ceiling")
     consume(node)
     await transfer(
         s, order, account, "compute_order", order.id, share.charge, "reserve"
@@ -514,6 +517,10 @@ async def work(s, node):
         if order.deadline <= stamp:
             await finish(s, order)
         elif order.status == "queued":
+            from app.services.compute_owner import owner_allows_work
+
+            if not owner_allows_work(node):
+                return None
             if (
                 not get_settings().ff_compute_orders
                 or not current(node)
@@ -548,8 +555,10 @@ async def work(s, node):
             }
         return None
     if current(node):
+        from app.services.compute_owner import accepts_new_jobs
+
         renew(node, stamp)
-        if node.metrics.get("ai_trial"):
+        if node.metrics.get("ai_trial") and accepts_new_jobs(node):
             return await compute_trials.claim(s, node)
         return None
     previous = node.benchmark or {}

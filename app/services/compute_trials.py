@@ -51,6 +51,10 @@ async def start(s, user):
         pair.append(chosen)
     if len(pair) != 2:
         raise HTTPException(409, "Two opted-in workers with different owners required")
+    from app.services.compute_owner import consume_job_slot
+
+    if not all(consume_job_slot(node) for node in pair):
+        raise HTTPException(409, "Two opted-in workers with different owners required")
     trial = Trial(
         requester_id=str(user),
         first_id=pair[0].id,

@@ -1,4 +1,8 @@
-"""Outbound-only pilot agent. Run with python -m scripts.compute_agent."""
+"""Outbound-only ANCAP agent. Talks only to ANCAP_API.
+
+The node does not copy itself, scan the local network, or change the owner
+system. Run with python -m scripts.compute_agent.
+"""
 
 import json
 import os

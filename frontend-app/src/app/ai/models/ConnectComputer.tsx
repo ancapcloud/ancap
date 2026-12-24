@@ -27,7 +27,7 @@ const copy = {
     step2: "Запустите Docker и выполните: docker pull python:3.12-slim",
     step3: "В корне архива выполните команды ниже. Вместо ID и TOKEN вставьте свои значения.",
     step4: "Окно не закрывайте. Когда узел станет «В сети», нажмите «Поставить тест в очередь».",
-    note: "Порт открывать не нужно. Токен не публикуйте.",
+    note: "Порт открывать не нужно. Токен не публикуйте. Агент говорит только с ANCAP, не копирует себя, не сканирует локальную сеть и не меняет систему владельца. Пауза останавливает новые задания. Потолок ограничивает запасную мощность.",
   },
   en: {
     title: "How to connect a computer",
@@ -44,7 +44,7 @@ const copy = {
     step2: "Start Docker and run: docker pull python:3.12-slim",
     step3: "In the archive root, run the commands below. Replace ID and TOKEN with your values.",
     step4: "Keep the window open. When the node is Online, click Queue public sample.",
-    note: "No inbound port is needed. Do not publish the token.",
+    note: "No inbound port is needed. Do not publish the token. The agent talks only to ANCAP, does not copy itself, does not scan the local network, and does not change the owner system. Pause stops new jobs. The ceiling limits spare capacity.",
   },
   uk: {
     title: "Як підключити комп’ютер",
@@ -61,7 +61,7 @@ const copy = {
     step2: "Запустіть Docker і виконайте: docker pull python:3.12-slim",
     step3: "У корені архіву виконайте команди нижче. Замість ID і TOKEN вставте свої значення.",
     step4: "Вікно не закривайте. Коли вузол стане «У мережі», натисніть «Додати тест до черги».",
-    note: "Порт відкривати не потрібно. Токен не публікуйте.",
+    note: "Порт відкривати не потрібно. Токен не публікуйте. Агент говорить лише з ANCAP, не копіює себе, не сканує локальну мережу і не змінює систему власника.",
   },
   de: {
     title: "Computer verbinden",
@@ -78,7 +78,7 @@ const copy = {
     step2: "Docker starten und ausführen: docker pull python:3.12-slim",
     step3: "Im Archivstamm die Befehle unten ausführen. ID und TOKEN durch Ihre Werte ersetzen.",
     step4: "Fenster offen lassen. Wenn der Knoten Online ist, Test einreihen.",
-    note: "Kein eingehender Port nötig. Token nicht veröffentlichen.",
+    note: "Kein eingehender Port nötig. Token nicht veröffentlichen. Der Agent spricht nur mit ANCAP, kopiert sich nicht, scannt nicht das lokale Netz und ändert nicht das System des Eigentümers.",
   },
   "zh-Hant": {
     title: "如何連接電腦",
@@ -95,7 +95,7 @@ const copy = {
     step2: "啟動 Docker 並執行：docker pull python:3.12-slim",
     step3: "在壓縮檔根目錄執行下列指令。將 ID 與 TOKEN 換成您的值。",
     step4: "不要關閉視窗。節點顯示在線後，按「加入公開測試」。",
-    note: "不必開放連接埠。請勿公開權杖。",
+    note: "不必開放連接埠。請勿公開權杖。代理程式只與 ANCAP 通訊，不會自我複製、掃描區域網路，也不會更改擁有者的系統。",
   },
 } as const;
 
