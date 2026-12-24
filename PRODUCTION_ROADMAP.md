@@ -1,3 +1,7 @@
+## Measured homepage power — 2026-12-24
+
+[~] After merge, deploy API and frontend together. No new migration. Confirm `GET /v1/compute/network-public` is public and reports only measured joined opted-in nodes, the homepage shows unknown or zero when nothing is measured, private node addresses are absent, and authenticated `GET /v1/compute/network` still requires sign-in. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 7-9 stay unimplemented.
+
 ## Result and ACP settlement — 2026-12-24
 
 [~] After merge, apply migration `131_compute_job_result` after `130_compute_dijkstra_load`, then deploy API and frontend together. Confirm a failed or timed-out job reroutes to another joined node, the coordinator keeps one result, ACP is paid only after completed useful work, presence and reserve wait stay unpaid, and `/dashboard/seller/earnings` plus the node card show already recorded earnings. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 6-9 stay unimplemented.

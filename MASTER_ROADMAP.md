@@ -1,3 +1,7 @@
+## Measured homepage power — 2026-12-24
+
+[x] Stage 6 shows measured network power on the homepage. `GET /v1/compute/network-public` returns only joined opted-in nodes that already reported a signal: online count, measured spare capacity, reported models, and health-reserve status. Empty or missing measurements stay unknown or zero. Private node addresses, names, tokens, and job contents are not returned. The authenticated `GET /v1/compute/network` stays closed. Public chat and computer help stay free. The rate stays 1 EUR = 100 ACP. Stages 7-9 are not in this change. Do not merge or deploy until asked.
+
 ## Result and ACP settlement — 2026-12-24
 
 [x] Stage 5 collects one coordinator result for the person. If a node fails or times out, the job reroutes to another joined node. ACP is paid only after completed useful work. The rate stays 1 EUR = 100 ACP. Compute payout stays 95/5. Marketplace sellers are paid after a real model answer. Presence and waiting in reserve are not paid. `/dashboard/seller/earnings` and the node card show already recorded earnings. Stages 6-9 are not in this change. Do not merge or deploy until asked.
