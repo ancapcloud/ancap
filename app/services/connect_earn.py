@@ -198,33 +198,29 @@ def install_script(
     return _unix_script(os_name, api_base, setup_code, token, sources)
 
 
-def _unix_script(
-    os_name: str, api_base: str, setup_code: str, token: str, sources: list[str]
-) -> str:
-    source_list = " ".join(sources)
-    return f"""#!/usr/bin/env bash
-# ANCAP one-command node setup for {os_name}. Owner-started. Token stays on this computer.
+_UNIX_INSTALL = """#!/usr/bin/env bash
+# ANCAP one-command node setup for __OS_NAME__. Owner-started. Token stays on this computer.
 set -euo pipefail
-API='{api_base}'
-CODE='{setup_code}'
-TOKEN='{token}'
-SOURCES='{source_list}'
-OS_NAME='{os_name}'
-DEST="${{HOME}}/.ancap"
-fail() {{ echo "ANCAP setup failed: $*" >&2; exit 1; }}
-echo "ANCAP one-command setup for ${{OS_NAME}}"
+API='__API_BASE__'
+CODE='__SETUP_CODE__'
+TOKEN='__SETUP_TOKEN__'
+SOURCES='__SOURCES__'
+OS_NAME='__OS_NAME__'
+DEST="${HOME}/.ancap"
+fail() { echo "ANCAP setup failed: $*" >&2; exit 1; }
+echo "ANCAP one-command setup for ${OS_NAME}"
 echo "This command installs the ANCAP agent, registers this node after recorded consent,"
-echo "and stores the node token only in ${{DEST}}/node.env. The token is not printed."
+echo "and stores the node token only in ${DEST}/node.env. The token is not printed."
 echo "Will not: copy the agent, scan the local network, change personal files, or download a new model."
 
-have() {{ command -v "$1" >/dev/null 2>&1; }}
-try_install() {{
+have() { command -v "$1" >/dev/null 2>&1; }
+try_install() {
   if have apt-get; then sudo apt-get update && sudo apt-get install -y "$@"; return; fi
   if have dnf; then sudo dnf install -y "$@"; return; fi
   if have pacman; then sudo pacman -Sy --noconfirm "$@"; return; fi
   if have brew; then brew install "$@"; return; fi
   return 1
-}}
+}
 
 if ! have python3.12 && ! have python3; then
   echo "Python 3 is missing. Trying to install Python 3."
@@ -241,10 +237,10 @@ if have docker && ! docker info >/dev/null 2>&1; then
   sudo service docker start >/dev/null 2>&1 || sudo systemctl start docker >/dev/null 2>&1 || true
 fi
 
-WORKDIR="$(mktemp -d "${{TMPDIR:-/tmp}}/ancap-setup-${{CODE}}.XXXXXX")"
-cleanup() {{ rm -rf "$WORKDIR"; }}
+WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/ancap-setup-${CODE}.XXXXXX")"
+cleanup() { rm -rf "$WORKDIR"; }
 trap cleanup EXIT
-download() {{
+download() {
   local name="$1" dest="$2" src
   for src in $SOURCES; do
     if curl -fsSL "$src/connect-earn/files/$name?code=$CODE&token=$TOKEN" -o "$dest"; then
@@ -252,7 +248,7 @@ download() {{
     fi
   done
   fail "Could not download $name"
-}}
+}
 download checksums.json "$WORKDIR/checksums.json"
 download bundle.zip "$WORKDIR/bundle.zip"
 "$PYTHON" - "$WORKDIR" <<'PY'
@@ -260,7 +256,7 @@ import hashlib, json, sys
 from pathlib import Path
 work = Path(sys.argv[1])
 payload = json.loads((work / "checksums.json").read_text(encoding="utf-8"))
-expected = str((payload.get("files") or {{}}).get("bundle.zip") or "")
+expected = str((payload.get("files") or {}).get("bundle.zip") or "")
 digest = hashlib.sha256((work / "bundle.zip").read_bytes()).hexdigest()
 if payload.get("algorithm") != "sha256" or digest != expected:
     raise SystemExit("Checksum mismatch for bundle.zip")
@@ -273,7 +269,7 @@ from pathlib import Path
 bundle, dest = Path(sys.argv[1]), Path(sys.argv[2]).resolve()
 with zipfile.ZipFile(bundle) as zf:
     for info in zf.infolist():
-        name = info.filename.replace("\\\\", "/")
+        name = info.filename.replace("\\", "/")
         if name.startswith("/") or ".." in Path(name).parts:
             raise SystemExit("Refusing unsafe archive path")
         target = (dest / name).resolve()
@@ -293,7 +289,7 @@ JOINED=0
 for src in $SOURCES; do
   if curl -fsSL -X POST "$src/connect-earn/join?code=$CODE&token=$TOKEN" \\
       -H 'Content-Type: application/json' \\
-      -d "{{\\"name\\":\\"$NAME\\"}}" -o "$JOIN"; then
+      -d "{\\"name\\":\\"$NAME\\"}" -o "$JOIN"; then
     JOINED=1
     break
   fi
@@ -309,7 +305,7 @@ if not node_id or not token:
     raise SystemExit("Join response did not include a node identity")
 path = Path(sys.argv[2])
 path.write_text(
-    "ANCAP_API={{}}\\nANCAP_NODE_ID={{}}\\nANCAP_NODE_TOKEN={{}}\\nANCAP_ISOLATED=1\\n".format(
+    "ANCAP_API={}\\nANCAP_NODE_ID={}\\nANCAP_NODE_TOKEN={}\\nANCAP_ISOLATED=1\\n".format(
         sys.argv[3], node_id, token
     ),
     encoding="utf-8",
@@ -337,6 +333,21 @@ echo $! >"$DEST/agent.pid"
 echo "Agent started. You can close this window."
 echo "Installed in $DEST"
 """
+
+
+def _unix_script(
+    os_name: str, api_base: str, setup_code: str, token: str, sources: list[str]
+) -> str:
+    filled = _UNIX_INSTALL
+    for marker, value in (
+        ("__OS_NAME__", os_name),
+        ("__API_BASE__", api_base),
+        ("__SETUP_CODE__", setup_code),
+        ("__SETUP_TOKEN__", token),
+        ("__SOURCES__", " ".join(sources)),
+    ):
+        filled = filled.replace(marker, value)
+    return filled
 
 
 def _windows_script(api_base: str, setup_code: str, token: str, sources: list[str]) -> str:
