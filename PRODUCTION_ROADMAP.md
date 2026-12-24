@@ -1,6 +1,6 @@
 ## Node join, pause, and capacity ceiling — 2026-12-24
 
-[~] After merge, apply migration `125_compute_node_owner_controls` after `124_compute_node_consent`, then deploy API and frontend together. Confirm a consented owner can register a node, `POST /v1/compute/nodes/{id}/controls` pauses the node so claim returns no new job, a CPU load above the owner ceiling is not taken, and leave still revokes the node. `/ai/models`, `/dashboard/devices`, and `/computer-help` show join, pause, ceiling, and leave. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 3-9 stay unimplemented.
+[~] After merge, apply migration `128_compute_node_owner_controls` after `127_merge_node_consent_fk`, then deploy API and frontend together. Confirm a consented owner can register a node, `POST /v1/compute/nodes/{id}/controls` pauses the node so claim returns no new job, a CPU load above the owner ceiling is not taken, and leave still revokes the node. `/ai/models`, `/dashboard/devices`, and `/computer-help` show join, pause, ceiling, and leave. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`. Stages 3-9 stay unimplemented.
 
 ## Node terms and recorded consent — 2026-12-24
 

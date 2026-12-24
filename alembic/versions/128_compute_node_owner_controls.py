@@ -1,15 +1,15 @@
 """Owner pause and spare-capacity ceiling for compute nodes.
 
-Revision ID: 125_compute_node_owner_controls
-Revises: 124_compute_node_consent
+Revision ID: 128_compute_node_owner_controls
+Revises: 127_merge_node_consent_fk
 """
 
 import sqlalchemy as sa
 
 from alembic import op
 
-revision = "125_compute_node_owner_controls"
-down_revision = "124_compute_node_consent"
+revision = "128_compute_node_owner_controls"
+down_revision = "127_merge_node_consent_fk"
 branch_labels = None
 depends_on = None
 
