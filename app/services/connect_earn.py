@@ -25,6 +25,16 @@ from app.services.compute_clock import now
 SETUP_FILES = ("bundle.zip", "checksums.json")
 
 
+def agent_api_origin(api_base: str) -> str:
+    """Origin stored as ANCAP_API. Download and join URLs keep their /v1 suffix."""
+    base = str(api_base or "").strip().rstrip("/")
+    if base.endswith("/v1"):
+        base = base[: -len("/v1")].rstrip("/")
+    if not base:
+        raise HTTPException(status_code=500, detail="ANCAP API origin is missing")
+    return base
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
@@ -194,9 +204,10 @@ async def join_with_setup(
 def install_script(
     os_name: str, api_base: str, setup_code: str, token: str, sources: list[str]
 ) -> str:
+    agent_api = agent_api_origin(api_base)
     if os_name == "windows":
-        return _windows_script(api_base, setup_code, token, sources)
-    return _unix_script(os_name, api_base, setup_code, token, sources)
+        return _windows_script(agent_api, setup_code, token, sources)
+    return _unix_script(os_name, agent_api, setup_code, token, sources)
 
 
 _UNIX_INSTALL = """#!/usr/bin/env bash

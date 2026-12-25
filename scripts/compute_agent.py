@@ -23,6 +23,13 @@ from scripts.compute_tasks import COUNT_PROGRAM
 MODELS = {"qwen": "qwen2.5:3b", "coder": "qwen2.5-coder:7b-instruct"}
 
 
+def node_compute_base(api: str, node: UUID) -> str:
+    """Join the node heartbeat base. ANCAP_API may already end in /v1."""
+    url = api.rstrip("/")
+    prefix = url if url.endswith("/v1") else f"{url}/v1"
+    return f"{prefix}/compute/nodes/{node}/"
+
+
 def local_model():
     return httpx.Client(
         base_url="http://127.0.0.1:11434/api/", trust_env=False, timeout=85
@@ -443,7 +450,7 @@ def main():
         raise ValueError("Use HTTPS or loopback")
     node = UUID(os.environ["ANCAP_NODE_ID"])
     with httpx.Client(
-        base_url=f"{url}/v1/compute/nodes/{node}/",
+        base_url=node_compute_base(url, node),
         headers={"X-Node-Token": os.environ.pop("ANCAP_NODE_TOKEN")},
         trust_env=False,
         timeout=60,

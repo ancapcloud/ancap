@@ -16,7 +16,10 @@ Silence and installing the agent alone are not consent. Terms:
 After consent, `GET /v1/connect-earn/me` returns one setup command for Windows,
 Linux, or macOS. The command installs the needed parts, registers the node, and
 stores `ANCAP_NODE_TOKEN` only on that computer. The page does not show the
-node token. A phone does not use that command. After the same recorded
+node token. Download and join URLs keep `/v1`. The installer writes `ANCAP_API`
+as the origin without a trailing `/v1`. The agent adds `/v1` once, and it does
+not add `/v1` again when an already installed `ANCAP_API` still ends in `/v1`.
+A phone does not use that command. After the same recorded
 consent, `POST /v1/phone-node/join` registers an Android or iPhone node and
 returns the token only to that phone. See `docs/PHONE_NODE.md`.
 
