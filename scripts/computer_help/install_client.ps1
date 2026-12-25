@@ -266,20 +266,177 @@ function Install-AncapOllama {
   return (Start-AncapOllama)
 }
 
+function Invoke-AncapSchtasks {
+  param([Parameter(Mandatory = $true)][string[]]$SchtasksArgs)
+  # schtasks writes ERROR lines to stderr. PowerShell 5.1 try/catch does not
+  # hide those, and Out-Null only drops stdout. Capture both streams.
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  $global:LASTEXITCODE = 0
+  try {
+    $output = & schtasks @SchtasksArgs 2>&1
+    $code = 0
+    if ($null -ne $LASTEXITCODE) { $code = [int]$LASTEXITCODE }
+    $text = (@($output | ForEach-Object { "$_" }) -join "`n")
+    return @{ Code = $code; Text = $text }
+  } catch {
+    return @{ Code = 1; Text = [string]$_.Exception.Message }
+  } finally {
+    $ErrorActionPreference = $previous
+  }
+}
+
+function Test-AncapScheduledTaskPresent {
+  $query = Invoke-AncapSchtasks @("/Query", "/TN", $TaskName)
+  return ($query.Code -eq 0)
+}
+
+function Get-AncapAgentProcesses {
+  try {
+    @(Get-CimInstance Win32_Process -ErrorAction Stop |
+      Where-Object {
+        $_.CommandLine -and (
+          $_.CommandLine.Contains("scripts.compute_agent") -or
+          $_.CommandLine.Contains("start-agent.ps1")
+        )
+      })
+  } catch {
+    @()
+  }
+}
+
+function Test-AncapAgentRunning {
+  $procs = @(Get-AncapAgentProcesses)
+  return ($procs.Count -gt 0)
+}
+
 function Stop-AncapAgent {
-  try { schtasks /End /TN $TaskName | Out-Null } catch { }
-  try { schtasks /Delete /TN $TaskName /F | Out-Null } catch { }
-  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -and $_.CommandLine.Contains("scripts.compute_agent") } |
+  if (Test-AncapScheduledTaskPresent) {
+    [void](Invoke-AncapSchtasks @("/End", "/TN", $TaskName))
+    [void](Invoke-AncapSchtasks @("/Delete", "/TN", $TaskName, "/F"))
+  }
+  Get-AncapAgentProcesses |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
+function Wait-AncapAgentStopped {
+  for ($i = 0; $i -lt 10; $i++) {
+    if (-not (Test-AncapAgentRunning)) { return }
+    Start-Sleep -Seconds 1
+  }
+  if (Test-AncapAgentRunning) {
+    Write-AncapFail "The previous ANCAP agent is still running and is locking the Python environment."
+  }
+}
+
+function Assert-AncapNativeSuccess([string]$Action) {
+  $code = 0
+  if ($null -ne $LASTEXITCODE) { $code = [int]$LASTEXITCODE }
+  if ($code -ne 0) {
+    Write-AncapFail "$Action failed with exit code $code. The install did not continue."
+  }
+}
+
+function Install-AncapPythonEnvironment {
+  param([Parameter(Mandatory = $true)]$PythonArgs)
+  # A running agent keeps .venv\Scripts\python.exe open. Recreating the venv
+  # then fails with Permission denied, and PowerShell 5.1 still continues.
+  Stop-AncapAgent
+  Wait-AncapAgentStopped
+  $venv = Join-Path $Dest ".venv"
+  $VenvPython = Join-Path (Join-Path $venv "Scripts") "python.exe"
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  $global:LASTEXITCODE = 0
+  try {
+    Invoke-AncapPython $PythonArgs @("-m", "venv", $venv)
+  } catch {
+    $ErrorActionPreference = $previous
+    Write-AncapFail "Could not create the Python environment: $($_.Exception.Message)"
+  }
+  $ErrorActionPreference = $previous
+  Assert-AncapNativeSuccess "Creating the Python environment"
+  if (-not (Test-Path -LiteralPath $VenvPython)) {
+    Write-AncapFail "The Python environment is missing python.exe after setup."
+  }
+  $ErrorActionPreference = "Continue"
+  $global:LASTEXITCODE = 0
+  try {
+    & $VenvPython -m pip install --upgrade pip
+  } catch {
+    $ErrorActionPreference = $previous
+    Write-AncapFail "Could not run the environment Python: $($_.Exception.Message)"
+  }
+  $ErrorActionPreference = $previous
+  Assert-AncapNativeSuccess "Upgrading pip"
+  $ErrorActionPreference = "Continue"
+  $global:LASTEXITCODE = 0
+  try {
+    & $VenvPython -m pip install -r (Join-Path $Dest "requirements-compute-agent.txt")
+  } catch {
+    $ErrorActionPreference = $previous
+    Write-AncapFail "Could not install compute-agent packages: $($_.Exception.Message)"
+  }
+  $ErrorActionPreference = $previous
+  Assert-AncapNativeSuccess "Installing compute-agent packages"
+}
+
+function Install-AncapAgentAutostart {
+  $start = Join-Path $Dest "start-agent.ps1"
+  # schtasks /SC ONLOGON needs elevation and prints ERROR: Access is denied
+  # in a normal user PowerShell window. Use a current-user logon task, then
+  # the per-user Startup folder if Task Scheduler refuses the create.
+  $registered = $false
+  try {
+    if (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue) {
+      $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$start`""
+      $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+      $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+      $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+      Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
+      $registered = Test-AncapScheduledTaskPresent
+      if ($registered -and (Test-Path -LiteralPath $StartupFile)) {
+        Remove-Item -LiteralPath $StartupFile -Force -ErrorAction SilentlyContinue
+      }
+    }
+  } catch {
+    $registered = $false
+  }
+  if (-not $registered) {
+    $startupDir = Split-Path -Parent $StartupFile
+    if ($startupDir -and -not (Test-Path -LiteralPath $startupDir)) {
+      New-Item -ItemType Directory -Force -Path $startupDir | Out-Null
+    }
+    $cmd = "@echo off`r`npowershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$start`"`r`n"
+    Set-Content -LiteralPath $StartupFile -Value $cmd -Encoding ASCII
+    $registered = Test-Path -LiteralPath $StartupFile
+  }
+  return $registered
 }
 
 function Start-AncapAgentBackground {
   Stop-AncapAgent
   $start = Join-Path $Dest "start-agent.ps1"
-  $tr = "powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$start`""
-  schtasks /Create /TN $TaskName /SC ONLOGON /RL LIMITED /F /TR $tr | Out-Null
-  Start-Process -FilePath "powershell.exe" -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $start) | Out-Null
+  if (-not (Test-Path -LiteralPath $start)) {
+    Write-AncapFail "The agent start script is missing. The agent is not running."
+  }
+  $autostart = Install-AncapAgentAutostart
+  try {
+    Start-Process -FilePath "powershell.exe" -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $start) | Out-Null
+  } catch {
+    Write-AncapFail "Could not start the ANCAP agent. The agent is not running."
+  }
+  $running = $false
+  for ($i = 0; $i -lt 20; $i++) {
+    if (Test-AncapAgentRunning) { $running = $true; break }
+    Start-Sleep -Seconds 1
+  }
+  if (-not $running) {
+    Write-AncapFail "The ANCAP agent did not start. It is not running in the background."
+  }
+  if (-not $autostart) {
+    Write-Host "The ANCAP agent started, but Windows did not allow a logon autostart entry."
+  }
   Write-Host "ANCAP agent is running in the background. You can close this window."
 }
 
@@ -421,6 +578,8 @@ try {
   Test-AncapChecksum "install-manifest.json" (Join-Path $Work "install-manifest.json") $Checksums
 
   Write-Host "[5/9] Installing files into $Dest"
+  Stop-AncapAgent
+  Wait-AncapAgentStopped
   New-Item -ItemType Directory -Force -Path $Dest | Out-Null
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $Work "bundle.zip"))
@@ -441,11 +600,7 @@ try {
   Copy-Item (Join-Path $Work "checksums.json") (Join-Path $Dest "checksums.json") -Force
 
   Write-Host "[6/9] Creating the Python environment and installing packages"
-  $venv = Join-Path $Dest ".venv"
-  Invoke-AncapPython $PythonArgs @("-m", "venv", $venv)
-  $VenvPython = Join-Path $Dest ".venv\Scripts\python.exe"
-  & $VenvPython -m pip install --upgrade pip
-  & $VenvPython -m pip install -r (Join-Path $Dest "requirements-compute-agent.txt")
+  Install-AncapPythonEnvironment $PythonArgs
 
   $AgentApi = Get-AncapAgentApi
   @"
@@ -479,10 +634,18 @@ Write-Host "Will remove: `$Dest"
 Write-Host "Will also stop the ANCAP agent service and remove autostart files created by the ANCAP installer, if they exist."
 Write-Host "Will not remove documents, credentials, Python, Docker, Ollama, or files outside the ANCAP folder."
 if (`$Confirm -ne "YES") { throw "Uninstall cancelled. Re-run with -Confirm YES." }
-try { schtasks /End /TN `$TaskName | Out-Null } catch { }
-try { schtasks /Delete /TN `$TaskName /F | Out-Null } catch { }
+`$prev = `$ErrorActionPreference
+`$ErrorActionPreference = "Continue"
+try {
+  `$query = & schtasks /Query /TN `$TaskName 2>&1
+  if (`$LASTEXITCODE -eq 0) {
+    [void](& schtasks /End /TN `$TaskName 2>&1)
+    [void](& schtasks /Delete /TN `$TaskName /F 2>&1)
+  }
+} catch { }
+`$ErrorActionPreference = `$prev
 Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-  Where-Object { `$_.CommandLine -and `$_.CommandLine.Contains("scripts.compute_agent") } |
+  Where-Object { `$_.CommandLine -and (`$_.CommandLine.Contains("scripts.compute_agent") -or `$_.CommandLine.Contains("start-agent.ps1")) } |
   ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }
 if (Test-Path -LiteralPath `$Dest) { Remove-Item -LiteralPath `$Dest -Recurse -Force }
 if (Test-Path -LiteralPath `$StartupFile) { Remove-Item -LiteralPath `$StartupFile -Force }
