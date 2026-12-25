@@ -8,6 +8,7 @@ import {formatAcp} from "./formatAcp";
 import {workflowMarket} from "./workflowMarket";
 import {paid} from "./paid";
 import {matchesSubmittedOrder} from "./checkoutRecovery";
+import {matchesRecipeQuote,validRecipeTerms,validRecipeTotal,type RecipeOfferTerm} from "./recipeTerms";
 
 type Rating={rating:number|null;paid:number;refunded:number};
 type Item={input_label?:string;reserve_active?:boolean;backup_model?:string;id:string;publication:string;title:string;author:Rating;author_eur:string;providers:(Rating&{model:string})[];mode:string;steps:number;available:boolean;total_acp:string};
@@ -43,7 +44,7 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
   const [quoteFailed,setQuoteFailed]=useState(false);
   const [pendingQuote,setPendingQuote]=useState<string|null>(null);
   const [input,setInput]=useState("");
-  const [detail,show]=useState<{pair:boolean;models:string[];id:string;publication:string|null;steps:Step[]}|null>(null);
+  const [detail,show]=useState<{pair:boolean;models:string[];id:string;publication:string|null;steps:Step[];terms:RecipeOfferTerm[];total:string|null}|null>(null);
   const [tail,setTail]=useState<Tail|null>(null);
   const [runs,setRuns]=useState(2);
   const [interval,setIntervalHours]=useState(24);
@@ -92,7 +93,8 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     void act(async()=>{
       const data=await apiFetch(root+"recipes/"+id,{cache:"no-store"});
       if(!Array.isArray(data.steps))throw Error();
-      setInput("");setTail(null);show({id,publication,steps:data.steps,pair:!!data.automatic_pair,models:data.route_models||[]});
+      const terms=validRecipeTerms(data.steps,data.offer_terms)?data.offer_terms:[];
+      setInput("");setTail(null);show({id,publication,steps:data.steps,pair:!!data.automatic_pair,models:data.route_models||[],terms,total:validRecipeTotal(data.total_acp)?data.total_acp:null});
     },false);
   }
   function instructions(steps:Step[]){
@@ -112,7 +114,11 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
   }
   function purchase(item:Item,steps:Step[],automatic:boolean){
     if(busy||pendingQuote)return;
-    const perRun=(Number(item.total_acp)+Number(tail?.charge_acp||0)).toFixed(2);
+    const terms=detail?.terms;
+    if(!automatic&&(!detail||detail.id!==item.id||detail.publication!==item.publication||!validRecipeTotal(detail.total)||!validRecipeTerms(steps,terms))){
+      setQuoteFailed(true);return;
+    }
+    const perRun=(Number(automatic?item.total_acp:detail!.total)+Number(tail?.charge_acp||0)).toFixed(2);
     const compute=tail?{node_id:tail.node_id,backup_id:tail.backup_id,charge_acp:tail.charge_acp,operation:"stats",consent_public:true}:undefined;
     const limit=(Number(perRun)*runs).toFixed(2);
     const question=automatic?
@@ -130,7 +136,7 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
           const q=await post("quotes",{request_id:crypto.randomUUID(),offer_ids:steps.map(s=>s.offer_id)});
           // The free quote may finish after the Public-only recipe form was discarded.
           if(!active.current)return;
-          if(typeof q.id!=="string"||!q.id||q.status!=="current")throw Error();
+          if(typeof q.id!=="string"||!q.id||q.status!=="current"||!terms||!matchesRecipeQuote(terms,q.offer_terms))throw Error();
           attemptedQuote=q.id;
           await post("quotes/"+q.id+"/workflow",{steps,mode:item.mode,recipe_id:item.id,...(item.input_label?{input_text:input.trim()}:{}),confirmed_acp:perRun,compute,confirm_external_review_48h:true});
         }catch{
@@ -185,9 +191,13 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
         <p className="text-lg font-semibold">{item.available?"€"+(Number(item.total_acp)/100).toFixed(2)+" · "+formatAcp(item.total_acp)+" ACP":t.unavailable}</p>
         {signed?<button className={button} disabled={busy} onClick={()=>preview(item.id,item.publication)}>{t.inspect}</button>
           :<Link className={button+" inline-block text-center"} href="/login?next=%2Fai%2Fmodels%23recipes">{t.signIn}</Link>}
-        {detail?.publication===item.publication&&detail&&<>
+        {detail?.id===item.id&&detail.publication===item.publication&&<>
           {instructions(detail.steps)}
           {!!detail.models.length&&<p>{detail.models.join(t.onFailure)}</p>}
+          {detail.terms.length>0&&detail.total!==null&&<div className="grid gap-1">
+            <p className="font-medium">{t.inspectedTerms} · {formatAcp(detail.total)} ACP</p>
+            {detail.terms.map((term,i)=><p key={i}>{i+1}. {term.model} · €{term.price_eur}</p>)}
+          </div>}
           {item.available&&!own.some(o=>o.id===item.id)&&<>
             {item.input_label&&<label className="grid gap-2">
               {t.sourceText}
@@ -201,7 +211,7 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
             },false)}>{t.addCompute}</button>
             {tail&&<p className="break-all">Compute + {formatAcp(tail.charge_acp)} ACP · {tail.node_id}{tail.backup_id&&" / "+tail.backup_id} <button className={button} onClick={()=>setTail(null)}>{t.remove}</button></p>}
             {tail&&<p>{t.computePublic}</p>}
-            <button disabled={busy||!!pendingQuote||!!item.input_label&&!input.trim()} className={button} onClick={()=>purchase(item,detail.steps,false)}>{t.runOnce}</button>
+            <button disabled={busy||!!pendingQuote||!validRecipeTerms(detail.steps,detail.terms)||!validRecipeTotal(detail.total)||!!item.input_label&&!input.trim()} className={button} onClick={()=>purchase(item,detail.steps,false)}>{t.runOnce}</button>
             {!item.input_label&&<>
             <label>{t.interval} <select className={field} disabled={busy} value={interval} onChange={e=>setIntervalHours(Number(e.target.value))}><option value={1}>{t.hourly}</option><option value={24}>{t.daily}</option><option value={168}>{t.weekly}</option></select></label>
             <p>{t.scheduleNote}</p>

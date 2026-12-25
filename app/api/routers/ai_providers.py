@@ -149,13 +149,28 @@ async def load_recipe(
 
     row = await session.get(WorkflowRecipe, str(key))
     ai_orders.require(row, "Recipe unavailable")
-    data = market.spec(row)
-    if market.policy(row):
-        data = market.resolve(row, await market.inventory(session), str(user_id))
-        ai_orders.require(data, "Offer unavailable")
+    offers = await market.inventory(session)
+    data = market.resolve(row, offers, str(user_id))
+    ai_orders.require(data, "Offer unavailable")
+    total = market.cost(row, offers, str(user_id))
     return {
         "id": row.id,
         "steps": data["steps"],
+        # The inspected route may differ from the anonymous catalogue (e.g.
+        # the buyer owns the primary of a pair). Only expose public terms.
+        "offer_terms": (
+            [
+                {
+                    "id": step["offer_id"],
+                    "model": offers[step["offer_id"]][0].model,
+                    "price_eur": str(offers[step["offer_id"]][0].price_eur),
+                }
+                for step in data["steps"]
+            ]
+            if total is not None
+            else []
+        ),
+        "total_acp": str(total) if total is not None else None,
         "automatic_pair": bool(market.policy(row)),
         "route_models": (
             [

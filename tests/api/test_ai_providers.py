@@ -1413,6 +1413,17 @@ def test_public_workflow_subscription(client, offer, monkeypatch):
     ]
     published_rows = catalog_rows()
     assert Decimal(published_rows[recipe]["total_acp"]) == 27
+    inspected = client.get(path, headers=buyer).json()
+    assert Decimal(inspected["total_acp"]) == 27
+    assert [term["id"] for term in inspected["offer_terms"]] == [listing, listing]
+    assert all(
+        set(term) == {"id", "model", "price_eur"}
+        and term["model"] == "test-model"
+        and Decimal(term["price_eur"]) == Decimal("0.13")
+        for term in inspected["offer_terms"]
+    )
+    own_offer = client.get(path, headers=owner).json()
+    assert own_offer["total_acp"] is None and own_offer["offer_terms"] == []
     quote = client.post(
         base + "/quotes",
         headers=buyer,
@@ -1620,6 +1631,10 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
     assert public_offers[a]["demand_price_cap_acp"] == 3
     assert public_offers[b]["demand_price_cap_acp"] == 3
     monkeypatch.setattr(pc, "generate", respond)
+    primary_owner = client.get(f"{base}/recipes/{rid}", headers=author).json()
+    assert [term["id"] for term in primary_owner["offer_terms"]] == [b, b]
+    assert all(term["model"] == pc.CPU_MODEL for term in primary_owner["offer_terms"])
+    assert Decimal(primary_owner["total_acp"]) == 27
     for i in range(2):
         if i:
             assert client.post(
@@ -1627,6 +1642,13 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
             ).is_success
         data = client.get(f"{base}/recipes/{rid}", headers=buyer).json()
         assert data["steps"][0]["offer_id"] == (b if i else a)
+        assert [term["id"] for term in data["offer_terms"]] == [b if i else a] * 2
+        assert all(
+            term["model"] == (pc.CPU_MODEL if i else pc.MODEL)
+            and Decimal(term["price_eur"]) == Decimal("0.13")
+            for term in data["offer_terms"]
+        )
+        assert Decimal(data["total_acp"]) == 27
         qid = client.post(
             base + "/quotes",
             headers=buyer,

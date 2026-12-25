@@ -70,7 +70,7 @@ for (const kind of ["single","workflow","recipe"]) for (const scope of ["private
       if(path.endsWith("/ai-models"))return ok([offer]);
       if(path.endsWith("/workflow-ops"))return ok({connections:[]});
       if(path.endsWith("/ai-models/market"))return ok([{id:"draft",publication:"pub",title:"Sample recipe",mode:"sequential",author:{paid:0,refunded:0,rating:null},author_eur:"0.01",providers:[],steps:2,available:true,total_acp:"3.00"}]);
-      if(path.endsWith("/recipes/draft"))return ok({steps:[{instruction:"Draft",offer_id:"alpha"},{instruction:"Verify",offer_id:"alpha"}]});
+      if(path.endsWith("/recipes/draft"))return ok({steps:[{instruction:"Draft",offer_id:"alpha"},{instruction:"Verify",offer_id:"alpha"}],offer_terms:[offer,offer].map(o=>({id:o.id,model:o.model,price_eur:o.price_eur})),total_acp:"3.00"});
       if(path.endsWith("/quotes")){
         quotes++;
         await pending;
