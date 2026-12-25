@@ -491,12 +491,15 @@ class TrialView(BaseModel):
 class ProviderAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(default="", max_length=12000)
-    activation: str | None = Field(default=None, max_length=2_000_000)
+    activation: str | None = Field(default=None, max_length=8_000_000)
     token: int | None = Field(default=None, ge=0, le=10**7)
     done: bool | None = None
+    failed: bool | None = None
 
     @model_validator(mode="after")
     def present(self):
+        if self.failed:
+            return self
         if not self.text and not self.activation and self.token is None:
             raise ValueError("Provider answer requires text, activation, or token")
         return self

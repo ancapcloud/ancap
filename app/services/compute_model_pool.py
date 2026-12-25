@@ -27,7 +27,7 @@ WINDOW = timedelta(seconds=90)
 MAX_POOL = 8
 QWEN_RAM_MB = 3072
 LOCAL_RAM_MB = 6144
-MAX_NEW_TOKENS = 48
+MAX_NEW_TOKENS = 12
 
 
 def ram_need(model: str | None, operation: str = "qwen") -> int:
@@ -222,7 +222,7 @@ async def _exchange_shard(node, job):
     return await pc_provider.exchange(node, job)
 
 
-async def run_sharded(planned, prompt: str, exchange=None) -> str | None:
+async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str | None:
     shards = planned.get("shards") or []
     if len(shards) < 2 or not prompt:
         return None
@@ -255,6 +255,8 @@ async def run_sharded(planned, prompt: str, exchange=None) -> str | None:
                     )
                     result = await send(shard["node"], job)
                     if not result:
+                        if failed is not None:
+                            failed.append(shard["node"])
                         return None
                     if index + 1 == len(shards):
                         token = result.get("token")
@@ -265,6 +267,8 @@ async def run_sharded(planned, prompt: str, exchange=None) -> str | None:
                     else:
                         activation = result.get("activation")
                         if not activation:
+                            if failed is not None:
+                                failed.append(shard["node"])
                             return None
                 if phase == "prefill":
                     break
@@ -283,7 +287,8 @@ async def run_sharded(planned, prompt: str, exchange=None) -> str | None:
                     ),
                 )
             except Exception:
-                pass
+                # Finish is best-effort cache cleanup after the answer is already decided.
+                continue
 
 
 async def run_prompt(session, model: str, prompt: str, *, optional: bool = True) -> str | None:
@@ -302,7 +307,20 @@ async def run_prompt(session, model: str, prompt: str, *, optional: bool = True)
             consume_job_slot(nodes[0])
             mark_assigned(nodes[0])
         return text
-    text = await run_sharded(planned, prompt)
+    failed = []
+    text = await run_sharded(planned, prompt, failed=failed)
+    if not text and failed:
+        dropped = {str(getattr(node, "id", node)) for node in failed}
+        remaining = [
+            node
+            for node in await eligible_contributors(session, model, optional=optional)
+            if str(node.id) not in dropped
+        ]
+        retry = plan_from_nodes(remaining, model)
+        if retry and retry["mode"] == "sharded":
+            planned = retry
+            nodes = planned["nodes"]
+            text = await run_sharded(planned, prompt)
     if text:
         for node in nodes:
             consume_job_slot(node)

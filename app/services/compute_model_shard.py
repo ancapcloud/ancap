@@ -17,7 +17,14 @@ MODEL_LAYERS = {
     "ancap-tiny": 4,
 }
 MAX_SHARDS = 8
-ACTIVATION_LIMIT = 2_000_000
+ACTIVATION_LIMIT = 8_000_000
+# Packed Qwen embeddings stay on the first and last shards. This is measured
+# model structure, not extra invented capacity.
+EMBED_RAM_MB = {
+    "qwen2.5:3b": 256,
+    "qwen2.5:1.5b": 192,
+    "ancap-tiny": 0,
+}
 
 
 def layer_count(model: str | None) -> int:
@@ -32,11 +39,22 @@ def per_layer_ram_mb(need_ram_mb: int, layers: int) -> int:
     return max(1, math.ceil(need_ram_mb / layers))
 
 
+def embed_ram_mb(model: str | None) -> int:
+    return int(EMBED_RAM_MB.get(model or "") or 0)
+
+
 def shard_ram_need(
-    need_ram_mb: int, layers: int, layer_start: int, layer_end: int
+    need_ram_mb: int,
+    layers: int,
+    layer_start: int,
+    layer_end: int,
+    model: str | None = None,
 ) -> int:
     held = max(0, layer_end - layer_start)
-    return held * per_layer_ram_mb(need_ram_mb, layers)
+    need = held * per_layer_ram_mb(need_ram_mb, layers)
+    if held and (layer_start == 0 or layer_end == layers):
+        need += embed_ram_mb(model)
+    return need
 
 
 def max_layers_for(spare_mb: int, need_ram_mb: int, layers: int) -> int:
@@ -58,17 +76,28 @@ def assign_layers(nodes, model: str, need_ram_mb: int, spare_of) -> list[dict] |
         if remaining <= 0 or len(shards) >= MAX_SHARDS:
             break
         spare = int(spare_of(node) or 0)
-        cap = max_layers_for(spare, need_ram_mb, layers)
+        start = cursor
+        tax = embed_ram_mb(model) if start == 0 else 0
+        cap = max_layers_for(max(0, spare - tax), need_ram_mb, layers)
         if cap <= 0:
             continue
         take = min(remaining, cap)
         later = any(int(spare_of(other) or 0) > 0 for other in nodes[index + 1 :])
         if take == remaining and later and remaining > 1:
             take = max(1, remaining - 1)
-        start = cursor
-        end = cursor + take
-        need = shard_ram_need(need_ram_mb, layers, start, end)
-        if spare < need:
+        end = start + take
+        if end == layers:
+            tax += embed_ram_mb(model)
+            while take > 1 and spare < shard_ram_need(
+                need_ram_mb, layers, start, start + take, model
+            ):
+                take -= 1
+            end = start + take
+            if take == remaining and later and remaining > 1:
+                take = max(1, remaining - 1)
+                end = start + take
+        need = shard_ram_need(need_ram_mb, layers, start, end, model)
+        if spare < need or take <= 0:
             continue
         shards.append(
             {
@@ -87,7 +116,7 @@ def assign_layers(nodes, model: str, need_ram_mb: int, spare_of) -> list[dict] |
         return None
     last = shards[-1]
     last_need = shard_ram_need(
-        need_ram_mb, layers, last["layer_start"], last["layer_end"]
+        need_ram_mb, layers, last["layer_start"], last["layer_end"], model
     )
     if last["spare_ram_mb"] < last_need:
         return None

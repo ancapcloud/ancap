@@ -146,14 +146,14 @@ async def reply(node, job, text):
         return await r.set(context, seal(text, context), nx=True, ex=60)
 
 
-async def exchange(node, payload, *, timeout=20):
+async def exchange(node, payload, *, timeout=50):
     """Send one shard hop to a node and wait for its activation or token."""
     import json
 
     if not isinstance(payload, dict) or payload.get("ancap") != "shard":
         return None
     raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
-    if not 0 < len(raw) <= 2_000_000:
+    if not 0 < len(raw) <= 8_000_000:
         return None
     key = agent_key(node)
     job = str(uuid4())
@@ -172,7 +172,7 @@ async def exchange(node, payload, *, timeout=20):
                         text = unseal(answer, context + ":answer")
                         if text.startswith("{"):
                             parsed = json.loads(text)
-                            if isinstance(parsed, dict):
+                            if isinstance(parsed, dict) and not parsed.get("failed"):
                                 result = parsed
                         break
             finally:

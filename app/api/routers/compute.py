@@ -505,7 +505,7 @@ async def provider_claim(
         return None
     if any((node.metrics or {}).get(k) for k in ("qwen", "qwen_cpu")):
         job = await pc_provider.take(node)
-        if job:
+        if job and job.get("kind") != "shard":
             consume_job_slot(node)
         return job
     return None
@@ -520,7 +520,12 @@ async def provider_reply(
     from app.services import pc_provider
 
     payload = body.text
-    if body.activation is not None or body.token is not None or body.done is not None:
+    if (
+        body.failed
+        or body.activation is not None
+        or body.token is not None
+        or body.done is not None
+    ):
         import json
 
         payload = json.dumps(
@@ -529,6 +534,7 @@ async def provider_reply(
                 "activation": body.activation,
                 "token": body.token,
                 "done": body.done,
+                "failed": body.failed,
             },
             separators=(",", ":"),
         )
