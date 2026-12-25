@@ -23,6 +23,12 @@ no registered interpreter, and the Microsoft Store `python` alias, are not
 treated as Python. If Python 3 is missing, the installer tries to install
 Python 3.12 and otherwise stops with a clear message.
 
+On Windows, a missing previous scheduled task is not treated as an error.
+Autostart uses a current-user logon task, or the per-user Startup folder when
+Task Scheduler refuses that create. The installer reports the agent as running
+only after the start script or `scripts.compute_agent` process is present. A
+failed start stops the install instead of printing success.
+
 ## Earn from unused capacity
 
 After install, the owner reads `/legal/terms`, records consent at
