@@ -222,7 +222,7 @@ for (const mismatch of ["price", "model", "missing", "order"]) test("workflow re
   const reserve = page.getByRole("button",{name:"Reserve €0.26 · 26 ACP"});
   await consent.check();
   await reserve.click();
-  await expect(page.getByRole("alert").filter({hasText:"Check your orders before retrying."})).toBeVisible();
+  await expect(page.getByRole("alert").filter({hasText:"No order was submitted."})).toBeVisible();
   await expect(consent).not.toBeChecked();
   await expect(reserve).toBeDisabled();
   expect(quotes).toBe(1);

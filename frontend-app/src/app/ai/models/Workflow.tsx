@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { downloadWorkflowJson } from "@/lib/workflowOps";
 import { aiMarket } from "@/locales/aiMarket";
 import { paid } from "./paid";
+import {matchesSubmittedOrder} from "./checkoutRecovery";
 import { workflowText } from "./workflowText";
 import { Attachment, models } from "./ComputeTools";
 
@@ -30,6 +31,8 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
   const [steps, setSteps] = useState(preset ?? [blank, blank]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const [quoteFailed, setQuoteFailed] = useState(false);
+  const [pendingQuote, setPendingQuote] = useState<string|null>(null);
   // Do not execute a quote that returns after this draft was discarded.
   const active = useRef(false);
   useLayoutEffect(() => { active.current=true; return () => {active.current=false;}; }, []);
@@ -180,23 +183,40 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
   function removeStep(){
     change(teamMode==="synthesis"?[...steps.slice(0,-2),steps[steps.length-1]]:steps.slice(0,-1));
   }
-  if (!offers.length) return null;
+  function resetSubmittedDraft(){
+    change(preset ?? [blank, blank]);
+    attach("");setMode("sequential");setTeamMode(null);setSharedTask("");setTail(null);setModel("");setRecipeId("");
+    setPendingQuote(null);setQuoteFailed(false);
+    document.getElementById("orders")?.scrollIntoView();
+  }
+  async function checkSubmission(){
+    if(busy||!pendingQuote)return;
+    setBusy(true);
+    try{
+      const order=await apiFetch("/ai-models/orders/"+encodeURIComponent(pendingQuote),{cache:"no-store"});
+      if(!active.current)return;
+      if(!matchesSubmittedOrder(order,pendingQuote))throw Error();
+      resetSubmittedDraft();done();
+    }catch{ /* Absence or a failed read is not proof that execution never started. */ }
+    finally{if(active.current)setBusy(false);}
+  }
+  if (!offers.length && !pendingQuote) return null;
   return <details className="my-5 rounded-2xl border border-[var(--border)] p-4">
     <summary className="cursor-pointer text-lg font-semibold">{preset ? "Workflow · " + preset.length + " · " + amount + " ACP" : "Workflow · 2–5"}</summary>
     <form className="mt-4 grid gap-4 text-sm" onSubmit={async event => {
       event.preventDefault();
-      if (busy || invalidMerge || invalidTeam || invalidBackup || overlongTeam || !complete || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
-      setBusy(true);
-      let executionStarted = false;
+      if (busy || pendingQuote || invalidMerge || invalidTeam || invalidBackup || overlongTeam || !complete || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
+      setBusy(true);setError(false);setQuoteFailed(false);
+      let attemptedQuote: string|null = null;
       try {
         const quote = await apiFetch("/ai-models/quotes", { method:"POST", body:JSON.stringify({
           request_id:crypto.randomUUID(), offer_ids:steps.map(s => s.offer_id),
         }) });
         if (!active.current) return;
-        if (quote.status !== "current" || Number(quote.estimate.charge_acp) !== amount ||
+        if (typeof quote.id !== "string" || !quote.id || quote.status !== "current" || Number(quote.estimate.charge_acp) !== amount ||
           !Array.isArray(quote.offer_terms) || quote.offer_terms.length !== selected.length ||
           !selected.every((o,i) => !!o && sameOffer(quote.offer_terms[i],o))) throw Error();
-        executionStarted = true;
+        attemptedQuote = quote.id;
         await apiFetch("/ai-models/quotes/" + quote.id + "/workflow", {method:"POST",body:JSON.stringify({
           steps:normalized,...(mode==="sequential"?{}:{mode}),
           recipe_id:recipe?.id,
@@ -205,14 +225,12 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
           compute_order_id:compute || undefined,
         })});
         if (!active.current) return;
-        change(preset ?? [blank, blank]);
-        attach("");setMode("sequential");setTeamMode(null);setSharedTask("");setTail(null);setModel("");setRecipeId("");
-        document.getElementById("orders")?.scrollIntoView();
+        resetSubmittedDraft();
       } catch {
-        if (active.current) {setError(true);setConfirmed(false);}
+        if (active.current) {setConfirmed(false);if(attemptedQuote)setPendingQuote(attemptedQuote);else setQuoteFailed(true);}
       } finally {
         if (active.current) setBusy(false);
-        if (executionStarted) done();
+        if (attemptedQuote) done();
       }
     }}>
       {!preset&&!recipe&&<fieldset disabled={busy} className="grid gap-3 rounded-xl border p-3">
@@ -327,9 +345,15 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
       </fieldset>
       <Attachment id={compute} change={id=>{attach(id);setConfirmed(false);}} disabled={busy}/>
       <label><input disabled={busy} required type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/> {mode==="sequential"?t.share:mode==="parallel"?(ru?"Отправить каждому исполнителю только его инструкцию.":"Send each provider only its own instruction."):(ru?"Передать все ответы исполнителю последнего шага. Общий запрос до 2 000 символов.":"Forward all answers to the final provider. Combined prompt limit 2,000 characters.")} {c.confirm}</label>
-      <button disabled={busy || invalidMerge || invalidTeam || invalidBackup || overlongTeam || !!(model&&(!tail||!consent)) || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
+      <button disabled={busy || !!pendingQuote || invalidMerge || invalidTeam || invalidBackup || overlongTeam || !!(model&&(!tail||!consent)) || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
         {busy ? aiMarket[lang].loading : c.reserve + " €" + (total/100).toFixed(2) + " · " + total + " ACP"}
       </button>
+      {quoteFailed && <p role="alert">{c.quoteFailed}</p>}
+      {pendingQuote && <div role="alert" className="grid gap-2">
+        <p>{c.submissionUncertain} <span className="break-all">{pendingQuote}</span></p>
+        <button type="button" disabled={busy} onClick={()=>void checkSubmission()}>{c.checkSubmission}</button>
+        <a href="#orders">{c.open}</a>
+      </div>}
       {error && <a role="alert" href="#orders">{aiMarket[lang].error} {c.retry}</a>}
     </form>
   </details>;

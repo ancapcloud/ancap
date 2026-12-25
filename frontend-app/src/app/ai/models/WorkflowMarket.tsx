@@ -6,6 +6,8 @@ import {useLanguage} from "@/components/LanguageProvider";
 import {apiFetch} from "@/lib/api";
 import {formatAcp} from "./formatAcp";
 import {workflowMarket} from "./workflowMarket";
+import {paid} from "./paid";
+import {matchesSubmittedOrder} from "./checkoutRecovery";
 
 type Rating={rating:number|null;paid:number;refunded:number};
 type Item={input_label?:string;reserve_active?:boolean;backup_model?:string;id:string;publication:string;title:string;author:Rating;author_eur:string;providers:(Rating&{model:string})[];mode:string;steps:number;available:boolean;total_acp:string};
@@ -26,6 +28,7 @@ const post=(path:string,data:unknown)=>apiFetch(root+path,{method:"POST",body:JS
 export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revision:number;changed:()=>void}){
   const {lang}=useLanguage();
   const t=workflowMarket[lang];
+  const c=paid[lang];
   const reasons=t.reasons;
   const active=useRef(false);
   useLayoutEffect(()=>{active.current=true;return()=>{active.current=false;}},[]);
@@ -37,6 +40,8 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
   const [income,setIncome]=useState<Income|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState(false);
+  const [quoteFailed,setQuoteFailed]=useState(false);
+  const [pendingQuote,setPendingQuote]=useState<string|null>(null);
   const [input,setInput]=useState("");
   const [detail,show]=useState<{pair:boolean;models:string[];id:string;publication:string|null;steps:Step[]}|null>(null);
   const [tail,setTail]=useState<Tail|null>(null);
@@ -93,7 +98,20 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
   function instructions(steps:Step[]){
     return <ol className="grid gap-2 text-sm">{steps.map((s,i)=><li className="break-all" key={i}>{i+1}. {s.instruction}<br/>{s.offer_id}{s.fallback_id&&" / "+s.fallback_id}</li>)}</ol>
   }
+  async function checkSubmission(){
+    if(busy||!pendingQuote)return;
+    setBusy(true);
+    try{
+      const order=await apiFetch(root+"orders/"+encodeURIComponent(pendingQuote),{cache:"no-store"});
+      if(!active.current)return;
+      if(!matchesSubmittedOrder(order,pendingQuote))throw Error();
+      setPendingQuote(null);show(null);setInput("");setTail(null);changed();
+      document.getElementById("orders")?.scrollIntoView();
+    }catch{ /* Keep the lock until the exact order is found. */ }
+    finally{if(active.current)setBusy(false);}
+  }
   function purchase(item:Item,steps:Step[],automatic:boolean){
+    if(busy||pendingQuote)return;
     const perRun=(Number(item.total_acp)+Number(tail?.charge_acp||0)).toFixed(2);
     const compute=tail?{node_id:tail.node_id,backup_id:tail.backup_id,charge_acp:tail.charge_acp,operation:"stats",consent_public:true}:undefined;
     const limit=(Number(perRun)*runs).toFixed(2);
@@ -102,17 +120,28 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
       t.reserve+perRun+" ACP";
     const route=automatic&&detail?.pair?t.backupRoute:detail?.models.length ? " · "+detail.models.join(t.onFailure):"";
     if(!window.confirm(question+route+(compute?t.computeConsent:"")+t.reviewNote))return;
+    setQuoteFailed(false);
     void act(async()=>{
       if(automatic){
         await post("recipes/"+item.id+"/subscriptions",{request_id:crypto.randomUUID(),publication:item.publication,interval_hours:interval,runs,per_run:perRun,cap_acp:limit,compute,confirm_external_review_48h:true});
       }else{
-        const q=await post("quotes",{request_id:crypto.randomUUID(),offer_ids:steps.map(s=>s.offer_id)});
-        // The free quote may finish after the Public-only recipe form was discarded.
-        if(!active.current)return;
-        if(q.status!=="current")throw Error();
-        await post("quotes/"+q.id+"/workflow",{steps,mode:item.mode,recipe_id:item.id,...(item.input_label?{input_text:input.trim()}:{}),confirmed_acp:perRun,compute,confirm_external_review_48h:true});
+        let attemptedQuote:string|null=null;
+        try{
+          const q=await post("quotes",{request_id:crypto.randomUUID(),offer_ids:steps.map(s=>s.offer_id)});
+          // The free quote may finish after the Public-only recipe form was discarded.
+          if(!active.current)return;
+          if(typeof q.id!=="string"||!q.id||q.status!=="current")throw Error();
+          attemptedQuote=q.id;
+          await post("quotes/"+q.id+"/workflow",{steps,mode:item.mode,recipe_id:item.id,...(item.input_label?{input_text:input.trim()}:{}),confirmed_acp:perRun,compute,confirm_external_review_48h:true});
+        }catch{
+          if(active.current){if(attemptedQuote)setPendingQuote(attemptedQuote);else setQuoteFailed(true);}
+          if(attemptedQuote)changed();
+          return;
+        }
       }
-    });
+      if(active.current){show(null);setInput("");setTail(null);}
+      changed();
+    },false);
   }
   return <section className="mt-6 grid gap-4">
     <details className={panel}>
@@ -135,6 +164,12 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
       <p>{t.turnover} {formatAcp(network.turnover_acp)} ACP · {t.payouts} {formatAcp(network.payout_acp)} ACP · {t.fees} {formatAcp(network.fee_acp)} ACP</p>
       <p>{t.paid} {network.paid_orders} · {t.refunds} {network.refunded_orders}</p></div>}
     {error&&<p role="alert">{t.error}</p>}
+    {quoteFailed&&<p role="alert">{c.quoteFailed}</p>}
+    {pendingQuote&&<div role="alert" className={panel+" grid gap-2"}>
+      <p>{c.submissionUncertain} <span className="break-all">{pendingQuote}</span></p>
+      <button className={button} disabled={busy} onClick={()=>void checkSubmission()}>{c.checkSubmission}</button>
+      <a href="#orders">{c.open}</a>
+    </div>}
     {items===null&&!error&&<p role="status" className="text-sm">{t.loading}</p>}
     {items&&items.length>0&&<p className="text-sm">{t.ratings}</p>}
     {items&&items.length>0&&<p className="text-sm text-[var(--text-muted)]">{t.publishedAs}</p>}
@@ -166,12 +201,12 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
             },false)}>{t.addCompute}</button>
             {tail&&<p className="break-all">Compute + {formatAcp(tail.charge_acp)} ACP · {tail.node_id}{tail.backup_id&&" / "+tail.backup_id} <button className={button} onClick={()=>setTail(null)}>{t.remove}</button></p>}
             {tail&&<p>{t.computePublic}</p>}
-            <button disabled={busy||!!item.input_label&&!input.trim()} className={button} onClick={()=>purchase(item,detail.steps,false)}>{t.runOnce}</button>
+            <button disabled={busy||!!pendingQuote||!!item.input_label&&!input.trim()} className={button} onClick={()=>purchase(item,detail.steps,false)}>{t.runOnce}</button>
             {!item.input_label&&<>
             <label>{t.interval} <select className={field} disabled={busy} value={interval} onChange={e=>setIntervalHours(Number(e.target.value))}><option value={1}>{t.hourly}</option><option value={24}>{t.daily}</option><option value={168}>{t.weekly}</option></select></label>
             <p>{t.scheduleNote}</p>
             <label>{t.runs} <input className={field+" w-20"} type="number" min={1} max={30} value={runs} onChange={e=>setRuns(Number(e.target.value))}/></label>
-            <button className={button} disabled={busy||!Number.isInteger(runs)||runs<1||runs>30} onClick={()=>purchase(item,detail.steps,true)}>{t.subscribe} {((Number(item.total_acp)+Number(tail?.charge_acp||0))*runs).toFixed(2)} ACP</button>
+            <button className={button} disabled={busy||!!pendingQuote||!Number.isInteger(runs)||runs<1||runs>30} onClick={()=>purchase(item,detail.steps,true)}>{t.subscribe} {((Number(item.total_acp)+Number(tail?.charge_acp||0))*runs).toFixed(2)} ACP</button>
           </>}
             </>}
         </>}
