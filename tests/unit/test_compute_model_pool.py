@@ -53,8 +53,8 @@ def test_one_capable_node_stays_single_and_prefers_lower_ping():
 
 
 def test_underpowered_nodes_shard_one_model_when_combined_ram_is_enough():
-    first = _node("one", 1800, latency=80)
-    second = _node("two", 1800, latency=5)
+    first = _node("one", 2200, latency=80)
+    second = _node("two", 2200, latency=5)
     assert not can_host(first, "qwen2.5:3b")
     assert ram_need("qwen2.5:3b") == 3072
     planned = plan_from_nodes([first, second], "qwen2.5:3b")
@@ -71,9 +71,9 @@ def test_underpowered_nodes_shard_one_model_when_combined_ram_is_enough():
 
 
 def test_pool_prefers_lower_ping_nodes_when_more_nodes_are_available():
-    slow = _node("slow", 1800, latency=90)
-    mid = _node("mid", 1800, latency=40)
-    fast = _node("fast", 1800, latency=5)
+    slow = _node("slow", 2200, latency=90)
+    mid = _node("mid", 2200, latency=40)
+    fast = _node("fast", 2200, latency=5)
     planned = plan_from_nodes([slow, mid, fast], "qwen2.5:3b")
     assert planned["mode"] == "sharded"
     assert [node.id for node in planned["nodes"]] == ["fast", "mid"]
@@ -97,19 +97,19 @@ def test_pick_node_prefers_lower_ping():
 
 
 def test_node_without_the_model_does_not_join_the_pool():
-    ready = _node("ready", 1800)
-    other = _node("other", 1800, qwen=False)
+    ready = _node("ready", 2200)
+    other = _node("other", 2200, qwen=False)
     assert plan_from_nodes([ready, other], "qwen2.5:3b") is None
 
 
 def test_node_without_shard_runtime_does_not_join_the_pool():
-    ready = _node("ready", 1800)
-    other = _node("other", 1800, shard=False)
+    ready = _node("ready", 2200)
+    other = _node("other", 2200, shard=False)
     assert plan_from_nodes([ready, other], "qwen2.5:3b") is None
 
 
 def test_layer_assignment_covers_the_whole_model():
-    nodes = [_node("fast", 1800, latency=4), _node("slow", 1800, latency=40)]
+    nodes = [_node("fast", 2200, latency=4), _node("slow", 2200, latency=40)]
     shards = assign_layers(nodes, "qwen2.5:3b", 3072, spare_ram_mb)
     assert shards[0]["layer_start"] == 0
     assert shards[-1]["layer_end"] == 36

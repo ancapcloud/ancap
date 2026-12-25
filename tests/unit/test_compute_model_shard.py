@@ -34,6 +34,26 @@ def test_split_tiny_model_matches_full_run():
     assert text == expected
 
 
+def test_dropped_shard_does_not_invent_an_answer():
+    async def exchange(node, job):
+        if job["phase"] == "finish":
+            return {"text": "done"}
+        if node == "b":
+            return None
+        return run_job(job)
+
+    planned = {
+        "mode": "sharded",
+        "model": "ancap-tiny",
+        "max_tokens": 4,
+        "shards": [
+            {"node": "a", "layer_start": 0, "layer_end": 2},
+            {"node": "b", "layer_start": 2, "layer_end": 4},
+        ],
+    }
+    assert asyncio.run(run_sharded(planned, "hello", exchange=exchange)) is None
+
+
 def test_missing_activation_fails_closed():
     async def exchange(_node, job):
         if job["phase"] == "finish":

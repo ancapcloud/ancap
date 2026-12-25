@@ -34,6 +34,13 @@ A reinstall stops the running agent before replacing files or recreating
 error, the installer stops instead of continuing after pip reports that
 packages are already satisfied.
 
+The updated client includes the layer-shard runtime. After a reinstall the
+agent starts with local model sharing enabled, so a consented computer can
+hold part of one model when no single node has enough measured spare RAM.
+The owner re-runs the same personal install command. The installer keeps
+the existing node token, writes the sharing flags into the local node env,
+and restarts the agent. The node token stays only on that computer.
+
 ## Earn from unused capacity
 
 After install, the owner reads `/legal/terms`, records consent at

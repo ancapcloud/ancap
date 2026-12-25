@@ -210,6 +210,8 @@ def test_free_access_issues_unique_commands_without_charge(client):
     with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
         names = set(archive.namelist())
     assert "scripts/compute_agent.py" in names
+    assert "scripts/compute_shard.py" in names
+    assert "app/services/compute_model_shard.py" in names
     assert "app/services/compute_pilot.py" in names
     assert "requirements-compute-agent.txt" in names
     assert "README.txt" in names
@@ -430,6 +432,18 @@ def test_linux_install_dry_run_shows_plan_and_writes_nothing(tmp_path):
     assert "Python 3.12 if Python 3 is missing" in result.stdout
     assert "Docker if Docker is missing" in result.stdout
     assert "Ollama if Ollama is missing" in result.stdout
+    linux_installer = open(installer, encoding="utf-8").read()
+    windows_installer = open(
+        installer.replace("install_client.sh", "install_client.ps1"), encoding="utf-8"
+    ).read()
+    assert "ANCAP_QWEN" in linux_installer
+    assert "ANCAP_PC_PROVIDER" in linux_installer
+    assert "ANCAP_QWEN" in windows_installer
+    assert "ANCAP_PC_PROVIDER" in windows_installer
+    assert "Reusing the compute node already registered on this computer." in linux_installer
+    assert 'ANCAP_QWEN=1' in linux_installer
+    assert "Reusing the compute node already registered on this computer." in windows_installer
+    assert '$env:ANCAP_QWEN = "1"' in windows_installer
     assert "keeps running after this window is closed" in result.stdout
     assert "Cannot do automatically:" in result.stdout
     assert "Register a compute node before recorded consent" in result.stdout

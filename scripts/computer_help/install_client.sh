@@ -574,6 +574,8 @@ cat >"$DEST/ancap-env.example" <<EOF
 # Do not paste those values into chats or commit them.
 export ANCAP_API="$(agent_api)"
 export ANCAP_ISOLATED=1
+export ANCAP_QWEN=1
+export ANCAP_PC_PROVIDER=1
 EOF
 
 cat >"$DEST/start-agent.sh" <<'EOF'
@@ -592,6 +594,8 @@ if [[ -z "${ANCAP_NODE_ID:-}" || -z "${ANCAP_NODE_TOKEN:-}" ]]; then
 fi
 export ANCAP_API="${ANCAP_API:-https://ancap.cloud}"
 export ANCAP_ISOLATED="${ANCAP_ISOLATED:-1}"
+export ANCAP_QWEN="${ANCAP_QWEN:-1}"
+export ANCAP_PC_PROVIDER="${ANCAP_PC_PROVIDER:-1}"
 cd "$ROOT"
 exec "$ROOT/.venv/bin/python" -m scripts.compute_agent
 EOF
@@ -649,6 +653,24 @@ AGENT_API="$(agent_api)"
 NODE_FILE="$DEST/node.env"
 if [[ -f "$NODE_FILE" ]] && grep -q '^ANCAP_NODE_ID=' "$NODE_FILE" && grep -q '^ANCAP_NODE_TOKEN=' "$NODE_FILE"; then
   echo "Reusing the compute node already registered on this computer."
+  "$PYTHON" - "$NODE_FILE" <<'PY'
+from pathlib import Path
+import os
+import sys
+
+path = Path(sys.argv[1])
+lines = path.read_text(encoding="utf-8").splitlines()
+kept = [
+    line
+    for line in lines
+    if not line.startswith("ANCAP_QWEN=")
+    and not line.startswith("ANCAP_PC_PROVIDER=")
+    and not line.startswith("ANCAP_ISOLATED=")
+]
+kept.extend(["ANCAP_ISOLATED=1", "ANCAP_QWEN=1", "ANCAP_PC_PROVIDER=1", ""])
+path.write_text("\n".join(kept), encoding="utf-8")
+os.chmod(path, 0o600)
+PY
 else
   NODE_JSON="$WORKDIR/node.json"
   NODE_HTTP="$(curl -sS -o "$NODE_JSON" -w '%{http_code}' -X POST "$API/computer-help/nodes" \
@@ -680,6 +702,8 @@ path.write_text(
             f'ANCAP_NODE_ID="{node_id}"',
             f'ANCAP_NODE_TOKEN="{token}"',
             "ANCAP_ISOLATED=1",
+            "ANCAP_QWEN=1",
+            "ANCAP_PC_PROVIDER=1",
             "",
         ]
     ),
