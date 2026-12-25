@@ -342,16 +342,22 @@ def serve(client):
 
     delay = 2
     stop = threading.Event()
-    provider = httpx.Client(
-        base_url=str(client.base_url),
-        headers=client.headers,
-        trust_env=False,
-        timeout=60,
-    )
+    provider = None
+    if client is not None:
+        provider = httpx.Client(
+            base_url=str(client.base_url),
+            headers=client.headers,
+            trust_env=False,
+            timeout=60,
+        )
 
     def provider_loop():
         while not stop.is_set():
-            if os.getenv("ANCAP_PC_PROVIDER") == "1" and os.getenv("ANCAP_QWEN") == "1":
+            if (
+                provider is not None
+                and os.getenv("ANCAP_PC_PROVIDER") == "1"
+                and os.getenv("ANCAP_QWEN") == "1"
+            ):
                 try:
                     provider_tick(provider)
                 except httpx.HTTPStatusError as exc:
@@ -363,8 +369,10 @@ def serve(client):
                     continue
             stop.wait(0.1)
 
-    worker = threading.Thread(target=provider_loop, name="ancap-provider", daemon=True)
-    worker.start()
+    worker = None
+    if provider is not None:
+        worker = threading.Thread(target=provider_loop, name="ancap-provider", daemon=True)
+        worker.start()
     with ThreadPoolExecutor(max_workers=1) as pool:
         try:
             while not stop.is_set():
@@ -401,13 +409,21 @@ def serve(client):
                     print("Node temporarily unavailable. No host fallback.")
                 else:
                     delay = 2
-                    time.sleep(2)
+                    if (
+                        provider is None
+                        or os.getenv("ANCAP_PC_PROVIDER") != "1"
+                        or os.getenv("ANCAP_QWEN") != "1"
+                    ):
+                        time.sleep(20)
+                    else:
+                        time.sleep(2)
                     continue
                 time.sleep(delay)
                 delay = min(60, delay * 2)
         finally:
             stop.set()
-            provider.close()
+            if provider is not None:
+                provider.close()
 
 
 def main():
