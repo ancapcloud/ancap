@@ -17,6 +17,7 @@ export const paid = {
     "disputed": "In dispute",
     "paid": "Paid",
     "refunded": "Refunded",
+    "quoteFailed": "Quote unavailable or offer terms changed. No order was submitted. Refresh the catalog and confirm again.",
     "retry": "Check your orders before retrying.",
     "open": "Open orders"
   },
@@ -38,6 +39,7 @@ export const paid = {
     "disputed": "Открыт спор",
     "paid": "Оплачено",
     "refunded": "Возврат",
+    "quoteFailed": "Расчёт недоступен или условия предложения изменились. Заказ не отправлен. Обновите каталог и подтвердите снова.",
     "retry": "Перед повтором проверьте свои заказы.",
     "open": "К заказам"
   },
@@ -59,6 +61,7 @@ export const paid = {
     "disputed": "Спір",
     "paid": "Оплачено",
     "refunded": "Повернено",
+    "quoteFailed": "Розрахунок недоступний або умови пропозиції змінилися. Замовлення не надіслано. Оновіть каталог та підтвердьте знову.",
     "retry": "Перед повтором перевірте замовлення.",
     "open": "До замовлень"
   },
@@ -80,6 +83,7 @@ export const paid = {
     "disputed": "Strittig",
     "paid": "Bezahlt",
     "refunded": "Erstattet",
+    "quoteFailed": "Kalkulation nicht verfügbar oder Angebotsbedingungen geändert. Kein Auftrag gesendet. Katalog aktualisieren und erneut bestätigen.",
     "retry": "Vor erneutem Versuch Aufträge prüfen.",
     "open": "Zu den Aufträgen"
   },
@@ -101,6 +105,7 @@ export const paid = {
     "disputed": "爭議中",
     "paid": "已付款",
     "refunded": "已退款",
+    "quoteFailed": "報價無法使用或方案條件已變更。訂單尚未送出。請重新整理目錄並再次確認。",
     "retry": "重試前請確認訂單。",
     "open": "前往訂單"
   }

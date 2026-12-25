@@ -36,7 +36,7 @@ for (const action of ["accept", "dispute"]) {
       if (path.endsWith("/ai-providers")) return ok([]);
       if (path.endsWith("/compute/orders")) return ok({items:[{id:"compute-test",operation:"stats",status:"paid",counts:{words:7}}]});
       if (path.endsWith("/orders")) return ok(status ? [order()] : []);
-      if (path.endsWith("/quotes")) return ok({ id: "quote", status: "current", estimate: offer.per_request });
+      if (path.endsWith("/quotes")) return ok({ id: "quote", status: "current", estimate: offer.per_request, offer_terms:[{id:offer.id,model:offer.model,price_eur:offer.price_eur}] });
       if (path.endsWith("/quote/execute")) {
         expect(request.postDataJSON()).toEqual({ offer_id: "listing", confirmed_acp: "13.00",
           prompt: "My question", confirm_external_review_48h: true,compute_order_id:action==="accept"?"compute-test":undefined });
@@ -90,6 +90,51 @@ for (const action of ["accept", "dispute"]) {
     }
   });
 }
+
+for (const mismatch of ["model", "price", "missing", "id"]) test("single model requires fresh consent after a quote mismatch " + mismatch, async ({page}) => {
+  let quotes=0, executions=0;
+  const term={id:offer.id,model:offer.model,price_eur:offer.price_eur};
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me")) return ok({id:"buyer",email:"buyer@example.test",display_name:"Buyer"});
+    if(path.endsWith("/keys/account")) return ok(accountKey);
+    if(path.endsWith("/ai-models")) return ok([{...offer,paid_available:true}]);
+    if(path.endsWith("/workflow-ops")) return ok({connections:[]});
+    if(path.endsWith("/quotes")) {
+      quotes++;
+      const changed=mismatch==="model"?[{...term,model:"other"}]:mismatch==="price"?[{...term,price_eur:"0.12"}]:
+        mismatch==="id"?[{...term,id:"other"}]:undefined;
+      return ok({id:"quote",status:"current",estimate:offer.per_request,offer_terms:quotes===1?changed:[term]});
+    }
+    if(path.endsWith("/quote/execute")){
+      executions++;
+      // A lost response after submission must not enable an automatic retry.
+      return route.fulfill({status:503,json:{detail:"Unavailable"}});
+    }
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("Ask this model",{exact:true}).click();
+  await page.getByLabel("Your question").fill("Draft");
+  const consent=page.locator("article").getByLabel(/Send this text/);
+  const reserve=page.getByRole("button",{name:/Reserve 13/});
+  await consent.check();
+  await reserve.click();
+  await expect(page.getByRole("alert").filter({hasText:"No order was submitted."})).toBeVisible();
+  expect(quotes).toBe(1);
+  expect(executions).toBe(0);
+  await expect(consent).not.toBeChecked();
+  await expect(reserve).toBeDisabled();
+  await consent.check();
+  await reserve.click();
+  await expect(page.getByRole("alert").filter({hasText:"Check your orders before retrying."})).toBeVisible();
+  expect(quotes).toBe(2);
+  expect(executions).toBe(1);
+  await expect(reserve).toBeDisabled();
+  await consent.check();
+  await expect(reserve).toBeDisabled();
+});
 
 for(const bundled of ["","coder","stats"]) test("workflow confirms the total and named fallback before submission "+bundled, async ({ page }) => {
   let submitted = false;

@@ -300,7 +300,7 @@ export default function AIModels() {
                   {allowExternal && !user && orderable && <Link className={primary + " mt-4 inline-block"} href="/login?next=%2Fai%2Fmodels%23catalog">{c.loginOrder}</Link>}
                   {user && owned.includes(row.id) && <p className={muted + " mt-4"}>{c.ownOffer}</p>}
                   {user && !owned.includes(row.id) && !orderable && <p className={muted + " mt-4"}>{stale ? c.checkExpired : c.notOpen}</p>}
-                  {allowExternal && user && orderable && !owned.includes(row.id) && <Ask key={"ask:" + row.id} id={row.id} amount={cost.charge_acp} done={() => updateOrders(n => n + 1)} />}
+                  {allowExternal && user && orderable && !owned.includes(row.id) && <Ask key={"ask:" + user.id + ":" + row.id} id={row.id} model={row.model} price={row.price_eur} amount={cost.charge_acp} done={() => updateOrders(n => n + 1)} />}
                 </article>;
               })}
             </div>}

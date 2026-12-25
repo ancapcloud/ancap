@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
 import { downloadWorkflowJson } from "@/lib/workflowOps";
@@ -30,6 +30,9 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
   const [steps, setSteps] = useState(preset ?? [blank, blank]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  // Do not execute a quote that returns after this draft was discarded.
+  const active = useRef(false);
+  useLayoutEffect(() => { active.current=true; return () => {active.current=false;}; }, []);
   const [approvalKey, setApprovalKey] = useState<string | null>(null);
   const setConfirmed = (value: boolean) => setApprovalKey(value ? currentApproval : null);
   const [compute,attach]=useState("");
@@ -184,13 +187,16 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
       event.preventDefault();
       if (busy || invalidMerge || invalidTeam || invalidBackup || overlongTeam || !complete || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
       setBusy(true);
+      let executionStarted = false;
       try {
         const quote = await apiFetch("/ai-models/quotes", { method:"POST", body:JSON.stringify({
           request_id:crypto.randomUUID(), offer_ids:steps.map(s => s.offer_id),
         }) });
+        if (!active.current) return;
         if (quote.status !== "current" || Number(quote.estimate.charge_acp) !== amount ||
           !Array.isArray(quote.offer_terms) || quote.offer_terms.length !== selected.length ||
           !selected.every((o,i) => !!o && sameOffer(quote.offer_terms[i],o))) throw Error();
+        executionStarted = true;
         await apiFetch("/ai-models/quotes/" + quote.id + "/workflow", {method:"POST",body:JSON.stringify({
           steps:normalized,...(mode==="sequential"?{}:{mode}),
           recipe_id:recipe?.id,
@@ -198,15 +204,15 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
           confirmed_acp:recipe||tail?String(total):quote.estimate.charge_acp, confirm_external_review_48h:true,
           compute_order_id:compute || undefined,
         })});
+        if (!active.current) return;
         change(preset ?? [blank, blank]);
         attach("");setMode("sequential");setTeamMode(null);setSharedTask("");setTail(null);setModel("");setRecipeId("");
         document.getElementById("orders")?.scrollIntoView();
       } catch {
-        setError(true);
-        setConfirmed(false);
+        if (active.current) {setError(true);setConfirmed(false);}
       } finally {
-        setBusy(false);
-        done();
+        if (active.current) setBusy(false);
+        if (executionStarted) done();
       }
     }}>
       {!preset&&!recipe&&<fieldset disabled={busy} className="grid gap-3 rounded-xl border p-3">
