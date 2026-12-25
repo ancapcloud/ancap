@@ -93,6 +93,7 @@ def owner_node(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row["id"],
         "name": row["name"],
+        "platform": row.get("platform") or "computer",
         "enabled": row["enabled"],
         "paused": bool(row.get("paused")),
         "online": bool(row.get("online")),

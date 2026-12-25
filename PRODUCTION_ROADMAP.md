@@ -1,3 +1,11 @@
+## Phone node install — 2026-12-25
+
+[ ] After merge, apply migration `134_phone_node_platform` after `133_compute_learning_models`, then deploy API and frontend together. Confirm a signed-in owner with recorded consent can join an Android or iPhone node, the token stays on the phone, heartbeat can mark the phone online within 90 seconds, pause and resume work, presence does not pay ACP, Windows/Linux/macOS install still works, and `/connect-earn` still has no public rate block. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
+
+## Marketplace chat prompt limit — 2026-12-25
+
+[~] After merge, deploy the API. No new migration. Confirm a non-fact homepage chat prompt packed for a local listing is at most 2000 characters, computer help stays free, and `GET /v1/compute/network-public` still reports measured capacity only after a joined opted-in node heartbeats. Do not merge or deploy until asked. Keep `1 EUR = 100 ACP`. Do not turn on `FF_EMBODIED_ADAPTER`.
+
 ## Computer-help one command — 2026-12-25
 
 [x] One-command computer-help is live on the current production frontend (`757dd86`). Signed-in `/computer-help` shows one pasteable command. Missing Python/Docker/Ollama install when needed. Registration without recorded consent fails. The node token stays only on the computer. Join, pause, connect-earn, and consent copy remain on the page. Public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Do not turn on `FF_EMBODIED_ADAPTER`.

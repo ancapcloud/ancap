@@ -31,12 +31,24 @@ def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-async def register(s, user, name):
+PHONE_PLATFORMS = ("android", "ios")
+NODE_PLATFORMS = ("computer",) + PHONE_PLATFORMS
+
+
+async def register(s, user, name, platform="computer"):
     from app.services.compute_consent import require_active
 
     await require_active(s, user)
+    kind = (platform or "computer").strip().lower()
+    if kind not in NODE_PLATFORMS:
+        raise HTTPException(422, "Unknown node platform")
     token = secrets.token_urlsafe(32)
-    row = Node(owner_id=str(user), name=name, token_digest=digest(token))
+    row = Node(
+        owner_id=str(user),
+        name=name,
+        platform=kind,
+        token_digest=digest(token),
+    )
     s.add(row)
     await s.flush()
     return {"id": row.id, "token": token}
@@ -80,6 +92,7 @@ async def nodes(s, user):
                 **compute_catalog.summary(scores, n),
                 "id": n.id,
                 "name": n.name,
+                "platform": getattr(n, "platform", None) or "computer",
                 "enabled": n.enabled,
                 **public_fields(n),
                 "latency_ms": (n.benchmark or {}).get("latency_ms"),

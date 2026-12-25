@@ -5,16 +5,6 @@ export type ConnectEarnCopy = {
   lead: string;
   oneSystem: string;
   depends: string;
-  rate: string;
-  computeSplit: string;
-  chatFree: string;
-  helpFree: string;
-  noPresence: string;
-  noReserve: string;
-  noGuarantee: string;
-  filesSafe: string;
-  terms: string;
-  rewardTerms: string;
   signIn: string;
   setupTitle: string;
   setupLead: string;
@@ -39,6 +29,18 @@ export type ConnectEarnCopy = {
   noMarketplace: string;
   sellerGets: string;
   buyerPays: string;
+  phoneTitle: string;
+  phoneLead: string;
+  phoneNeedConsent: string;
+  phoneNoDesktopCommand: string;
+  phoneKeepOpen: string;
+  phoneNoLocalModel: string;
+  phoneTokenHidden: string;
+  phoneOpenOnPhone: string;
+  phoneJoin: string;
+  phoneJoined: string;
+  phoneAndroid: string;
+  phoneIos: string;
 };
 
 const en: ConnectEarnCopy = {
@@ -46,16 +48,6 @@ const en: ConnectEarnCopy = {
   lead: "ANCAP is one system of many small joined nodes. A computer, server, or smaller node can offer spare capacity. The AI lives on the whole joined system, not on one machine.",
   oneSystem: "Connecting can pay ACP only after completed useful work. Income is not guaranteed.",
   depends: "Earnings depend on whether the system took work, whether the machine was free, whether the needed model was present, and whether the work finished.",
-  rate: "1 EUR = 100 ACP",
-  computeSplit: "A verified compute order pays the node owner 95%. The platform fee is 5%.",
-  chatFree: "Public chat stays free. The visitor pays 0.00 ACP.",
-  helpFree: "Computer help stays free: 0.00 EUR and 0.00 ACP.",
-  noPresence: "Being online does not pay ACP.",
-  noReserve: "Waiting in reserve does not pay ACP.",
-  noGuarantee: "This page does not promise a monthly income, electricity payback, or that every computer will be busy.",
-  filesSafe: "The system does not read personal files and does not take remote access.",
-  terms: "User Agreement",
-  rewardTerms: "Node reward terms",
   signIn: "Sign in to get the setup command",
   setupTitle: "One setup command",
   setupLead: "After recorded consent, paste one command for this computer, server, or smaller node. The command installs the needed parts, registers the node, and stores the token only on that machine.",
@@ -80,6 +72,18 @@ const en: ConnectEarnCopy = {
   noMarketplace: "No marketplace model is listed right now. This page does not invent a price.",
   sellerGets: "Seller receives",
   buyerPays: "Buyer pays",
+  phoneTitle: "Connect this phone",
+  phoneLead: "After sign-in and recorded consent, this Android or iPhone can join as a compute node. The same pause and recorded-earnings rules apply. Public chat and computer help stay free.",
+  phoneNeedConsent: "A phone joins only after recorded consent. Silence, adding the site to the home screen, and keeping the phone open are not consent.",
+  phoneNoDesktopCommand: "Do not paste the Windows, Linux, or macOS command on a phone. Those commands stay for a computer or server.",
+  phoneKeepOpen: "Keep this page open so the phone can send a heartbeat. A phone that has not reported within 90 seconds is not online. Closing the page, pausing the node, or withdrawing consent stops new work.",
+  phoneNoLocalModel: "This phone path does not run a local model. Presence alone does not earn ACP. Recorded ACP appears only after completed useful work. Income is not guaranteed, electricity payback is not promised, and not every phone will be busy.",
+  phoneTokenHidden: "The node token stays only on this phone. This page does not show it. The node does not read personal files and does not take remote access.",
+  phoneOpenOnPhone: "Open this page on the Android phone or iPhone that should join. A computer still uses the setup command below.",
+  phoneJoin: "Join this phone",
+  phoneJoined: "This phone is joined",
+  phoneAndroid: "Android",
+  phoneIos: "iPhone",
 };
 
 export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
@@ -89,16 +93,6 @@ export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
     lead: "ANCAP — одна система из многих маленьких вступивших нод. Компьютер, сервер или меньший узел может дать запасную мощность. ИИ живёт на всей вступившей системе, не на одной машине.",
     oneSystem: "Подключение может приносить ACP только за завершённую полезную работу. Доход не гарантирован.",
     depends: "Доход зависит от того, взяла ли система работу, была ли машина свободна, была ли нужная модель и завершилась ли работа.",
-    rate: "1 EUR = 100 ACP",
-    computeSplit: "Проверенный заказ Compute отдаёт владельцу узла 95%. Комиссия платформы 5%.",
-    chatFree: "Публичный чат остаётся бесплатным. Посетитель платит 0.00 ACP.",
-    helpFree: "Помощь с компьютером бесплатна: 0.00 EUR и 0.00 ACP.",
-    noPresence: "Одно присутствие в сети ACP не приносит.",
-    noReserve: "Ожидание в резерве ACP не приносит.",
-    noGuarantee: "Страница не обещает месячный доход, окупаемость электричества и то, что каждый компьютер будет занят.",
-    filesSafe: "Система не читает личные файлы и не берёт удалённый доступ.",
-    terms: "Условия использования",
-    rewardTerms: "Условия вознаграждения узла",
     signIn: "Войти, чтобы получить команду установки",
     setupTitle: "Одна команда установки",
     setupLead: "После записанного согласия вставьте одну команду для этого компьютера, сервера или меньшего узла. Команда ставит нужные части, регистрирует узел и прячет токен только на этой машине.",
@@ -123,22 +117,24 @@ export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
     noMarketplace: "Сейчас в маркетплейсе нет модели. Страница не выдумывает цену.",
     sellerGets: "Продавец получает",
     buyerPays: "Покупатель платит",
+    phoneTitle: "Подключить этот телефон",
+    phoneLead: "После входа и записанного согласия этот Android или iPhone может вступить как вычислительный узел. Действуют те же пауза и записанный заработок. Публичный чат и помощь с компьютером остаются бесплатными.",
+    phoneNeedConsent: "Телефон вступает только после записанного согласия. Молчание, значок на главном экране и открытый телефон согласием не считаются.",
+    phoneNoDesktopCommand: "Не вставляйте команду Windows, Linux или macOS на телефоне. Эти команды остаются для компьютера или сервера.",
+    phoneKeepOpen: "Держите эту страницу открытой, чтобы телефон отправлял heartbeat. Телефон без отчёта за 90 секунд не считается в сети. Закрытие страницы, пауза или отзыв согласия останавливают новую работу.",
+    phoneNoLocalModel: "Этот путь не запускает локальную модель на телефоне. Одно присутствие ACP не приносит. Записанный ACP появляется только после завершённой полезной работы. Доход не гарантирован, окупаемость электричества не обещается, и не каждый телефон будет занят.",
+    phoneTokenHidden: "Токен узла остаётся только на этом телефоне. Страница его не показывает. Узел не читает личные файлы и не берёт удалённый доступ.",
+    phoneOpenOnPhone: "Откройте эту страницу на Android или iPhone, который должен вступить. Компьютер по-прежнему использует команду установки ниже.",
+    phoneJoin: "Подключить этот телефон",
+    phoneJoined: "Этот телефон вступил",
+    phoneAndroid: "Android",
+    phoneIos: "iPhone",
   },
   uk: {
     title: "Підключити комп’ютер і отримувати ACP",
     lead: "ANCAP — одна система з багатьох маленьких вузлів, що вступили. Комп’ютер, сервер або менший вузол може дати запасну потужність. ШІ живе на всій системі, що вступила, а не на одній машині.",
     oneSystem: "Підключення може приносити ACP лише за завершену корисну роботу. Дохід не гарантовано.",
     depends: "Дохід залежить від того, чи взяла система роботу, чи була машина вільна, чи була потрібна модель і чи завершилася робота.",
-    rate: "1 EUR = 100 ACP",
-    computeSplit: "Перевірене замовлення Compute віддає власнику вузла 95%. Комісія платформи 5%.",
-    chatFree: "Публічний чат лишається безкоштовним. Відвідувач платить 0.00 ACP.",
-    helpFree: "Допомога з комп’ютером безкоштовна: 0.00 EUR і 0.00 ACP.",
-    noPresence: "Сама присутність у мережі ACP не приносить.",
-    noReserve: "Очікування в резерві ACP не приносить.",
-    noGuarantee: "Сторінка не обіцяє місячний дохід, окупність електрики і те, що кожен комп’ютер буде зайнятий.",
-    filesSafe: "Система не читає особисті файли і не бере віддалений доступ.",
-    terms: "Умови використання",
-    rewardTerms: "Умови винагороди вузла",
     signIn: "Увійти, щоб отримати команду встановлення",
     setupTitle: "Одна команда встановлення",
     setupLead: "Після записаної згоди вставте одну команду для цього комп’ютера, сервера або меншого вузла. Команда ставить потрібні частини, реєструє вузол і ховає токен лише на цій машині.",
@@ -163,22 +159,24 @@ export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
     noMarketplace: "Зараз у маркетплейсі немає моделі. Сторінка не вигадує ціну.",
     sellerGets: "Продавець отримує",
     buyerPays: "Покупець платить",
+    phoneTitle: "Підключити цей телефон",
+    phoneLead: "Після входу та записаної згоди цей Android або iPhone може вступити як обчислювальний вузол. Діють ті самі пауза і записаний заробіток. Публічний чат і допомога з комп’ютером лишаються безкоштовними.",
+    phoneNeedConsent: "Телефон вступає лише після записаної згоди. Мовчання, значок на початковому екрані і відкритий телефон згодою не вважаються.",
+    phoneNoDesktopCommand: "Не вставляйте команду Windows, Linux чи macOS на телефоні. Ці команди лишаються для комп’ютера або сервера.",
+    phoneKeepOpen: "Тримайте цю сторінку відкритою, щоб телефон надсилав heartbeat. Телефон без звіту за 90 секунд не вважається в мережі. Закриття сторінки, пауза або відкликання згоди зупиняють нову роботу.",
+    phoneNoLocalModel: "Цей шлях не запускає локальну модель на телефоні. Сама присутність ACP не приносить. Записаний ACP з’являється лише після завершеної корисної роботи. Дохід не гарантовано, окупність електрики не обіцяється, і не кожен телефон буде зайнятий.",
+    phoneTokenHidden: "Токен вузла лишається лише на цьому телефоні. Сторінка його не показує. Вузол не читає особисті файли і не бере віддалений доступ.",
+    phoneOpenOnPhone: "Відкрийте цю сторінку на Android або iPhone, який має вступити. Комп’ютер і далі використовує команду встановлення нижче.",
+    phoneJoin: "Підключити цей телефон",
+    phoneJoined: "Цей телефон вступив",
+    phoneAndroid: "Android",
+    phoneIos: "iPhone",
   },
   de: {
     title: "Computer verbinden und ACP verdienen",
     lead: "ANCAP ist ein System aus vielen kleinen beigetretenen Knoten. Ein Computer, Server oder kleinerer Knoten kann freie Kapazität geben. Die KI lebt auf dem ganzen beigetretenen System, nicht auf einer Maschine.",
     oneSystem: "Eine Verbindung kann ACP nur für abgeschlossene nützliche Arbeit zahlen. Einkommen ist nicht garantiert.",
     depends: "Das Einkommen hängt davon ab, ob das System Arbeit nahm, die Maschine frei war, das nötige Modell vorhanden war und die Arbeit endete.",
-    rate: "1 EUR = 100 ACP",
-    computeSplit: "Ein geprüfter Compute-Auftrag zahlt dem Knoteneigentümer 95%. Die Plattformgebühr ist 5%.",
-    chatFree: "Öffentlicher Chat bleibt kostenlos. Der Besucher zahlt 0.00 ACP.",
-    helpFree: "Computerhilfe bleibt kostenlos: 0.00 EUR und 0.00 ACP.",
-    noPresence: "Bloße Anwesenheit online zahlt kein ACP.",
-    noReserve: "Warten in der Reserve zahlt kein ACP.",
-    noGuarantee: "Diese Seite verspricht kein Monatseinkommen, keine Stromamortisation und nicht, dass jeder Computer beschäftigt ist.",
-    filesSafe: "Das System liest keine persönlichen Dateien und nimmt keinen Fernzugriff.",
-    terms: "Nutzungsbedingungen",
-    rewardTerms: "Vergütungsbedingungen für Knoten",
     signIn: "Anmelden, um den Einrichtungsbefehl zu erhalten",
     setupTitle: "Ein Einrichtungsbefehl",
     setupLead: "Nach aufgezeichneter Zustimmung einen Befehl für diesen Computer, Server oder kleineren Knoten einfügen. Der Befehl installiert die nötigen Teile, registriert den Knoten und speichert den Token nur auf dieser Maschine.",
@@ -203,22 +201,24 @@ export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
     noMarketplace: "Derzeit ist kein Marktplatzmodell gelistet. Diese Seite erfindet keinen Preis.",
     sellerGets: "Verkäufer erhält",
     buyerPays: "Käufer zahlt",
+    phoneTitle: "Dieses Telefon verbinden",
+    phoneLead: "Nach Anmeldung und aufgezeichneter Zustimmung kann dieses Android-Gerät oder iPhone als Rechenknoten beitreten. Dieselben Pause- und Aufzeichnungsregeln gelten. Öffentlicher Chat und Computerhilfe bleiben kostenlos.",
+    phoneNeedConsent: "Ein Telefon tritt nur nach aufgezeichneter Zustimmung bei. Schweigen, ein Symbol auf dem Home-Bildschirm und ein offenes Telefon gelten nicht als Zustimmung.",
+    phoneNoDesktopCommand: "Den Windows-, Linux- oder macOS-Befehl nicht auf dem Telefon einfügen. Diese Befehle bleiben für Computer oder Server.",
+    phoneKeepOpen: "Diese Seite offen lassen, damit das Telefon einen Heartbeat senden kann. Ein Telefon ohne Meldung innerhalb von 90 Sekunden gilt nicht als online. Seite schließen, Pause oder Widerruf der Zustimmung stoppen neue Arbeit.",
+    phoneNoLocalModel: "Dieser Telefonweg startet kein lokales Modell. Bloße Anwesenheit zahlt kein ACP. Aufgezeichnetes ACP erscheint nur nach abgeschlossener nützlicher Arbeit. Einkommen ist nicht garantiert, Stromamortisation wird nicht versprochen, und nicht jedes Telefon wird beschäftigt sein.",
+    phoneTokenHidden: "Der Knotentoken bleibt nur auf diesem Telefon. Diese Seite zeigt ihn nicht. Der Knoten liest keine persönlichen Dateien und nimmt keinen Fernzugriff.",
+    phoneOpenOnPhone: "Diese Seite auf dem Android-Telefon oder iPhone öffnen, das beitreten soll. Ein Computer nutzt weiter den Einrichtungsbefehl unten.",
+    phoneJoin: "Dieses Telefon verbinden",
+    phoneJoined: "Dieses Telefon ist beigetreten",
+    phoneAndroid: "Android",
+    phoneIos: "iPhone",
   },
   "zh-Hant": {
     title: "連接電腦並賺取 ACP",
     lead: "ANCAP 是由許多已加入小節點組成的一套系統。電腦、伺服器或更小的節點可以提供備用容量。AI 運行在整個已加入的系統上，而不是單一機器。",
     oneSystem: "連接只有在完成有用工作後才可能支付 ACP。收入沒有保證。",
     depends: "收入取決於系統是否接下工作、機器是否空閒、是否有所需模型，以及工作是否完成。",
-    rate: "1 EUR = 100 ACP",
-    computeSplit: "已驗證的 Compute 訂單向節點擁有者支付 95%。平台費用為 5%。",
-    chatFree: "公開聊天維持免費。訪客支付 0.00 ACP。",
-    helpFree: "電腦協助維持免費：0.00 EUR 與 0.00 ACP。",
-    noPresence: "僅在線上不會獲得 ACP。",
-    noReserve: "在預備中等待不會獲得 ACP。",
-    noGuarantee: "本頁不承諾月收入、電費回收，也不保證每台電腦都會忙碌。",
-    filesSafe: "系統不讀取個人檔案，也不取得遠端存取。",
-    terms: "使用條款",
-    rewardTerms: "節點報酬條款",
     signIn: "登入以取得安裝命令",
     setupTitle: "一條安裝命令",
     setupLead: "記錄同意後，為這台電腦、伺服器或較小節點貼上一條命令。命令會安裝所需部分、註冊節點，並只在該機器上保存權杖。",
@@ -243,5 +243,17 @@ export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
     noMarketplace: "目前市集沒有列出模型。本頁不會虛構價格。",
     sellerGets: "賣家收到",
     buyerPays: "買家支付",
+    phoneTitle: "連接這支手機",
+    phoneLead: "登入並記錄同意後，這支 Android 或 iPhone 可以作為運算節點加入。暫停與已記錄收益規則相同。公開聊天與電腦協助維持免費。",
+    phoneNeedConsent: "手機只有在記錄同意後才會加入。沉默、加到主畫面以及保持手機開啟都不算同意。",
+    phoneNoDesktopCommand: "不要在手機上貼上 Windows、Linux 或 macOS 命令。那些命令仍只給電腦或伺服器。",
+    phoneKeepOpen: "保持此頁開啟，手機才能送出 heartbeat。90 秒內沒有回報的手機不算在線。關閉頁面、暫停節點或撤回同意會停止新工作。",
+    phoneNoLocalModel: "這條手機路徑不會執行本機模型。僅在線上不會獲得 ACP。已記錄的 ACP 只在完成有用工作後出現。收入沒有保證，不承諾電費回收，也不保證每支手機都會忙碌。",
+    phoneTokenHidden: "節點權杖只留在這支手機上。本頁不會顯示它。節點不讀取個人檔案，也不取得遠端存取。",
+    phoneOpenOnPhone: "請在要加入的 Android 手機或 iPhone 上開啟此頁。電腦仍使用下方的安裝命令。",
+    phoneJoin: "連接這支手機",
+    phoneJoined: "這支手機已加入",
+    phoneAndroid: "Android",
+    phoneIos: "iPhone",
   },
 };
