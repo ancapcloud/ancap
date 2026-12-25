@@ -319,6 +319,68 @@ function Stop-AncapAgent {
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
+function Wait-AncapAgentStopped {
+  for ($i = 0; $i -lt 10; $i++) {
+    if (-not (Test-AncapAgentRunning)) { return }
+    Start-Sleep -Seconds 1
+  }
+  if (Test-AncapAgentRunning) {
+    Write-AncapFail "The previous ANCAP agent is still running and is locking the Python environment."
+  }
+}
+
+function Assert-AncapNativeSuccess([string]$Action) {
+  $code = 0
+  if ($null -ne $LASTEXITCODE) { $code = [int]$LASTEXITCODE }
+  if ($code -ne 0) {
+    Write-AncapFail "$Action failed with exit code $code. The install did not continue."
+  }
+}
+
+function Install-AncapPythonEnvironment {
+  param([Parameter(Mandatory = $true)]$PythonArgs)
+  # A running agent keeps .venv\Scripts\python.exe open. Recreating the venv
+  # then fails with Permission denied, and PowerShell 5.1 still continues.
+  Stop-AncapAgent
+  Wait-AncapAgentStopped
+  $venv = Join-Path $Dest ".venv"
+  $VenvPython = Join-Path (Join-Path $venv "Scripts") "python.exe"
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  $global:LASTEXITCODE = 0
+  try {
+    Invoke-AncapPython $PythonArgs @("-m", "venv", $venv)
+  } catch {
+    $ErrorActionPreference = $previous
+    Write-AncapFail "Could not create the Python environment: $($_.Exception.Message)"
+  }
+  $ErrorActionPreference = $previous
+  Assert-AncapNativeSuccess "Creating the Python environment"
+  if (-not (Test-Path -LiteralPath $VenvPython)) {
+    Write-AncapFail "The Python environment is missing python.exe after setup."
+  }
+  $ErrorActionPreference = "Continue"
+  $global:LASTEXITCODE = 0
+  try {
+    & $VenvPython -m pip install --upgrade pip
+  } catch {
+    $ErrorActionPreference = $previous
+    Write-AncapFail "Could not run the environment Python: $($_.Exception.Message)"
+  }
+  $ErrorActionPreference = $previous
+  Assert-AncapNativeSuccess "Upgrading pip"
+  $ErrorActionPreference = "Continue"
+  $global:LASTEXITCODE = 0
+  try {
+    & $VenvPython -m pip install -r (Join-Path $Dest "requirements-compute-agent.txt")
+  } catch {
+    $ErrorActionPreference = $previous
+    Write-AncapFail "Could not install compute-agent packages: $($_.Exception.Message)"
+  }
+  $ErrorActionPreference = $previous
+  Assert-AncapNativeSuccess "Installing compute-agent packages"
+}
+
 function Install-AncapAgentAutostart {
   $start = Join-Path $Dest "start-agent.ps1"
   # schtasks /SC ONLOGON needs elevation and prints ERROR: Access is denied
@@ -516,6 +578,8 @@ try {
   Test-AncapChecksum "install-manifest.json" (Join-Path $Work "install-manifest.json") $Checksums
 
   Write-Host "[5/9] Installing files into $Dest"
+  Stop-AncapAgent
+  Wait-AncapAgentStopped
   New-Item -ItemType Directory -Force -Path $Dest | Out-Null
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $Work "bundle.zip"))
@@ -536,11 +600,7 @@ try {
   Copy-Item (Join-Path $Work "checksums.json") (Join-Path $Dest "checksums.json") -Force
 
   Write-Host "[6/9] Creating the Python environment and installing packages"
-  $venv = Join-Path $Dest ".venv"
-  Invoke-AncapPython $PythonArgs @("-m", "venv", $venv)
-  $VenvPython = Join-Path $Dest ".venv\Scripts\python.exe"
-  & $VenvPython -m pip install --upgrade pip
-  & $VenvPython -m pip install -r (Join-Path $Dest "requirements-compute-agent.txt")
+  Install-AncapPythonEnvironment $PythonArgs
 
   $AgentApi = Get-AncapAgentApi
   @"

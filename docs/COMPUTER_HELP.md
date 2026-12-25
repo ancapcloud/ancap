@@ -29,6 +29,11 @@ Task Scheduler refuses that create. The installer reports the agent as running
 only after the start script or `scripts.compute_agent` process is present. A
 failed start stops the install instead of printing success.
 
+A reinstall stops the running agent before replacing files or recreating
+`.venv`. If `.venv\Scripts\python.exe` is locked or returns a permission
+error, the installer stops instead of continuing after pip reports that
+packages are already satisfied.
+
 ## Earn from unused capacity
 
 After install, the owner reads `/legal/terms`, records consent at

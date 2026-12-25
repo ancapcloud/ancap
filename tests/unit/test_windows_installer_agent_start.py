@@ -168,3 +168,123 @@ exit /b 1
     assert "ANCAP agent is running in the background. You can close this window." not in failed.stdout
     assert "ERROR: The system cannot find the file specified." not in failed_combined
     assert "ERROR: Access is denied." not in failed_combined
+
+
+def test_windows_installer_stops_agent_before_venv_and_fails_on_permission_error():
+    text = _installer_text()
+    step5 = text.index('Write-Host "[5/9] Installing files into $Dest"')
+    step6 = text.index('Write-Host "[6/9] Creating the Python environment and installing packages"')
+    stop_at = text.index("Stop-AncapAgent", step5)
+    wait_at = text.index("Wait-AncapAgentStopped", step5)
+    venv_call = text.index("Install-AncapPythonEnvironment $PythonArgs")
+    assert step5 < stop_at < wait_at < step6 < venv_call
+    assert "function Install-AncapPythonEnvironment" in text
+    assert "Assert-AncapNativeSuccess \"Creating the Python environment\"" in text
+    assert "Assert-AncapNativeSuccess \"Installing compute-agent packages\"" in text
+    assert "The previous ANCAP agent is still running and is locking the Python environment." in text
+    env_fn = text.index("function Install-AncapPythonEnvironment")
+    env_end = text.index("function Install-AncapAgentAutostart")
+    body = text[env_fn:env_end]
+    assert body.index("Stop-AncapAgent") < body.index('"-m", "venv"')
+    assert "if ($code -ne 0)" in text
+    running_at = text.index('Write-Host "ANCAP agent is running in the background. You can close this window."')
+    check_at = text.index("if (-not $running)")
+    assert check_at < running_at
+
+
+def test_windows_installer_reinstall_venv_with_powershell(tmp_path):
+    pwsh = _pwsh()
+    if not pwsh:
+        pytest.skip("PowerShell is not installed")
+
+    dest = tmp_path / "ANCAP"
+    dest.mkdir()
+    (dest / "requirements-compute-agent.txt").write_text("httpx\n", encoding="utf-8")
+    log = tmp_path / "order.log"
+    venv_python = dest / ".venv" / "Scripts" / "python.exe"
+
+    functions = _installer_start_functions()
+    harness = tmp_path / "venv.ps1"
+    harness.write_text(
+        "\n".join(
+            [
+                '$ErrorActionPreference = "Stop"',
+                functions,
+                "$Dest = $args[0]",
+                '$TaskName = "ANCAP start agent"',
+                "$mode = $args[1]",
+                f"$log = '{log}'",
+                "$script:AgentUp = $true",
+                "function Get-CimInstance { param($ClassName) @() }",
+                "function Start-Sleep { param($Seconds) }",
+                "function Test-AncapAgentRunning { return [bool]$script:AgentUp }",
+                "function Stop-AncapAgent {",
+                "  Add-Content -LiteralPath $log -Value 'STOP'",
+                "  $script:AgentUp = $false",
+                "}",
+                "function Invoke-AncapPython {",
+                "  param($PythonArgs, [string[]]$CommandArgs)",
+                "  Add-Content -LiteralPath $log -Value 'VENV'",
+                "  if ($mode -eq 'denied') {",
+                "    Write-Output \"Error: [Errno 13] Permission denied: 'python.exe'\"",
+                "    $global:LASTEXITCODE = 1",
+                "    return",
+                "  }",
+                "  $scripts = Join-Path (Join-Path $Dest '.venv') 'Scripts'",
+                "  New-Item -ItemType Directory -Force -Path $scripts | Out-Null",
+                "  $exe = Join-Path $scripts 'python.exe'",
+                "  @(",
+                "    '#!/bin/sh'",
+                "    'echo PIP >> ' + $log",
+                "    'exit 0'",
+                "  ) | Set-Content -LiteralPath $exe -Encoding ASCII",
+                "  if ($IsWindows -or $env:OS -eq 'Windows_NT') { } else { chmod +x $exe }",
+                "  $global:LASTEXITCODE = 0",
+                "}",
+                "try {",
+                "  Install-AncapPythonEnvironment @('python3')",
+                "  if ($mode -eq 'denied') { throw 'permission error did not stop the install' }",
+                "  Write-Output 'VENV_OK'",
+                "  exit 0",
+                "} catch {",
+                "  if ($mode -eq 'denied') {",
+                "    Write-Output ('VENV_FAILED=' + $_.Exception.Message)",
+                "    exit 0",
+                "  }",
+                "  throw",
+                "}",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    def run(mode: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [pwsh, "-NoProfile", "-File", str(harness), str(dest), mode],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+    denied = run("denied")
+    denied_combined = denied.stdout + denied.stderr
+    assert denied.returncode == 0, denied_combined
+    assert "VENV_FAILED=" in denied.stdout
+    assert "Creating the Python environment failed" in denied.stdout
+    order = log.read_text(encoding="utf-8").splitlines()
+    assert order[:2] == ["STOP", "VENV"]
+    assert "PIP" not in order
+    assert not venv_python.exists()
+
+    if log.exists():
+        log.write_text("", encoding="utf-8")
+    ok = run("ok")
+    ok_combined = ok.stdout + ok.stderr
+    assert ok.returncode == 0, ok_combined
+    assert "VENV_OK" in ok.stdout
+    ok_order = log.read_text(encoding="utf-8").splitlines()
+    assert ok_order[0] == "STOP"
+    assert "VENV" in ok_order
+    assert "PIP" in ok_order
+    assert ok_order.index("STOP") < ok_order.index("VENV") < ok_order.index("PIP")
