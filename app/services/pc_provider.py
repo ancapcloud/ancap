@@ -48,6 +48,17 @@ def broker():
     )
 
 
+async def generate_many(pairs, model):
+    """Run one prompt share on each worker. Latency between nodes is acceptable."""
+    if not pairs:
+        return []
+    return list(
+        await asyncio.gather(
+            *[generate(worker, model, prompt) for worker, prompt in pairs]
+        )
+    )
+
+
 async def generate(worker, model, prompt):
     if model not in MODELS or worker.model != model or not 0 < len(prompt) <= 2000:
         return None

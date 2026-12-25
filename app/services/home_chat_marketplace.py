@@ -49,11 +49,10 @@ PREFERRED_MODELS = ("qwen2.5:3b", "qwen2.5:1.5b")
 # Local compute workers and pc_provider.generate reject prompts longer than 2000.
 PROMPT_LIMIT = 2000
 REWARD_TYPE = "home_chat_marketplace_reward"
-# Local qwen workers can take ~11s. Keep marketplace attempts inside a short
-# budget so a failed listing falls through to the free path before the visitor
-# stares at Thinking… for nearly a minute.
-MARKETPLACE_INVOKE_TIMEOUT_SECONDS = 12
-MARKETPLACE_TOTAL_BUDGET_SECONDS = 18
+# Local qwen workers can take ~11s. A pooled run may take longer because
+# latency between nodes is acceptable. Keep the visitor budget under 42s.
+MARKETPLACE_INVOKE_TIMEOUT_SECONDS = 24
+MARKETPLACE_TOTAL_BUDGET_SECONDS = 30
 
 
 @dataclass(frozen=True)
@@ -191,26 +190,30 @@ async def _local_listing_can_answer(
     listing: AIProviderListing,
     connection: WorkflowConnection,
 ) -> bool:
-    """A local listing is usable only when its consented node can take the job now."""
+    """A local listing is usable when its node can host, or a consented pool can."""
     if connection.kind != "pc_qwen":
         return True
+    from app.services.compute_model_pool import can_host, can_run
+
+    if str(connection.owner_user_id) not in await accepted_owner_ids(session):
+        return False
     node_id = str((connection.config_json or {}).get("node") or "").strip()
-    if not node_id:
-        return False
-    node = await session.get(ComputeNode, node_id)
-    if node is None or not node.enabled or bool(getattr(node, "paused", False)):
-        return False
-    seen_at = getattr(node, "seen_at", None)
-    if seen_at is None or seen_at <= compute_now() - timedelta(seconds=90):
-        return False
-    if str(node.owner_id) not in await accepted_owner_ids(session):
-        return False
-    flag = pc_provider.MODELS.get(str(listing.model))
-    if not flag or not (node.metrics or {}).get(flag):
-        return False
-    if not accepts_new_jobs(node):
-        return False
-    return await may_take_optional(session, node)
+    node = await session.get(ComputeNode, node_id) if node_id else None
+    if node is not None:
+        seen_at = getattr(node, "seen_at", None)
+        listing_ready = (
+            node.enabled
+            and not bool(getattr(node, "paused", False))
+            and seen_at is not None
+            and seen_at > compute_now() - timedelta(seconds=90)
+            and str(node.owner_id) in await accepted_owner_ids(session)
+            and accepts_new_jobs(node)
+            and can_host(node, str(listing.model))
+            and await may_take_optional(session, node)
+        )
+        if listing_ready:
+            return True
+    return await can_run(session, str(listing.model), optional=True)
 
 
 async def _eligible_offers(session: AsyncSession) -> list[tuple[AIProviderListing, WorkflowConnection]]:
@@ -240,7 +243,6 @@ async def _eligible_offers(session: AsyncSession) -> list[tuple[AIProviderListin
         key=lambda pair: (
             rank.get(pair[0].model, len(PREFERRED_MODELS)),
             Decimal(str(pair[0].price_eur)),
-            pair[0].latency_ms or 10**9,
             str(pair[0].id),
         )
     )
