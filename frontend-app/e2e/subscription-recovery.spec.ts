@@ -23,7 +23,7 @@ for(const failure of ["lost response","wrong response"]){
       if(path.endsWith("/recipes/draft/subscriptions")){
         submissions++;
         const body=req.postDataJSON();
-        expect(body).toMatchObject({interval_hours:24,runs:2,per_run:"27.00",cap_acp:"54.00",publication:"pub"});
+        expect(body).toMatchObject({interval_hours:24,runs:2,per_run:"27.00",cap_acp:"54.00",publication:"pub",inspected_offer_terms:offerTerms});
         submitted=body.request_id;
         return failure==="lost response"?route.fulfill({status:503,json:{detail:"Unavailable"}}):ok({...matched(),id:"wrong-id"});
       }

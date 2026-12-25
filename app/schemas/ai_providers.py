@@ -206,6 +206,9 @@ class SubscriptionRequest(BaseModel):
     compute: ComputeTail | None = None
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
+    inspected_offer_terms: list[QuoteOfferTerm] | None = Field(
+        default=None, min_length=1, max_length=5
+    )
     publication: UUID
     interval_hours: Literal[1, 24, 168]
     runs: int = Field(ge=1, le=30, strict=True)

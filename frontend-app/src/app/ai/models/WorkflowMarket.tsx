@@ -129,10 +129,10 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
   function purchase(item:Item,steps:Step[],automatic:boolean){
     if(busy||pendingQuote||pendingSubscription)return;
     const terms=detail?.terms;
-    if(!automatic&&(!detail||detail.id!==item.id||detail.publication!==item.publication||!validRecipeTotal(detail.total)||!validRecipeTerms(steps,terms))){
+    if(!detail||detail.id!==item.id||detail.publication!==item.publication||!validRecipeTotal(detail.total)||!validRecipeTerms(steps,terms)){
       setQuoteFailed(true);return;
     }
-    const perRun=(Number(automatic?item.total_acp:detail!.total)+Number(tail?.charge_acp||0)).toFixed(2);
+    const perRun=(Number(detail.total)+Number(tail?.charge_acp||0)).toFixed(2);
     const compute=tail?{node_id:tail.node_id,backup_id:tail.backup_id,charge_acp:tail.charge_acp,operation:"stats",consent_public:true}:undefined;
     const limit=(Number(perRun)*runs).toFixed(2);
     const question=automatic?
@@ -145,7 +145,7 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
       if(automatic){
         const submitted={id:crypto.randomUUID(),recipeId:item.id,intervalHours:interval,perRun,capAcp:limit};
         try{
-          const result=await post("recipes/"+item.id+"/subscriptions",{request_id:submitted.id,publication:item.publication,interval_hours:interval,runs,per_run:perRun,cap_acp:limit,compute,confirm_external_review_48h:true});
+          const result=await post("recipes/"+item.id+"/subscriptions",{request_id:submitted.id,publication:item.publication,interval_hours:interval,runs,per_run:perRun,cap_acp:limit,inspected_offer_terms:terms,compute,confirm_external_review_48h:true});
           if(!matchesSubmittedSubscription(result,submitted))throw Error();
         }catch{
           if(active.current)setPendingSubscription(submitted);
@@ -242,7 +242,7 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
             <label>{t.interval} <select className={field} disabled={busy} value={interval} onChange={e=>setIntervalHours(Number(e.target.value))}><option value={1}>{t.hourly}</option><option value={24}>{t.daily}</option><option value={168}>{t.weekly}</option></select></label>
             <p>{t.scheduleNote}</p>
             <label>{t.runs} <input className={field+" w-20"} type="number" min={1} max={30} value={runs} onChange={e=>setRuns(Number(e.target.value))}/></label>
-            <button className={button} disabled={busy||!!pendingQuote||!!pendingSubscription||!Number.isInteger(runs)||runs<1||runs>30} onClick={()=>purchase(item,detail.steps,true)}>{t.subscribe} {((Number(item.total_acp)+Number(tail?.charge_acp||0))*runs).toFixed(2)} ACP</button>
+            <button className={button} disabled={busy||!!pendingQuote||!!pendingSubscription||!validRecipeTerms(detail.steps,detail.terms)||!validRecipeTotal(detail.total)||!Number.isInteger(runs)||runs<1||runs>30} onClick={()=>purchase(item,detail.steps,true)}>{t.subscribe} {validRecipeTotal(detail.total)?((Number(detail.total)+Number(tail?.charge_acp||0))*runs).toFixed(2):"—"} ACP</button>
           </>}
             </>}
         </>}

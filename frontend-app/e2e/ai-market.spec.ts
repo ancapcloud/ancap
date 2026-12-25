@@ -493,18 +493,22 @@ test("buyer approves a local summary of a paid workflow",async ({page})=>{
 });
 
 test("market quotes a bounded subscription, shows earnings and cancels",async({page})=>{
-  let active=false,subscriptionId="";
+  let active=false,subscriptionId="",previewed=false;
+  const terms=[{id:"a",model:"first",price_eur:"0.13"},{id:"b",model:"second",price_eur:"0.13"}];
   await page.route("**/v1/**",route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     const ok=(json:unknown)=>route.fulfill({json});
     if(path.endsWith("/users/me"))return ok({id:"buyer",email:"sample@example.test"});
     if(path.endsWith("/keys/account"))return ok(accountKey);
     if(path.endsWith("/workflow-ops"))return ok({connections:[]});
-    if(path.endsWith("/ai-models/market"))return ok([{id:"draft",publication:"pub",title:"Weekly notes",mode:"parallel",author:{paid:3,refunded:1,rating:75},author_eur:"0.01",providers:[],steps:2,available:true,total_acp:"27.00"}]);
-    if(path.endsWith("/recipes/draft"))return ok({steps:[{instruction:"First",offer_id:"a"},{instruction:"Second",offer_id:"b"}]});
+    if(path.endsWith("/ai-models/market"))return ok([{id:"draft",publication:"pub",title:"Weekly notes",mode:"parallel",author:{paid:3,refunded:1,rating:75},author_eur:"0.01",providers:[],steps:2,available:true,total_acp:"99.00"}]);
+    if(path.endsWith("/recipes/draft")){
+      const result={steps:[{instruction:"First",offer_id:"a"},{instruction:"Second",offer_id:"b"}],offer_terms:previewed?terms:[],total_acp:previewed?"27.00":null};
+      previewed=true;return ok(result);
+    }
     if(path.endsWith("/earnings"))return ok({total_acp:"5.1",lines:[{role:"ai",acp:"5.1",payments:2}]});
     if(path.endsWith("/recipes/draft/subscriptions")){
-      expect(req.postDataJSON()).toMatchObject({runs:2,interval_hours:168,cap_acp:"54.00",publication:"pub",confirm_external_review_48h:true});
+      expect(req.postDataJSON()).toMatchObject({runs:2,interval_hours:168,per_run:"27.00",cap_acp:"54.00",publication:"pub",inspected_offer_terms:terms,confirm_external_review_48h:true});
       active=true;
       const body=req.postDataJSON();
       subscriptionId=body.request_id;
@@ -515,6 +519,9 @@ test("market quotes a bounded subscription, shows earnings and cancels",async({p
     return ok([]);
   });
   await page.goto("/ai/models");
+  await page.getByText("Inspect steps").click();
+  await expect(page.getByRole("button",{name:"Subscribe, cap — ACP",exact:true})).toBeDisabled();
+  expect(active).toBe(false);
   await page.getByText("Inspect steps").click();
   await page.getByLabel("Interval").selectOption("168");
   page.once("dialog",d=>d.accept());

@@ -1475,6 +1475,19 @@ def test_public_workflow_subscription(client, offer, monkeypatch):
 
     assert subscribe(cap_acp=53).status_code == 409
     assert subscribe(confirm_external_review_48h=False).status_code == 409
+    terms = inspected["offer_terms"]
+    for changed_terms in (
+        terms[:1],
+        [{**terms[0], "price_eur": "0.12"}, {**terms[1], "price_eur": "0.14"}],
+        [{**terms[0], "model": "other-model"}, terms[1]],
+        [{**terms[0], "id": second}, terms[1]],
+    ):
+        rejected = subscribe(inspected_offer_terms=changed_terms)
+        assert rejected.status_code == 409
+        assert "Inspected offer terms changed" in rejected.text
+    assert client.get(base + "/subscriptions", headers=buyer).json() == []
+    assert subscribe(inspected_offer_terms=terms).json()["id"] == request["request_id"]
+    # A legacy/replayed request does not create another schedule.
     for _ in range(2):
         assert subscribe().json()["id"] == request["request_id"]
     assert subscribe(request_id=str(uuid4())).status_code == 409

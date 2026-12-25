@@ -251,6 +251,25 @@ async def optimize(s, user, body):
     }
 
 
+def matches_inspected_terms(recipe, offers, buyer, expected):
+    """Match the ordered public primary terms before creating a new schedule."""
+    data = resolve(recipe, offers, buyer)
+    if not data or len(data["steps"]) != len(expected):
+        return False
+    for step, term in zip(data["steps"], expected, strict=True):
+        oid = step["offer_id"]
+        if oid not in offers:
+            return False
+        listing, _ = offers[oid]
+        if (
+            str(term.id) != str(oid)
+            or term.model != listing.model
+            or term.price_eur != listing.price_eur
+        ):
+            return False
+    return True
+
+
 async def subscribe(s, user, key, body):
     require(
         get_settings().ff_ai_paid_calls and body.confirm_external_review_48h,
@@ -315,6 +334,13 @@ async def subscribe(s, user, key, body):
     offers = await inventory(s)
     base = cost(recipe, offers, str(user))
     require(base is not None, "Offer unavailable")
+    if body.inspected_offer_terms is not None:
+        require(
+            matches_inspected_terms(
+                recipe, offers, str(user), body.inspected_offer_terms
+            ),
+            "Inspected offer terms changed",
+        )
     if body.compute:
         await workflow_bundle.prepare(
             s,
