@@ -19,6 +19,7 @@ from app.services.computer_help import (
     preview_cleanup,
 )
 from app.services.eur_pricing import eur_to_acp
+from tests.compute_consent import grant_node_consent
 
 
 def _register_user(client):
@@ -67,6 +68,7 @@ def test_computer_help_routes_registered():
     assert "/v1/computer-help/installer/{os_name}" in paths
     assert "/v1/computer-help/files/{name}" in paths
     assert "/v1/computer-help/reports" in paths
+    assert "/v1/computer-help/nodes" in paths
 
 
 def test_catalog_is_free_and_reports_earn_blockers(client):
@@ -82,6 +84,10 @@ def test_catalog_is_free_and_reports_earn_blockers(client):
     assert any("YES" in item or "confirm" in item.lower() for item in body["safety"])
     assert any("install" in item.lower() for item in body["includes"])
     assert any("compute-agent" in item.lower() or "ANCAP" in item for item in body["installs"])
+    assert any("Ollama" in item for item in body["installs"])
+    assert any("Docker" in item for item in body["installs"])
+    assert any("Python" in item for item in body["installs"])
+    assert any("consent" in item.lower() for item in body["installs"])
     earn = body["earn"]
     assert earn["connect_path"] == "/ai/models"
     assert earn["register_endpoint"] == "/v1/compute/nodes"
@@ -148,6 +154,9 @@ def test_free_access_issues_unique_commands_without_charge(client):
     assert "computer-help/install/windows" in body_a["commands"]["windows"]
     assert "computer-help/install/linux" in body_a["commands"]["linux"]
     assert "computer-help/install/macos" in body_a["commands"]["macos"]
+    for os_name in ("windows", "linux", "macos"):
+        assert "ANCAP_NODE_TOKEN" not in body_a["commands"][os_name]
+        assert "ancap-master.zip" not in body_a["commands"][os_name]
     assert _user_balance(client, user_a["id"], headers_a) == Decimal("0")
     assert _user_balance(client, user_b["id"], headers_b) == Decimal("0")
 
@@ -158,6 +167,10 @@ def test_free_access_issues_unique_commands_without_charge(client):
     assert "install_client.sh" in install.text
     assert "$HOME/.ancap" in install.text
     assert "Will install:" in install.text
+    assert "register this computer only after recorded consent" in install.text
+    assert "print the node token" in install.text
+    assert "Python, Docker, and Ollama" in install.text
+    assert "You can close this window" in install.text
     assert '"$@"' in install.text
     assert "computer-help/files/" in install.text
     assert "api.ancap.cloud" in install.text or "computer-help/files/" in install.text
@@ -166,6 +179,8 @@ def test_free_access_issues_unique_commands_without_charge(client):
     assert windows_install.status_code == 200, windows_install.text
     assert "install_client.ps1" in windows_install.text
     assert "LOCALAPPDATA" in windows_install.text
+    assert "You can close this window" in windows_install.text
+    assert "recorded consent" in windows_install.text
 
     macos_install = client.get(f"/v1/computer-help/install/macos?{query}", headers={"Authorization": ""})
     assert macos_install.status_code == 200, macos_install.text
@@ -370,7 +385,8 @@ def test_extracted_bundle_can_import_compute_agent_modules(tmp_path):
             "from scripts.compute_models import discover",
             "from scripts.compute_tasks import COUNT_PROGRAM",
             "from scripts.compute_agent import MODELS",
-            "assert SAMPLE and COUNT_PROGRAM and MODELS and discover and word_counts('ANCAP')",
+            "assert SAMPLE and COUNT_PROGRAM and MODELS and word_counts('ANCAP')",
+            "assert isinstance(discover(), list)",
         ]
     )
     result = subprocess.run(
@@ -406,6 +422,14 @@ def test_linux_install_dry_run_shows_plan_and_writes_nothing(tmp_path):
     assert "ANCAP install plan" in result.stdout
     assert "Will install:" in result.stdout
     assert "Will not:" in result.stdout
+    assert "Compute-node registration only after recorded consent" in result.stdout
+    assert "Python 3.12 if Python 3 is missing" in result.stdout
+    assert "Docker if Docker is missing" in result.stdout
+    assert "Ollama if Ollama is missing" in result.stdout
+    assert "keeps running after this window is closed" in result.stdout
+    assert "Cannot do automatically:" in result.stdout
+    assert "Register a compute node before recorded consent" in result.stdout
+    assert "ancap-master.zip" not in result.stdout
     assert "uninstall.sh" in result.stdout
     assert "Dry run only" in result.stdout
     assert not (tmp_path / ".ancap").exists()
@@ -466,6 +490,9 @@ def test_generated_linux_installer_is_self_contained_and_dry_runs(client, tmp_pa
     assert result.returncode == 0, result.stderr
     assert body["commands"]["command_code"] in result.stdout
     assert "ANCAP install plan" in result.stdout
+    assert "computer-help/nodes" in path.read_text(encoding="utf-8")
+    assert "recorded consent" in path.read_text(encoding="utf-8")
+    assert "ANCAP_NODE_TOKEN" not in body["commands"]["linux"]
     assert "Dry run only" in result.stdout
     windows = client.get("/v1/computer-help/installer/windows", headers=headers)
     assert windows.status_code == 200, windows.text
@@ -506,3 +533,96 @@ def test_linux_uninstall_requires_yes_and_keeps_documents(tmp_path):
     assert "ANCAP uninstall finished successfully." in ok.stdout
     assert not dest.exists()
     assert keep.read_text(encoding="utf-8") == "keep me"
+
+
+def _command_auth(client, headers):
+    order = client.post(
+        "/v1/computer-help/orders",
+        json={"target": "computer"},
+        headers=headers,
+    )
+    assert order.status_code == 201, order.text
+    body = order.json()
+    linux = body["commands"]["linux"]
+    query = linux.split("install/linux?", 1)[1].split("'", 1)[0]
+    code = body["commands"]["command_code"]
+    token = query.split("token=", 1)[1]
+    return body, code, token
+
+
+def test_command_register_requires_recorded_consent(client):
+    user, headers = _register_user(client)
+    body, code, token = _command_auth(client, headers)
+
+    guest = client.post(
+        "/v1/computer-help/nodes",
+        json={"name": "office-pc"},
+        headers={"Authorization": ""},
+    )
+    assert guest.status_code == 401, guest.text
+
+    denied = client.post(
+        "/v1/computer-help/nodes",
+        json={"name": "office-pc"},
+        headers={
+            "Authorization": "",
+            "X-Computer-Help-Code": code,
+            "X-Computer-Help-Token": token,
+        },
+    )
+    assert denied.status_code == 403, denied.text
+    listed = client.get("/v1/compute/nodes", headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert listed.json() == []
+    assert _user_balance(client, user["id"], headers) == Decimal("0")
+    assert "ANCAP_NODE_TOKEN" not in body["commands"]["linux"]
+
+
+def test_command_registers_node_after_consent_without_publishing_token(client):
+    user, headers = _register_user(client)
+    body, code, token = _command_auth(client, headers)
+    grant_node_consent(client, headers)
+
+    registered = client.post(
+        "/v1/computer-help/nodes",
+        json={"name": "office-pc"},
+        headers={
+            "Authorization": "",
+            "X-Computer-Help-Code": code,
+            "X-Computer-Help-Token": token,
+        },
+    )
+    assert registered.status_code == 201, registered.text
+    node = registered.json()
+    assert node["id"]
+    assert node["token"]
+    assert node["token"] not in body["commands"]["linux"]
+    assert node["token"] not in body["commands"]["windows"]
+    assert node["token"] not in body["commands"]["macos"]
+
+    mine = client.get("/v1/compute/nodes", headers=headers)
+    assert mine.status_code == 200, mine.text
+    assert any(item["id"] == node["id"] for item in mine.json())
+
+    me = client.get("/v1/computer-help/me", headers=headers)
+    assert me.status_code == 200, me.text
+    payload = me.json()
+    dumped = str(payload)
+    assert node["token"] not in dumped
+    actions = {row["action"] for row in payload["usage"]}
+    assert "node_registered" in actions
+    assert payload["earn"]["consent_required"] is True
+    assert _user_balance(client, user["id"], headers) == Decimal("0")
+
+    withdrawn = client.post("/v1/compute/node-consent/withdraw", headers=headers)
+    assert withdrawn.status_code == 200, withdrawn.text
+    after = client.post(
+        "/v1/computer-help/nodes",
+        json={"name": "office-pc-2"},
+        headers={
+            "Authorization": "",
+            "X-Computer-Help-Code": code,
+            "X-Computer-Help-Token": token,
+        },
+    )
+    assert after.status_code == 403, after.text

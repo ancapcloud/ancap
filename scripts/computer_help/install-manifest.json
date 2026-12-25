@@ -4,20 +4,27 @@
   "destination_windows": "%LOCALAPPDATA%\\ANCAP",
   "confirm_phrase": "YES",
   "installs": [
+    "Python 3.12 when Python 3 is missing",
+    "Docker when Docker is missing",
+    "Ollama when Ollama is missing",
     "ANCAP client files from the ANCAP server and nodes",
     "Python virtual environment in the ANCAP folder",
     "Compute-agent Python packages from requirements-compute-agent.txt",
+    "python:3.12-slim",
+    "Compute-node registration after recorded consent",
     "Computer-help check, cleanup, and report helpers",
-    "Start scripts that wait for the owner to paste node ID and token from the site"
+    "Agent start as a user service or background process so the window can be closed"
   ],
   "does_not": [
     "Read or store wallet seeds, SSH keys, browser passwords, or other credentials",
-    "Add hidden autostart, services, or remote control",
-    "Register a compute node until the owner signs in and pastes the one-time token"
+    "Add remote control",
+    "Print or publish the node token",
+    "Register a compute node before recorded consent"
   ],
-  "still_needed_from_owner": [
-    "Python 3.12 if it is not already installed",
-    "Docker, only if this computer will run compute jobs",
-    "Sign in at https://ancap.cloud/ai/models and register the computer to get ANCAP_NODE_ID and ANCAP_NODE_TOKEN"
+  "cannot_do_automatically": [
+    "Finish Python or Docker install if the operating system refuses admin or sudo rights",
+    "Finish Docker Desktop first-run, WSL setup, or a required reboot",
+    "Download a local model until the owner later requests that model",
+    "Register a node until the owner records consent"
   ]
 }
