@@ -1,3 +1,7 @@
+## Computer-help one command — 2026-12-25
+
+[~] After merge, deploy API and frontend together. No new migration. Confirm signed-in `/computer-help` shows one pasteable command, missing Python/Docker/Ollama install when needed, registration without recorded consent fails, the node token stays only on the computer, and join, pause, connect-earn, and consent copy remain on the page. Public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`.
+
 ## Reassembly checks — 2026-12-24
 
 [~] After merge, deploy API and frontend together. No new migration. Alembic head stays `133_compute_learning_models`. Confirm a silent or paused node leaves the working graph, its unfinished job is assigned to a remaining consented node, a returned node with active consent can take spare capacity again, `/dashboard/devices` shows drop or pause and that the system continues on remaining nodes, and an unavailable coordinator assigns no new work. Public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Compute payout stays 95/5. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`.

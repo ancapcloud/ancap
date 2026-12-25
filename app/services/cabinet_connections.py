@@ -38,7 +38,7 @@ ONLINE_WINDOW = timedelta(seconds=90)
 NOTES = [
     "A computer that finished the installer is listed from the uploaded status report when that report exists.",
     "Installer file downloads without a report are listed without a hostname, because the backend never received one.",
-    "A registered compute node is a separate record. The installer does not register a node by itself.",
+    "A registered compute node is a separate record. The one-command install registers a node only after recorded consent and keeps the token only on that computer.",
     "Local models appear only after a registered node reports them.",
     "Latency and paid earnings stay unknown until a node benchmark or a paid verified order exists.",
 ]

@@ -12,25 +12,25 @@ const copy = {
   ru: {
     title: "Помощь с компьютером и сервером",
     lead: "Бесплатно: полная установка ANCAP на компьютер или сервер, проверка того, что нужно для нормальной работы, очистка и краткий отчёт. На остальной платформе по-прежнему 1 EUR = 100 ACP.",
-    start: "Получить бесплатные команды",
-    starting: "Выдаём команды…",
-    signIn: "Войти, чтобы получить команды",
+    start: "Получить бесплатную команду",
+    starting: "Выдаём команду…",
+    signIn: "Войти, чтобы получить команду",
     computer: "Компьютер",
     server: "Сервер",
-    commands: "Ваши команды и установщики",
-    commandsLead: "Команда и файл установщика уникальны для вашего аккаунта. Скачайте файл и запустите его сами. Установщик показывает план, проверяет SHA-256 и скачивает файлы ANCAP с сервера или зеркала в ~/.ancap или %LOCALAPPDATA%\\ANCAP.",
-    download: "Скачать установщик",
-    runFile: "Запуск",
+    commands: "Одна команда для этой машины",
+    commandsLead: "Вставьте команду своего аккаунта один раз. Она ставит Python, Docker и Ollama, если их нет, скачивает файлы ANCAP, создаёт окружение Python и ставит пакеты. Узел регистрируется только после записанного согласия. Токен узла остаётся только на этом компьютере и на странице не показывается.",
     windows: "Windows",
     linux: "Linux",
     macos: "macOS",
+    cannot: "Если система не даёт права администратора, Docker Desktop ждёт первого запуска или перезагрузки, команда это напишет. Модель скачивается позже, когда владелец её запросит. Без записанного согласия компьютер не регистрируется.",
+    keepOpen: "После запуска агента окно можно закрыть: агент продолжит работать в фоне.",
     check: "Проверить требования",
     cleanup: "Показать безопасную очистку",
     report: "Последний отчёт",
     usage: "Использование",
-    safety: "Установка сначала показывает, что будет установлено. Очистка сначала показывает список и ждёт YES. Документы и учётные данные не читаются и не удаляются. Автозапуск и удалённое управление не добавляются.",
+    safety: "Установка сначала показывает, что будет установлено. Очистка сначала показывает список и ждёт YES. Документы и учётные данные не читаются и не удаляются. Удалённое управление не добавляется. После запуска агента окно можно закрыть.",
     earn: "Подключить этот компьютер и получать доход с неиспользуемой мощности",
-    earnLead: "После установки откройте существующий путь ANCAP для вычислительных узлов. Страница не обещает выплат: доход появляется только если существующий рынок запишет проверенную работу.",
+    earnLead: "После записанного согласия команда может зарегистрировать компьютер и запустить агента. Страница не обещает выплат: доход появляется только если существующий рынок запишет проверенную работу.",
     earnOpen: "Открыть подключение компьютера",
     earnPage: "Подключить и заработать",
     flags: "Текущие флаги",
@@ -45,25 +45,25 @@ const copy = {
   en: {
     title: "Computer and server help",
     lead: "Free: a full ANCAP install on a computer or server, a check of what normal operation needs, cleanup, and a short status report. The rest of the platform still uses 1 EUR = 100 ACP.",
-    start: "Get free install commands",
-    starting: "Issuing commands…",
-    signIn: "Sign in to get commands",
+    start: "Get the free install command",
+    starting: "Issuing command…",
+    signIn: "Sign in to get the command",
     computer: "Computer",
     server: "Server",
-    commands: "Your commands and installers",
-    commandsLead: "The command and installer file are unique to your account. Download the file and run it yourself. The installer shows the plan, checks SHA-256, and downloads ANCAP files from the server or a listed mirror into ~/.ancap or %LOCALAPPDATA%\\ANCAP.",
-    download: "Download installer",
-    runFile: "Run",
+    commands: "One command for this machine",
+    commandsLead: "Paste your account command once. It installs Python, Docker, and Ollama when they are missing, downloads ANCAP files, creates the Python environment, and installs packages. The computer is registered only after recorded consent. The node token stays only on this computer and is not shown on this page.",
     windows: "Windows",
     linux: "Linux",
     macos: "macOS",
+    cannot: "If the computer refuses admin rights, or Docker Desktop needs a first start or reboot, the command reports that. A local model is downloaded later, when the owner requests it. Without recorded consent the computer is not registered.",
+    keepOpen: "After the agent starts, you can close the window. The agent keeps running in the background.",
     check: "Check requirements",
     cleanup: "Show safe cleanup",
     report: "Latest report",
     usage: "Usage",
-    safety: "The install prints what will be installed first. Cleanup shows the list first and waits for YES. Documents and credentials are not read or deleted. Autostart and remote takeover are not added.",
+    safety: "The install prints what will be installed first. Cleanup shows the list first and waits for YES. Documents and credentials are not read or deleted. Remote takeover is not added. After the agent starts, you can close the window.",
     earn: "Connect this computer and earn from unused capacity",
-    earnLead: "After install, open the existing ANCAP compute-node flow. This page does not promise payouts. Earnings appear only if the existing marketplace records verified work.",
+    earnLead: "After recorded consent, the command can register this computer and start the agent. This page does not promise payouts. Earnings appear only if the existing marketplace records verified work.",
     earnOpen: "Open computer connection",
     earnPage: "Connect and earn",
     flags: "Current flags",
@@ -115,23 +115,7 @@ export default function ComputerHelpPage() {
   }
 
   const commands = me?.latest_order?.commands;
-  const installers = me?.latest_order?.installers;
   const earn = me?.earn || catalog?.earn;
-
-  async function downloadInstaller(os: "windows" | "linux" | "macos") {
-    setError("");
-    try {
-      const file = await computerHelp.downloadInstaller(os);
-      const url = URL.createObjectURL(file.blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = file.filename;
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Installer download failed");
-    }
-  }
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
@@ -166,19 +150,12 @@ export default function ComputerHelpPage() {
           <section className="mt-8 space-y-4">
             <h2 className="text-xl font-semibold">{text.commands}</h2>
             <p className="text-sm text-white/65">{text.commandsLead}</p>
+            <p className="text-sm text-white/65">{text.keepOpen}</p>
+            <p className="text-sm text-white/55">{text.cannot}</p>
             <p className="font-mono text-xs text-white/50">{commands.command_code}</p>
             {(["windows", "linux", "macos"] as const).map((os) => (
               <article key={os} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                 <div className="text-sm font-semibold">{text[os]}</div>
-                {installers?.[os] ? (
-                  <div className="mt-3 space-y-2">
-                    <p className="font-mono text-xs text-white/70">{installers[os].filename}</p>
-                    <button type="button" className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950" onClick={() => void downloadInstaller(os)}>
-                      {text.download}
-                    </button>
-                    <p className="text-xs text-white/55">{text.runFile}: <span className="font-mono">{installers[os].run}</span></p>
-                  </div>
-                ) : null}
                 <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-xs text-white/80">{commands[os]}</pre>
               </article>
             ))}
