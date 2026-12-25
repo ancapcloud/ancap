@@ -7,6 +7,7 @@ system. Run with python -m scripts.compute_agent.
 import json
 import os
 import subprocess
+import threading
 import time
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -15,6 +16,8 @@ import httpx
 
 from app.services.compute_pilot import SAMPLE, word_counts
 from scripts.compute_models import discover, infer as local_infer, pull, pull_name
+from scripts.compute_shard import ready as shard_ready
+from scripts.compute_shard import run_job as shard_run
 from scripts.compute_tasks import COUNT_PROGRAM
 
 MODELS = {"qwen": "qwen2.5:3b", "coder": "qwen2.5-coder:7b-instruct"}
@@ -120,6 +123,10 @@ def metrics():
                 data.update({op: model in installed for op, model in MODELS.items()})
         except (httpx.HTTPError, ValueError, KeyError):
             data["qwen"] = False
+    if data.get("qwen"):
+        data["shard"] = bool(shard_ready("qwen2.5:3b"))
+    elif data.get("qwen_cpu"):
+        data["shard"] = bool(shard_ready("qwen2.5:1.5b"))
     if data.get("catalog_v2"):
         data["models"] = discover()
     return data
@@ -279,6 +286,25 @@ def provider_tick(client):
     if not job:
         return
     key = str(UUID(job["id"]))
+    if job.get("kind") == "shard":
+        try:
+            result = shard_run(job.get("job") or {})
+        except (ValueError, KeyError, TypeError, OSError):
+            # A failed shard must not invent an answer. The coordinator fails closed.
+            client.post(
+                "provider/" + key,
+                json={"text": "", "failed": True},
+                timeout=60,
+            ).raise_for_status()
+            return
+        payload = {
+            "text": str(result.get("text") or "shard")[:12000],
+            "activation": result.get("activation"),
+            "token": result.get("token"),
+            "done": result.get("done"),
+        }
+        client.post("provider/" + key, json=payload, timeout=60).raise_for_status()
+        return
     prompt = job["prompt"]
     if not isinstance(prompt, str) or not 1 <= len(prompt) <= 2000:
         raise ValueError("Invalid provider prompt")
@@ -315,56 +341,89 @@ def serve(client):
     from concurrent.futures import ThreadPoolExecutor, wait
 
     delay = 2
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        while True:
-            try:
-                job = pool.submit(tick, client)
-                while not wait([job], timeout=30).done:
-                    try:
-                        client.post("heartbeat", json=metrics()).raise_for_status()
-                    except httpx.HTTPStatusError as exc:
-                        if exc.response.status_code in (401, 403):
-                            return
-                    except (
-                        httpx.RequestError,
-                        OSError,
-                        ValueError,
-                        KeyError,
-                        subprocess.SubprocessError,
-                    ):
-                        # Heartbeats can fail while a job is still running.
-                        pass
-                job.result()
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code in (401, 403):
-                    print("Node credential rejected")
-                    return
-                print("Compute API status", exc.response.status_code)
-            except (
-                httpx.RequestError,
-                OSError,
-                ValueError,
-                KeyError,
-                subprocess.SubprocessError,
+    stop = threading.Event()
+    provider = None
+    if client is not None:
+        provider = httpx.Client(
+            base_url=str(client.base_url),
+            headers=client.headers,
+            trust_env=False,
+            timeout=60,
+        )
+
+    def provider_loop():
+        while not stop.is_set():
+            if (
+                provider is not None
+                and os.getenv("ANCAP_PC_PROVIDER") == "1"
+                and os.getenv("ANCAP_QWEN") == "1"
             ):
-                print("Node temporarily unavailable. No host fallback.")
-            else:
-                delay = 2
-                if (
-                    os.getenv("ANCAP_PC_PROVIDER") == "1"
-                    and os.getenv("ANCAP_QWEN") == "1"
-                ):
-                    for _ in range(5):
-                        time.sleep(4)
+                try:
+                    provider_tick(provider)
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code in (401, 403):
+                        stop.set()
+                        return
+                except (httpx.HTTPError, ValueError, TypeError, KeyError, OSError):
+                    # A transient provider poll must not stop heartbeats or the next hop.
+                    continue
+            stop.wait(0.1)
+
+    worker = None
+    if provider is not None:
+        worker = threading.Thread(target=provider_loop, name="ancap-provider", daemon=True)
+        worker.start()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            while not stop.is_set():
+                try:
+                    job = pool.submit(tick, client)
+                    while not wait([job], timeout=30).done:
                         try:
-                            provider_tick(client)
-                        except (httpx.HTTPError, ValueError, TypeError, KeyError):
-                            break
+                            client.post("heartbeat", json=metrics()).raise_for_status()
+                        except httpx.HTTPStatusError as exc:
+                            if exc.response.status_code in (401, 403):
+                                return
+                        except (
+                            httpx.RequestError,
+                            OSError,
+                            ValueError,
+                            KeyError,
+                            subprocess.SubprocessError,
+                        ):
+                            # Heartbeats can fail while a job is still running.
+                            pass
+                    job.result()
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code in (401, 403):
+                        print("Node credential rejected")
+                        return
+                    print("Compute API status", exc.response.status_code)
+                except (
+                    httpx.RequestError,
+                    OSError,
+                    ValueError,
+                    KeyError,
+                    subprocess.SubprocessError,
+                ):
+                    print("Node temporarily unavailable. No host fallback.")
                 else:
-                    time.sleep(20)
-                continue
-            time.sleep(delay)
-            delay = min(60, delay * 2)
+                    delay = 2
+                    if (
+                        provider is None
+                        or os.getenv("ANCAP_PC_PROVIDER") != "1"
+                        or os.getenv("ANCAP_QWEN") != "1"
+                    ):
+                        time.sleep(20)
+                    else:
+                        time.sleep(2)
+                    continue
+                time.sleep(delay)
+                delay = min(60, delay * 2)
+        finally:
+            stop.set()
+            if provider is not None:
+                provider.close()
 
 
 def main():
@@ -387,7 +446,7 @@ def main():
         base_url=f"{url}/v1/compute/nodes/{node}/",
         headers={"X-Node-Token": os.environ.pop("ANCAP_NODE_TOKEN")},
         trust_env=False,
-        timeout=10,
+        timeout=60,
     ) as client:
         serve(client)
 

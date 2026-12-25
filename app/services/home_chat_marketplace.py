@@ -51,8 +51,8 @@ PROMPT_LIMIT = 2000
 REWARD_TYPE = "home_chat_marketplace_reward"
 # Local qwen workers can take ~11s. A pooled run may take longer.
 # Listing order still prefers lower latency. Keep the visitor budget under 42s.
-MARKETPLACE_INVOKE_TIMEOUT_SECONDS = 24
-MARKETPLACE_TOTAL_BUDGET_SECONDS = 30
+MARKETPLACE_INVOKE_TIMEOUT_SECONDS = 36
+MARKETPLACE_TOTAL_BUDGET_SECONDS = 40
 
 
 @dataclass(frozen=True)

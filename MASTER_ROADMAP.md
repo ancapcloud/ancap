@@ -1,6 +1,10 @@
+## Distributed one-model shards — 2026-12-25
+
+[~] If one consented node cannot host a model, other consented nodes hold contiguous layer shards of that same model. The coordinator relays activations and collects one answer. A dropped shard does not invent a result. The Windows and Linux install commands ship the shard runtime and start local model sharing. Combined capacity is measured spare RAM only. Connection and node selection prefer lower ping. Consent, pause, ceiling, the health reserve, and free public chat stay in place. `1 EUR = 100 ACP`. Do not merge or deploy until asked.
+
 ## Shared node model pool — 2026-12-25
 
-[~] Chat and model runs use consented nodes as one ANCAP system. If one node cannot host the model, measured spare RAM from other consented nodes is pooled and the work is split evenly. Connection and node selection prefer lower ping. Capacity is not invented. Consent, the health reserve, and free public chat stay in place. `1 EUR = 100 ACP`. Do not merge or deploy until asked.
+[x] Chat and model runs use consented nodes as one ANCAP system. If one node cannot host the model, measured spare RAM from other consented nodes is pooled. Connection and node selection prefer lower ping. Capacity is not invented. Consent, the health reserve, and free public chat stay in place. `1 EUR = 100 ACP`.
 
 ## Windows installer agent start — 2026-12-25
 

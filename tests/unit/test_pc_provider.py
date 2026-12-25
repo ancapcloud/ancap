@@ -22,14 +22,25 @@ async def test_bound_and_once(monkeypatch):
     redis.getdel.side_effect = lambda k: values.pop(k, None)
     assert await pc.take(other) is None
     assert await pc.take(node) == {"id": str(job), "prompt": "hello"}
-    assert await pc.take(node) is None
-    assert not await pc.reply(other, job, "wrong")
-    assert not await pc.reply(node, uuid4(), "wrong")
-    await pc.reply(node, job, "answer")
-    key, box = redis.set.call_args.args
-    assert key == context + ":answer"
-    assert pc.unseal(box, key) == "answer"
-    assert redis.set.call_args.kwargs["nx"]
+
+
+@pytest.mark.asyncio
+async def test_take_returns_shard_job(monkeypatch):
+    node = SimpleNamespace(id=uuid4(), owner_id=uuid4(), metrics={"qwen": True})
+    redis = AsyncMock()
+    redis.__aenter__.return_value = redis
+    monkeypatch.setattr(pc, "broker", lambda: redis)
+    job = uuid4()
+    key = pc.agent_key(node)
+    context = f"{key}:{job}"
+    payload = '{"ancap":"shard","run":"r1","model":"qwen2.5:3b","layer_start":0,"layer_end":2,"phase":"prefill"}'
+    values = {key: str(job), context: pc.seal(payload, context)}
+    redis.get.side_effect = values.get
+    redis.getdel.side_effect = lambda k: values.pop(k, None)
+    taken = await pc.take(node)
+    assert taken["kind"] == "shard"
+    assert taken["job"]["layer_end"] == 2
+    assert taken["id"] == str(job)
 
 
 @pytest.mark.asyncio

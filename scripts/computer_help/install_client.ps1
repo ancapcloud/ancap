@@ -608,6 +608,8 @@ try {
 # Do not paste those values into chats or commit them.
 `$env:ANCAP_API = "$AgentApi"
 `$env:ANCAP_ISOLATED = "1"
+`$env:ANCAP_QWEN = "1"
+`$env:ANCAP_PC_PROVIDER = "1"
 "@ | Set-Content -Path (Join-Path $Dest "ancap-env.example.ps1") -Encoding UTF8
 
   @"
@@ -620,6 +622,8 @@ if (-not `$env:ANCAP_NODE_ID -or -not `$env:ANCAP_NODE_TOKEN) {
 }
 if (-not `$env:ANCAP_API) { `$env:ANCAP_API = "https://ancap.cloud" }
 if (-not `$env:ANCAP_ISOLATED) { `$env:ANCAP_ISOLATED = "1" }
+if (-not `$env:ANCAP_QWEN) { `$env:ANCAP_QWEN = "1" }
+if (-not `$env:ANCAP_PC_PROVIDER) { `$env:ANCAP_PC_PROVIDER = "1" }
 Set-Location `$Root
 & (Join-Path `$Root ".venv\Scripts\python.exe") -m scripts.compute_agent
 "@ | Set-Content -Path (Join-Path $Dest "start-agent.ps1") -Encoding UTF8
@@ -679,6 +683,16 @@ Write-Host "ANCAP uninstall finished successfully."
   }
   if ($HasNode) {
     Write-Host "Reusing the compute node already registered on this computer."
+    $Kept = @()
+    foreach ($line in (Get-Content -LiteralPath $NodeFile)) {
+      if ($line -notmatch '^\$env:ANCAP_QWEN' -and $line -notmatch '^\$env:ANCAP_PC_PROVIDER' -and $line -notmatch '^\$env:ANCAP_ISOLATED') {
+        $Kept += $line
+      }
+    }
+    $Kept += '$env:ANCAP_ISOLATED = "1"'
+    $Kept += '$env:ANCAP_QWEN = "1"'
+    $Kept += '$env:ANCAP_PC_PROVIDER = "1"'
+    $Kept | Set-Content -Path $NodeFile -Encoding UTF8
   } else {
     $RegisterUri = $Api.TrimEnd("/") + "/computer-help/nodes"
     $Body = @{ name = (Get-AncapNodeName) } | ConvertTo-Json
@@ -695,6 +709,8 @@ Write-Host "ANCAP uninstall finished successfully."
 `$env:ANCAP_NODE_ID = "$($Registered.id)"
 `$env:ANCAP_NODE_TOKEN = "$($Registered.token)"
 `$env:ANCAP_ISOLATED = "1"
+`$env:ANCAP_QWEN = "1"
+`$env:ANCAP_PC_PROVIDER = "1"
 "@ | Set-Content -Path $NodeFile -Encoding UTF8
       Write-Host "Registered compute node $($Registered.id)"
       $HasNode = $true

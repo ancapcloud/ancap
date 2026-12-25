@@ -48,17 +48,6 @@ def broker():
     )
 
 
-async def generate_many(pairs, model):
-    """Run one prompt share on each worker. Latency between nodes is acceptable."""
-    if not pairs:
-        return []
-    return list(
-        await asyncio.gather(
-            *[generate(worker, model, prompt) for worker, prompt in pairs]
-        )
-    )
-
-
 async def generate(worker, model, prompt):
     if model not in MODELS or worker.model != model or not 0 < len(prompt) <= 2000:
         return None
@@ -123,6 +112,16 @@ def agent_key(node):
     return Worker(node.id, node.owner_id, CPU_MODEL if cpu else MODEL).key
 
 
+def _decode_job(raw):
+    if isinstance(raw, str) and raw.startswith('{"ancap":"shard"'):
+        import json
+
+        payload = json.loads(raw)
+        if payload.get("ancap") == "shard":
+            return {"kind": "shard", "job": payload, "prompt": raw}
+    return {"kind": "prompt", "prompt": raw}
+
+
 async def take(node):
     key = agent_key(node)
     async with broker() as r:
@@ -131,7 +130,10 @@ async def take(node):
             context = f"{key}:{job}"
             box = await r.getdel(context)
             if box:
-                return {"id": job, "prompt": unseal(box, context)}
+                decoded = _decode_job(unseal(box, context))
+                if decoded["kind"] == "shard":
+                    return {"id": job, "kind": "shard", "job": decoded["job"], "prompt": decoded["prompt"]}
+                return {"id": job, "prompt": decoded["prompt"]}
     return None
 
 
@@ -142,6 +144,60 @@ async def reply(node, job, text):
             return False
         context = f"{key}:{job}:answer"
         return await r.set(context, seal(text, context), nx=True, ex=60)
+
+
+async def exchange(node, payload, *, timeout=50):
+    """Send one shard hop to a node and wait for its activation or token."""
+    import json
+
+    if not isinstance(payload, dict) or payload.get("ancap") != "shard":
+        return None
+    raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+    if not 0 < len(raw) <= 8_000_000:
+        return None
+    key = agent_key(node)
+    job = str(uuid4())
+    context = f"{key}:{job}"
+    result = None
+    try:
+        async with asyncio.timeout(timeout), broker() as r:
+            if not await r.set(key, job, nx=True, ex=timeout + 5):
+                return None
+            try:
+                await r.set(context, seal(raw, context), ex=timeout)
+                while True:
+                    await asyncio.sleep(0.05)
+                    answer = await r.getdel(context + ":answer")
+                    if answer:
+                        text = unseal(answer, context + ":answer")
+                        if text.startswith("{"):
+                            parsed = json.loads(text)
+                            if isinstance(parsed, dict) and not parsed.get("failed"):
+                                result = parsed
+                        break
+            finally:
+                try:
+                    await asyncio.shield(r.delete(context, context + ":answer"))
+                except asyncio.CancelledError:
+                    raise
+                except (TimeoutError, RedisError):
+                    log.warning("pc_provider shard cleanup failed job=%s", job)
+                try:
+                    await asyncio.shield(
+                        r.eval(
+                            "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end",
+                            1,
+                            key,
+                            job,
+                        )
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except (TimeoutError, RedisError):
+                    log.warning("pc_provider shard lock cleanup failed job=%s", job)
+        return result
+    except (TimeoutError, RedisError, ValueError, InvalidTag):
+        return None
 
 
 async def connect(session, owner, node_id, model=MODEL):

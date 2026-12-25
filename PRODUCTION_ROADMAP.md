@@ -1,6 +1,10 @@
+## Distributed one-model shards — 2026-12-25
+
+[ ] After merge, deploy the API and the updated compute-agent bundle. No new migration. Confirm a reinstalled consented computer starts local model sharing, a local listing whose node lacks RAM can still answer when other consented shard-ready nodes together have enough measured spare RAM, the same model is split by layers, a dropped shard does not invent an answer, routing prefers lower ping, public chat stays free, and missing measurements do not invent capacity. Do not merge or deploy until asked. Keep `1 EUR = 100 ACP`. Do not turn on `FF_EMBODIED_ADAPTER`.
+
 ## Shared node model pool — 2026-12-25
 
-[ ] After merge, deploy the API. No new migration. Confirm a local listing whose node lacks RAM can still answer when other consented nodes together have enough measured spare RAM, work is split evenly, routing prefers lower ping, public chat stays free, and missing measurements do not invent capacity. Do not merge or deploy until asked. Keep `1 EUR = 100 ACP`. Do not turn on `FF_EMBODIED_ADAPTER`.
+[~] Shared node pooling is live on build `11cfa89`. Combined measured spare RAM and lower-ping selection shipped. Real layer distribution of one model is the follow-up above. Public chat stays free. Keep `1 EUR = 100 ACP`. Do not turn on `FF_EMBODIED_ADAPTER`.
 
 ## Windows installer agent start — 2026-12-25
 

@@ -1,15 +1,16 @@
-"""Run a model as one ANCAP system across consented nodes.
+"""Run one model as an ANCAP system across consented nodes.
 
 When one node can host the model, the coordinator picks the lower-ping host.
-When no single node has enough measured resources, consented nodes contribute
-spare capacity together. Combined capacity is the sum of measured spare RAM
-only. Missing measurements count as zero. Pooled work is split evenly. Nodes
-talk only to the coordinator. Public chat stays free.
+When no single node has enough measured resources, consented nodes hold
+contiguous layer shards of that same model. Combined capacity is the sum of
+measured spare RAM only. Missing measurements count as zero. The coordinator
+relays activations. Nodes talk only to ANCAP. Public chat stays free.
 """
 
 from __future__ import annotations
 
 from datetime import timedelta
+from uuid import uuid4
 
 from sqlalchemy import select
 
@@ -18,14 +19,15 @@ from app.services.compute_clock import now
 from app.services.compute_consent import accepted_owner_ids
 from app.services.compute_dijkstra import delay_of, load_of, mark_assigned
 from app.services.compute_health_reserve import is_reserved, optional_allowed
+from app.services.compute_model_shard import assign_layers, layer_count, shard_job
 from app.services.compute_models import known
 from app.services.compute_owner import accepts_new_jobs, consume_job_slot
 
 WINDOW = timedelta(seconds=90)
 MAX_POOL = 8
-SHARE_PROMPT_LIMIT = 2000
 QWEN_RAM_MB = 3072
 LOCAL_RAM_MB = 6144
+MAX_NEW_TOKENS = 12
 
 
 def ram_need(model: str | None, operation: str = "qwen") -> int:
@@ -62,6 +64,13 @@ def reports_model(node, model: str | None) -> bool:
     return known(metrics, model)
 
 
+def shard_ready(node, model: str | None) -> bool:
+    metrics = getattr(node, "metrics", None) or {}
+    if metrics.get("shard") is not True:
+        return False
+    return reports_model(node, model)
+
+
 def can_host(node, model: str | None) -> bool:
     if not reports_model(node, model):
         return False
@@ -84,19 +93,6 @@ def can_host(node, model: str | None) -> bool:
     return gpu_ok or cpu_ok
 
 
-def even_shares(text: str, count: int) -> list[str]:
-    raw = text or ""
-    if count <= 1:
-        return [raw]
-    size = len(raw)
-    shares = []
-    for index in range(count):
-        start = (index * size) // count
-        end = ((index + 1) * size) // count
-        shares.append(raw[start:end])
-    return shares
-
-
 def select_key(node) -> tuple:
     assigned = max(0, int(getattr(node, "routing_load", 0) or 0))
     return (delay_of(node), assigned, load_of(node), str(node.id))
@@ -106,28 +102,6 @@ def pick_node(nodes):
     if not nodes:
         return None
     return min(nodes, key=select_key)
-
-
-def share_prompt(prompt: str, share: str, index: int, total: int) -> str:
-    body = (
-        f"{prompt}\n"
-        f"system: This is part {index + 1} of {total} of one ANCAP model run. "
-        f"Work only on this part and keep the answer short:\n{share}"
-    )
-    return body[:SHARE_PROMPT_LIMIT]
-
-
-def join_prompt(prompt: str, parts: list[str]) -> str:
-    notes = "\n".join(
-        f"part {index + 1}: {text}" for index, text in enumerate(parts) if text
-    )
-    body = (
-        f"{prompt}\n"
-        "system: Combine these partial results into one final answer. "
-        "Reply with the answer only.\n"
-        f"{notes}"
-    )
-    return body[:SHARE_PROMPT_LIMIT]
 
 
 def _fresh(node, stamp) -> bool:
@@ -142,7 +116,7 @@ def contributes(node, model: str | None) -> bool:
         return False
     if not accepts_new_jobs(node):
         return False
-    if not reports_model(node, model):
+    if not shard_ready(node, model):
         return False
     return spare_ram_mb(node) > 0
 
@@ -168,7 +142,11 @@ async def eligible_contributors(
             continue
         if optional and is_reserved(node):
             continue
-        if not contributes(node, model):
+        if not getattr(node, "enabled", False) or getattr(node, "paused", False):
+            continue
+        if not accepts_new_jobs(node):
+            continue
+        if not reports_model(node, model):
             continue
         chosen.append(node)
     chosen.sort(key=select_key)
@@ -186,31 +164,37 @@ def plan_from_nodes(nodes, model: str, operation: str = "qwen") -> dict | None:
             "need_ram_mb": need,
             "combined_ram_mb": spare_ram_mb(winner),
             "nodes": [winner],
+            "shards": [],
             "prefer_ping": True,
             "invented_capacity": False,
         }
-    pool = []
+    holders = [
+        node
+        for node in sorted(nodes, key=select_key)
+        if contributes(node, model)
+    ][:MAX_POOL]
     combined = 0
-    for node in sorted(nodes, key=select_key):
-        if not contributes(node, model):
-            continue
-        pool.append(node)
+    usable = []
+    for node in holders:
+        usable.append(node)
         combined += spare_ram_mb(node)
-        if combined >= need and len(pool) >= 2:
+        if combined >= need and len(usable) >= 2:
+            shards = assign_layers(usable, model, need, spare_ram_mb)
+            if shards:
+                return {
+                    "mode": "sharded",
+                    "model": model,
+                    "need_ram_mb": need,
+                    "combined_ram_mb": combined,
+                    "nodes": [item["node"] for item in shards],
+                    "shards": shards,
+                    "prefer_ping": True,
+                    "invented_capacity": False,
+                    "layers": layer_count(model),
+                }
+        if len(usable) >= MAX_POOL:
             break
-        if len(pool) >= MAX_POOL:
-            break
-    if combined < need or len(pool) < 2:
-        return None
-    return {
-        "mode": "pooled",
-        "model": model,
-        "need_ram_mb": need,
-        "combined_ram_mb": combined,
-        "nodes": pool,
-        "prefer_ping": True,
-        "invented_capacity": False,
-    }
+    return None
 
 
 async def plan(session, model: str, *, optional: bool = True, operation: str = "qwen"):
@@ -232,6 +216,81 @@ def workers_for(nodes, model: str):
     return workers
 
 
+async def _exchange_shard(node, job):
+    from app.services import pc_provider
+
+    return await pc_provider.exchange(node, job)
+
+
+async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str | None:
+    shards = planned.get("shards") or []
+    if len(shards) < 2 or not prompt:
+        return None
+    send = exchange or _exchange_shard
+    run_id = str(uuid4())
+    model = planned["model"]
+    max_tokens = int(planned.get("max_tokens") or MAX_NEW_TOKENS)
+    activation = None
+    token = None
+    text = None
+    done = False
+    try:
+        for phase in ("prefill", "decode"):
+            steps = 1 if phase == "prefill" else max(0, max_tokens - 1)
+            for _ in range(steps):
+                if phase == "decode" and done:
+                    break
+                for index, shard in enumerate(shards):
+                    first = index == 0
+                    job = shard_job(
+                        run_id=run_id,
+                        model=model,
+                        layer_start=shard["layer_start"],
+                        layer_end=shard["layer_end"],
+                        phase=phase,
+                        prompt=prompt if first and phase == "prefill" else None,
+                        activation=None if first else activation,
+                        token=token if first and phase == "decode" else None,
+                        max_tokens=max_tokens,
+                    )
+                    result = await send(shard["node"], job)
+                    if not result:
+                        if failed is not None:
+                            failed.append(shard["node"])
+                        return None
+                    if index + 1 == len(shards):
+                        token = result.get("token")
+                        piece = (result.get("text") or "").strip()
+                        if piece and piece not in ("shard", "done"):
+                            text = piece if phase == "prefill" else (result.get("text") or text)
+                        done = bool(result.get("done")) or token is None
+                    else:
+                        activation = result.get("activation")
+                        if not activation:
+                            if failed is not None:
+                                failed.append(shard["node"])
+                            return None
+                if phase == "prefill":
+                    break
+        return text or None
+    finally:
+        for shard in shards:
+            try:
+                await send(
+                    shard["node"],
+                    shard_job(
+                        run_id=run_id,
+                        model=model,
+                        layer_start=shard["layer_start"],
+                        layer_end=shard["layer_end"],
+                        phase="finish",
+                    ),
+                )
+            except Exception:
+                # Finish is best-effort cache cleanup after the answer is already decided.
+                continue
+
+
 async def run_prompt(session, model: str, prompt: str, *, optional: bool = True) -> str | None:
     from app.services import pc_provider
 
@@ -239,38 +298,34 @@ async def run_prompt(session, model: str, prompt: str, *, optional: bool = True)
     if not planned or not prompt:
         return None
     nodes = planned["nodes"]
-    workers = workers_for(nodes, model)
-    if not workers:
-        return None
     if planned["mode"] == "single":
+        workers = workers_for(nodes, model)
+        if not workers:
+            return None
         text = await pc_provider.generate(workers[0], model, prompt)
         if text:
             consume_job_slot(nodes[0])
             mark_assigned(nodes[0])
         return text
-    shares = even_shares(prompt, len(workers))
-    prompts = [
-        share_prompt(prompt, share, index, len(workers))
-        for index, share in enumerate(shares)
-    ]
-    parts = await pc_provider.generate_many(list(zip(workers, prompts)), model)
-    if not parts or any(not part for part in parts):
-        return None
-    for node in nodes:
-        consume_job_slot(node)
-        mark_assigned(node)
-    host = pick_node([node for node in nodes if can_host(node, model)]) or pick_node(nodes)
-    host_workers = workers_for([host], model)
-    if not host_workers:
-        joined = " ".join(part.strip() for part in parts if part and part.strip())
-        return joined or None
-    combined = await pc_provider.generate(
-        host_workers[0], model, join_prompt(prompt, parts)
-    )
-    if combined:
-        return combined
-    joined = " ".join(part.strip() for part in parts if part and part.strip())
-    return joined or None
+    failed = []
+    text = await run_sharded(planned, prompt, failed=failed)
+    if not text and failed:
+        dropped = {str(getattr(node, "id", node)) for node in failed}
+        remaining = [
+            node
+            for node in await eligible_contributors(session, model, optional=optional)
+            if str(node.id) not in dropped
+        ]
+        retry = plan_from_nodes(remaining, model)
+        if retry and retry["mode"] == "sharded":
+            planned = retry
+            nodes = planned["nodes"]
+            text = await run_sharded(planned, prompt)
+    if text:
+        for node in nodes:
+            consume_job_slot(node)
+            mark_assigned(node)
+    return text
 
 
 async def can_run(session, model: str, *, optional: bool = True) -> bool:

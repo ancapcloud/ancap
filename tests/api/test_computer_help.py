@@ -7,6 +7,7 @@ import os
 import subprocess
 import zipfile
 from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4
 
 from app.main import app
@@ -210,6 +211,8 @@ def test_free_access_issues_unique_commands_without_charge(client):
     with zipfile.ZipFile(io.BytesIO(bundle.content)) as archive:
         names = set(archive.namelist())
     assert "scripts/compute_agent.py" in names
+    assert "scripts/compute_shard.py" in names
+    assert "app/services/compute_model_shard.py" in names
     assert "app/services/compute_pilot.py" in names
     assert "requirements-compute-agent.txt" in names
     assert "README.txt" in names
@@ -362,8 +365,10 @@ def test_bundle_contains_client_files_needed_to_run_ancap():
         "app/__init__.py",
         "app/services/__init__.py",
         "app/services/compute_pilot.py",
+        "app/services/compute_model_shard.py",
         "scripts/__init__.py",
         "scripts/compute_agent.py",
+        "scripts/compute_shard.py",
         "scripts/compute_models.py",
         "scripts/compute_tasks.py",
         "scripts/compute_server_cpu.py",
@@ -385,7 +390,9 @@ def test_extracted_bundle_can_import_compute_agent_modules(tmp_path):
             "from scripts.compute_models import discover",
             "from scripts.compute_tasks import COUNT_PROGRAM",
             "from scripts.compute_agent import MODELS",
+            "from scripts.compute_shard import ready",
             "assert SAMPLE and COUNT_PROGRAM and MODELS and word_counts('ANCAP')",
+            "assert ready('ancap-tiny')",
             "assert isinstance(discover(), list)",
         ]
     )
@@ -426,6 +433,18 @@ def test_linux_install_dry_run_shows_plan_and_writes_nothing(tmp_path):
     assert "Python 3.12 if Python 3 is missing" in result.stdout
     assert "Docker if Docker is missing" in result.stdout
     assert "Ollama if Ollama is missing" in result.stdout
+    linux_installer = Path(installer).read_text(encoding="utf-8")
+    windows_installer = Path(
+        installer.replace("install_client.sh", "install_client.ps1")
+    ).read_text(encoding="utf-8")
+    assert "ANCAP_QWEN" in linux_installer
+    assert "ANCAP_PC_PROVIDER" in linux_installer
+    assert "ANCAP_QWEN" in windows_installer
+    assert "ANCAP_PC_PROVIDER" in windows_installer
+    assert "Reusing the compute node already registered on this computer." in linux_installer
+    assert 'ANCAP_QWEN=1' in linux_installer
+    assert "Reusing the compute node already registered on this computer." in windows_installer
+    assert '$env:ANCAP_QWEN = "1"' in windows_installer
     assert "keeps running after this window is closed" in result.stdout
     assert "Cannot do automatically:" in result.stdout
     assert "Register a compute node before recorded consent" in result.stdout
