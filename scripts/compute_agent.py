@@ -359,7 +359,8 @@ def serve(client):
                         stop.set()
                         return
                 except (httpx.HTTPError, ValueError, TypeError, KeyError, OSError):
-                    pass
+                    # A transient provider poll must not stop heartbeats or the next hop.
+                    continue
             stop.wait(0.1)
 
     worker = threading.Thread(target=provider_loop, name="ancap-provider", daemon=True)

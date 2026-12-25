@@ -7,6 +7,7 @@ import os
 import subprocess
 import zipfile
 from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4
 
 from app.main import app
@@ -432,10 +433,10 @@ def test_linux_install_dry_run_shows_plan_and_writes_nothing(tmp_path):
     assert "Python 3.12 if Python 3 is missing" in result.stdout
     assert "Docker if Docker is missing" in result.stdout
     assert "Ollama if Ollama is missing" in result.stdout
-    linux_installer = open(installer, encoding="utf-8").read()
-    windows_installer = open(
-        installer.replace("install_client.sh", "install_client.ps1"), encoding="utf-8"
-    ).read()
+    linux_installer = Path(installer).read_text(encoding="utf-8")
+    windows_installer = Path(
+        installer.replace("install_client.sh", "install_client.ps1")
+    ).read_text(encoding="utf-8")
     assert "ANCAP_QWEN" in linux_installer
     assert "ANCAP_PC_PROVIDER" in linux_installer
     assert "ANCAP_QWEN" in windows_installer
