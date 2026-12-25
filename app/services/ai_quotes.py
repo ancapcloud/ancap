@@ -12,6 +12,9 @@ from app.services import ai_providers as providers
 
 
 def view(row, status):
+    # Ordered public terms, including repeated offers; never return the
+    # stored seller, connection or allocation identifiers.
+    offers = {offer["id"]: offer for offer in row.terms["offers"]}
     return SavedQuote(
         **row.terms["request"],
         id=row.id,
@@ -19,6 +22,10 @@ def view(row, status):
         expires_at=row.expires_at,
         status=status,
         estimate=row.terms["estimate"],
+        offer_terms=[
+            {field: offers[offer_id][field] for field in ("id", "model", "price_eur")}
+            for offer_id in row.terms["request"]["offer_ids"]
+        ],
     )
 
 

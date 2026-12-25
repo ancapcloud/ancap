@@ -125,6 +125,10 @@ def test_saved_quote(client, offer, monkeypatch):
     path = url + "/" + saved["id"]
     assert saved["status"] == "current"
     assert saved["estimate"]["charge_acp"] == "52.00"
+    assert saved["offer_terms"] == [
+        {"id": key, "model": "test-model", "price_eur": "0.13"},
+        {"id": key, "model": "test-model", "price_eur": "0.13"},
+    ]
     assert (
         SECRET not in response.text and connection["connection_id"] not in response.text
     )

@@ -103,7 +103,7 @@ for(const bundled of ["","coder","stats"]) test("workflow confirms the total and
     if (path.endsWith("/ai-models")) return ok(["alpha","beta","gamma"].map(id => ({...offer,id,paid_available:true})));
     if (path.endsWith("/quotes")) {
       expect(request.postDataJSON().offer_ids).toEqual(["alpha","gamma"]);
-      return ok({ id:"quote",status:"current",estimate:{charge_acp:"26.00"} });
+      return ok({ id:"quote",status:"current",estimate:{charge_acp:"26.00"},offer_terms:["alpha","gamma"].map(id=>({id,model:offer.model,price_eur:offer.price_eur})) });
     }
     if(path.endsWith("/recipes/sample"))return ok({id:"sample",price_eur:"0.01",author_id:"author",steps:[{offer_id:"alpha",fallback_id:"beta",instruction:"Draft"},{offer_id:"gamma",fallback_id:null,instruction:"Edit"}]});
     if(path.endsWith("/compute/match"))return ok({node_id:"first",backup_id:"second",charge_acp:"2.00"});
@@ -144,6 +144,44 @@ for(const bundled of ["","coder","stats"]) test("workflow confirms the total and
   await page.getByLabel(/Forward the previous/).check();
   await submit.click();
   await expect(page.locator("#orders")).toContainText("beta → gamma");
+});
+
+for (const mismatch of ["price", "model", "missing", "order"]) test("workflow rejects changed quote terms before executing " + mismatch, async ({ page }) => {
+  let quotes = 0;
+  let executions = 0;
+  const terms = ["alpha","beta"].map(id => ({ id, model:offer.model, price_eur:offer.price_eur }));
+  await page.route("**/v1/**", route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    const ok = (json: unknown) => route.fulfill({ json });
+    if(path.endsWith("/users/me")) return ok({id:"buyer",email:"buyer@example.test",display_name:"Buyer"});
+    if(path.endsWith("/keys/account")) return ok(accountKey);
+    if(path.endsWith("/workflow-ops")) return ok({connections:[]});
+    if(path.endsWith("/ai-models")) return ok(terms.map(term=>({...offer,...term,paid_available:true})));
+    if(path.endsWith("/quotes")) {
+      quotes++;
+      const changed = mismatch === "price" ? [{...terms[0],price_eur:"0.12"},{...terms[1],price_eur:"0.14"}]
+        : mismatch === "model" ? [{...terms[0],model:"different-model"},terms[1]]
+        : mismatch === "order" ? [...terms].reverse() : undefined;
+      return ok({id:"quote",status:"current",estimate:{charge_acp:"26.00"},offer_terms:changed});
+    }
+    if(path.endsWith("/quote/workflow")) { executions++; return ok({}); }
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("Workflow · 2–5").click();
+  await page.getByLabel("Step 1").selectOption("alpha");
+  await page.getByLabel("Step 2").selectOption("beta");
+  await page.getByLabel("Instruction 1").fill("Draft");
+  await page.getByLabel("Instruction 2").fill("Verify");
+  const consent = page.getByLabel(/Forward the previous/);
+  const reserve = page.getByRole("button",{name:"Reserve €0.26 · 26 ACP"});
+  await consent.check();
+  await reserve.click();
+  await expect(page.getByRole("alert").filter({hasText:"Check your orders before retrying."})).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await expect(reserve).toBeDisabled();
+  expect(quotes).toBe(1);
+  expect(executions).toBe(0);
 });
 
 test("compute seller grants one job and buyer confirms public input",async ({page})=>{

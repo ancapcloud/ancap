@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
 import { downloadWorkflowJson } from "@/lib/workflowOps";
@@ -30,7 +30,8 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
   const [steps, setSteps] = useState(preset ?? [blank, blank]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const [confirmed, setConfirmed] = useState(false);
+  const [approvalKey, setApprovalKey] = useState<string | null>(null);
+  const setConfirmed = (value: boolean) => setApprovalKey(value ? currentApproval : null);
   const [compute,attach]=useState("");
   const ru=lang==="ru";
   const [extra,setExtra]=useState<Offer[]>([]);
@@ -82,7 +83,6 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
       }
     }catch{setError(true)}finally{setBusy(false)}
   }
-  if (!offers.length) return null;
   const selected = steps.map(s => offers.find(o => o.id === s.offer_id));
   const compareText = comparisonCopy[lang];
   const sameOffer = (a: Offer | undefined, b: Offer) =>
@@ -130,9 +130,20 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
   const teamWorkers=selected.slice(0,workerCount);
   const modelKey=(model:string)=>model.trim().toLowerCase();
   const invalidTeam=!!teamMode&&(workerCount<2||teamWorkers.some(o=>!o?.model.trim())||new Set(teamWorkers.map(o=>modelKey(o?.model||""))).size!==workerCount);
+  const backups = steps.map(s => s.fallback_id ? offers.find(o => o.id === s.fallback_id) : null);
+  const invalidBackup = steps.some((s,i) => !!s.fallback_id && (!backups[i] || !selected[i] ||
+    s.fallback_id === s.offer_id || backups[i]?.model !== selected[i]?.model ||
+    Number(backups[i]?.price_eur) !== Number(selected[i]?.price_eur)));
   const amount = selected.reduce((sum,o) => sum + Math.round(Number(o?.price_eur || 0) * 100), 0);
   const author=Math.round(Number(recipe?.price_eur||0)*100);
   const total=amount+author+Number(tail?.charge_acp||0);
+  // Bind approval to the actual normalized instructions, selected catalogue
+  // terms, optional recipe and Compute hand-off, not just the total.
+  const publicTerm = (o: Offer | undefined | null) => o ? [o.id,o.model,Number(o.price_eur)] : null;
+  const currentApproval = JSON.stringify([mode,normalized,selected.map(publicTerm),backups.map(publicTerm),
+    recipe?.id,recipe?.author_id,recipe?.price_eur,model,tail?.node_id,tail?.backup_id,tail?.charge_acp,consent,compute,total]);
+  const confirmed = approvalKey === currentApproval;
+  useEffect(() => { setApprovalKey(null); }, [currentApproval]);
   function change(next: typeof steps) {
     setSteps(next);setPlan(null);setRecipe(null);setConsent(false);
     setConfirmed(false);
@@ -166,17 +177,20 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
   function removeStep(){
     change(teamMode==="synthesis"?[...steps.slice(0,-2),steps[steps.length-1]]:steps.slice(0,-1));
   }
+  if (!offers.length) return null;
   return <details className="my-5 rounded-2xl border border-[var(--border)] p-4">
     <summary className="cursor-pointer text-lg font-semibold">{preset ? "Workflow · " + preset.length + " · " + amount + " ACP" : "Workflow · 2–5"}</summary>
     <form className="mt-4 grid gap-4 text-sm" onSubmit={async event => {
       event.preventDefault();
-      if (busy || invalidMerge || invalidTeam || overlongTeam || !complete || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
+      if (busy || invalidMerge || invalidTeam || invalidBackup || overlongTeam || !complete || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
       setBusy(true);
       try {
         const quote = await apiFetch("/ai-models/quotes", { method:"POST", body:JSON.stringify({
           request_id:crypto.randomUUID(), offer_ids:steps.map(s => s.offer_id),
         }) });
-        if (quote.status !== "current" || Number(quote.estimate.charge_acp) !== amount) throw Error();
+        if (quote.status !== "current" || Number(quote.estimate.charge_acp) !== amount ||
+          !Array.isArray(quote.offer_terms) || quote.offer_terms.length !== selected.length ||
+          !selected.every((o,i) => !!o && sameOffer(quote.offer_terms[i],o))) throw Error();
         await apiFetch("/ai-models/quotes/" + quote.id + "/workflow", {method:"POST",body:JSON.stringify({
           steps:normalized,...(mode==="sequential"?{}:{mode}),
           recipe_id:recipe?.id,
@@ -219,6 +233,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
       </label>
       {invalidMerge&&<p role="status">{ru?"Добавьте третий шаг для объединения ответов.":"Add a third step to combine answers."}</p>}
       {overlongTeam&&<p role="status">{ru?"Сократите исходную задачу или итоговую инструкцию: вместе они должны уложиться в 500 символов.":"Shorten the original task or synthesis instruction: together they must fit within 500 characters."}</p>}
+      {invalidBackup&&<p role="status">{compareText.stale}</p>}
       {invalidTeam&&<p role="status">{ru?"Для первых ответов нужны разные выбранные модели.":"Select different models for the initial answers."}</p>}
       {steps.map((s,i) => {
         const patch = (update: Partial<typeof blank>) => change(steps.map((item,k) => i === k ? {...item,...update} : item));
@@ -306,7 +321,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
       </fieldset>
       <Attachment id={compute} change={id=>{attach(id);setConfirmed(false);}} disabled={busy}/>
       <label><input disabled={busy} required type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/> {mode==="sequential"?t.share:mode==="parallel"?(ru?"Отправить каждому исполнителю только его инструкцию.":"Send each provider only its own instruction."):(ru?"Передать все ответы исполнителю последнего шага. Общий запрос до 2 000 символов.":"Forward all answers to the final provider. Combined prompt limit 2,000 characters.")} {c.confirm}</label>
-      <button disabled={busy || invalidMerge || invalidTeam || overlongTeam || !!(model&&(!tail||!consent)) || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
+      <button disabled={busy || invalidMerge || invalidTeam || invalidBackup || overlongTeam || !!(model&&(!tail||!consent)) || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
         {busy ? aiMarket[lang].loading : c.reserve + " €" + (total/100).toFixed(2) + " · " + total + " ACP"}
       </button>
       {error && <a role="alert" href="#orders">{aiMarket[lang].error} {c.retry}</a>}
