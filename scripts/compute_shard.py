@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import math
+import mmap
 import os
+import re
 import struct
 from pathlib import Path
 
@@ -216,10 +218,101 @@ def ready(model: str | None = None) -> bool:
     return any(find_gguf(name) is not None for name in ("qwen2.5:3b", "qwen2.5:1.5b"))
 
 
-def _read_gguf(path: Path):
+def _needed_tensor(name: str, layer_start: int, layer_end: int, layers: int) -> bool:
+    if name == "token_embd.weight" and (layer_start == 0 or layer_end == layers):
+        return True
+    if name in ("output_norm.weight", "output.weight") and layer_end == layers:
+        return True
+    if name.startswith("blk."):
+        try:
+            layer = int(name.split(".", 2)[1])
+        except (IndexError, ValueError):
+            return False
+        return layer_start <= layer < layer_end
+    return False
+
+
+def _tensor_nbytes(count: int, kind: int) -> int:
+    if kind == 0:
+        return count * 4
+    if kind == 1:
+        return count * 2
+    if kind == 2:
+        return ((count + 31) // 32) * 18
+    if kind == 8:
+        return ((count + 31) // 32) * 34
+    if kind == 12:
+        return ((count + 255) // 256) * 144
+    raise ValueError("unsupported tensor type")
+
+
+class PackedTensor:
+    """Quantized GGUF weights kept packed until a shard computes."""
+
+    def __init__(self, raw: bytes, dims, kind: int):
+        self.raw = raw
+        self.dims = [int(dim) for dim in dims]
+        self.kind = int(kind)
+        self.shape = tuple(reversed(self.dims))
+
+    def dequant(self):
+        import numpy as np
+
+        count = 1
+        for dim in self.dims:
+            count *= dim
+        if self.kind == 2:
+            data = _dequant_q4_0(np, self.raw, 0, count)
+        elif self.kind == 8:
+            data = _dequant_q8_0(np, self.raw, 0, count)
+        elif self.kind == 12:
+            data = _dequant_q4_k(np, self.raw, 0, count)
+        else:
+            raise ValueError("unsupported tensor type")
+        return data.reshape(self.shape)
+
+    def rows(self, start: int, end: int):
+        import numpy as np
+
+        if len(self.shape) != 2:
+            raise ValueError("packed rows need a matrix")
+        width = int(self.shape[-1])
+        block = 256 if self.kind == 12 else 32
+        if width % block:
+            table = self.dequant()
+            return table[start:end]
+        elem_start = start * width
+        count = (end - start) * width
+        size = 144 if self.kind == 12 else (18 if self.kind == 2 else 34)
+        raw = self.raw[(elem_start // block) * size : ((elem_start + count) // block) * size]
+        if self.kind == 2:
+            data = _dequant_q4_0(np, raw, 0, count)
+        elif self.kind == 8:
+            data = _dequant_q8_0(np, raw, 0, count)
+        else:
+            data = _dequant_q4_k(np, raw, 0, count)
+        return data.reshape(end - start, width)
+
+
+def _as_f32(np, weight):
+    if isinstance(weight, PackedTensor):
+        return weight.dequant()
+    return weight
+
+
+def _read_gguf(path: Path, keep=None):
     import numpy as np
 
-    blob = path.read_bytes()
+    handle = path.open("rb")
+    blob = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
+    try:
+        return _parse_gguf(np, blob, keep)
+    finally:
+        blob.close()
+        handle.close()
+
+
+def _parse_gguf(np, blob, keep=None):
     if blob[:4] != b"GGUF":
         raise ValueError("not a GGUF file")
     version, n_tensors, n_kv = struct.unpack_from("<IQQ", blob, 4)
@@ -289,27 +382,31 @@ def _read_gguf(path: Path):
     data_start = (offset + align - 1) // align * align
     tensors = {}
     for name, dims, kind, data_off in infos:
-        tensors[name] = _load_tensor(np, blob, data_start + data_off, dims, kind)
+        if keep is not None and not keep(name):
+            continue
+        start = data_start + data_off
+        count = 1
+        for dim in dims:
+            count *= int(dim)
+        raw = blob[start : start + _tensor_nbytes(count, kind)]
+        tensors[name] = _load_tensor(np, raw, dims, kind)
     return meta, tensors
 
 
-def _load_tensor(np, blob, offset, dims, kind):
+def _load_tensor(np, raw, dims, kind):
     count = 1
     for dim in dims:
         count *= int(dim)
     if kind == 0:
-        data = np.frombuffer(blob, dtype="<f4", count=count, offset=offset)
+        data = np.frombuffer(raw, dtype="<f4", count=count, offset=0)
         return data.reshape(tuple(reversed(dims))).copy()
     if kind == 1:
-        data = np.frombuffer(blob, dtype="<f2", count=count, offset=offset)
+        data = np.frombuffer(raw, dtype="<f2", count=count, offset=0)
         return data.astype(np.float32).reshape(tuple(reversed(dims)))
-    if kind == 2:
-        return _dequant_q4_0(np, blob, offset, count).reshape(tuple(reversed(dims)))
-    if kind == 8:
-        return _dequant_q8_0(np, blob, offset, count).reshape(tuple(reversed(dims)))
-    if kind == 12:
-        return _dequant_q4_k(np, blob, offset, count).reshape(tuple(reversed(dims)))
-    raise ValueError("unsupported tensor type")
+    packed = PackedTensor(bytes(raw), dims, kind)
+    if len(dims) == 1:
+        return packed.dequant()
+    return packed
 
 
 def _dequant_q4_0(np, blob, offset, count):
@@ -418,6 +515,7 @@ def _qwen_spec(meta, model):
 
 
 def _np_rmsnorm(np, rows, weight, eps):
+    weight = _as_f32(np, weight)
     scale = np.sqrt(np.mean(rows * rows, axis=-1, keepdims=True) + eps)
     return (rows / scale) * weight
 
@@ -432,12 +530,13 @@ def _matrix(np, weight, inn, out):
 
 
 def _np_linear(np, rows, weight, bias=None, out_features=None):
+    weight = _as_f32(np, weight)
     inn = rows.shape[-1]
     out = int(out_features or (weight.shape[0] if weight.shape[-1] == inn else weight.shape[-1]))
     aligned = _matrix(np, weight, inn, out)
     result = rows @ aligned.T
     if bias is not None:
-        result = result + bias
+        result = result + _as_f32(np, bias)
     return result
 
 
@@ -519,76 +618,154 @@ def _qwen_block(np, rows, tensors, layer, spec, cache):
     return residual + down
 
 
+def _bytes_to_unicode():
+    visible = list(range(ord("!"), ord("~") + 1))
+    visible += list(range(ord("¡"), ord("¬") + 1))
+    visible += list(range(ord("®"), ord("ÿ") + 1))
+    chars = visible[:]
+    extra = 0
+    for byte in range(256):
+        if byte not in visible:
+            visible.append(byte)
+            chars.append(256 + extra)
+            extra += 1
+    return dict(zip(visible, [chr(code) for code in chars]))
+
+
+BYTE_ENCODER = _bytes_to_unicode()
+BYTE_DECODER = {char: byte for byte, char in BYTE_ENCODER.items()}
+
+
+def _bpe(piece, ranks):
+    parts = list(piece)
+    if len(parts) < 2:
+        return parts
+    while True:
+        best = None
+        best_rank = 10**9
+        for index in range(len(parts) - 1):
+            rank = ranks.get((parts[index], parts[index + 1]))
+            if rank is not None and rank < best_rank:
+                best = index
+                best_rank = rank
+        if best is None:
+            return parts
+        parts = parts[:best] + [parts[best] + parts[best + 1]] + parts[best + 2 :]
+
+
 def _tokenize(meta, prompt):
     tokens = meta.get("tokenizer.ggml.tokens") or []
     merges = meta.get("tokenizer.ggml.merges") or []
     if not tokens:
         raise ValueError("tokenizer missing")
     index = {token: i for i, token in enumerate(tokens)}
-    ranks = {tuple(pair.split(" ", 1)): i for i, pair in enumerate(merges) if " " in pair}
+    ranks = {
+        tuple(pair.split(" ", 1)): i for i, pair in enumerate(merges) if " " in pair
+    }
     text = prompt or ""
-    pieces = list(text)
-    changed = True
-    while changed and len(pieces) > 1:
-        changed = False
-        best = None
-        best_rank = 10**9
-        for i in range(len(pieces) - 1):
-            rank = ranks.get((pieces[i], pieces[i + 1]))
-            if rank is not None and rank < best_rank:
-                best = i
-                best_rank = rank
-        if best is not None:
-            pieces = pieces[:best] + [pieces[best] + pieces[best + 1]] + pieces[best + 2 :]
-            changed = True
+    pieces = re.findall(
+        r"'s|'t|'re|'ve|'m|'ll|'d| ?\w+| ?[^\s\w]+|\s+",
+        text,
+        flags=re.UNICODE,
+    ) or [" "]
     ids = []
     unk = index.get("<unk>", 0)
     for piece in pieces:
-        ids.append(index.get(piece, unk))
-    return ids[:256] or [int(meta.get("tokenizer.ggml.bos_token_id") or 1)]
+        encoded = "".join(BYTE_ENCODER[byte] for byte in piece.encode("utf-8"))
+        for token in _bpe(encoded, ranks):
+            ids.append(index.get(token, unk))
+    bos = meta.get("tokenizer.ggml.bos_token_id")
+    if isinstance(bos, int) and bos >= 0:
+        ids = [bos] + ids
+    return ids[:128] or [int(bos or 1)]
 
 
 def _detokenize(meta, token):
     tokens = meta.get("tokenizer.ggml.tokens") or []
-    if 0 <= token < len(tokens):
-        return str(tokens[token]).replace("Ġ", " ").replace("▁", " ")
-    return ""
+    if not (0 <= token < len(tokens)):
+        return ""
+    raw = str(tokens[token])
+    try:
+        return bytes(BYTE_DECODER[char] for char in raw).decode("utf-8", "replace")
+    except KeyError:
+        return raw.replace("Ġ", " ").replace("▁", " ")
 
 
-def _load_qwen(model):
+def _load_qwen(model, layer_start=0, layer_end=None):
     path = find_gguf(model)
     if path is None:
         raise ValueError("model weights missing")
-    meta, tensors = _read_gguf(path)
-    return meta, tensors, _qwen_spec(meta, model)
+    meta, _unused = _read_gguf(path, keep=lambda _name: False)
+    spec = _qwen_spec(meta, model)
+    end = spec["layers"] if layer_end is None else int(layer_end)
+    start = int(layer_start)
+    _meta, tensors = _read_gguf(
+        path,
+        keep=lambda name: _needed_tensor(name, start, end, spec["layers"]),
+    )
+    return meta, tensors, spec
 
 
-QWEN_CACHE: dict[str, tuple] = {}
+QWEN_CACHE: dict[tuple, tuple] = {}
 
 
-def _qwen_state(model):
-    cached = QWEN_CACHE.get(model)
+def _qwen_state(model, layer_start=0, layer_end=None):
+    key = (model, int(layer_start), None if layer_end is None else int(layer_end))
+    cached = QWEN_CACHE.get(key)
     if cached is None:
-        cached = _load_qwen(model)
-        QWEN_CACHE[model] = cached
+        cached = _load_qwen(model, layer_start, layer_end)
+        QWEN_CACHE[key] = cached
     return cached
+
+
+def _embed_rows(np, embed, tokens, width):
+    ids = [int(token) for token in tokens]
+    if isinstance(embed, PackedTensor):
+        if embed.shape[-1] == width:
+            return np.stack([embed.rows(token, token + 1)[0] for token in ids], axis=0)
+        table = embed.dequant()
+        if table.shape[0] == width:
+            table = table.T
+        return table[np.asarray(ids, dtype=np.int32)]
+    table = embed
+    if table.shape[-1] != width and table.shape[0] == width:
+        table = table.T
+    return table[np.asarray(ids, dtype=np.int32)]
+
+
+def _next_token(np, hidden, head, width):
+    vector = hidden[-1]
+    if isinstance(head, PackedTensor) and head.shape[-1] == width:
+        best = 0
+        best_score = None
+        vocab = int(head.shape[0])
+        for start in range(0, vocab, 2048):
+            scores = head.rows(start, min(vocab, start + 2048)) @ vector
+            local = int(np.argmax(scores))
+            score = float(scores[local])
+            if best_score is None or score > best_score:
+                best = start + local
+                best_score = score
+        return best
+    table = _as_f32(np, head)
+    if table.shape[-1] != width and table.shape[0] == width:
+        table = table.T
+    return int(np.argmax(vector @ table.T))
 
 
 def _run_qwen(job, state):
     import numpy as np
 
     model = job["model"]
-    meta, tensors, spec = _qwen_state(model)
+    meta, tensors, spec = _qwen_state(model, job["layer_start"], job["layer_end"])
     start = int(job["layer_start"])
     end = int(job["layer_end"])
     phase = job["phase"]
     if phase == "finish":
         return {"text": "done", "activation": None, "token": None}
     embed = tensors.get("token_embd.weight")
-    if embed is None:
+    if (start == 0 or end == spec["layers"]) and embed is None:
         raise ValueError("embeddings missing")
-    if embed.shape[-1] != spec["width"] and embed.shape[0] == spec["width"]:
-        embed = embed.T
     if start == 0:
         if phase == "prefill":
             tokens = _tokenize(meta, job.get("prompt") or "")
@@ -596,7 +773,7 @@ def _run_qwen(job, state):
         else:
             tokens = [int(job["token"])]
             state.setdefault("tokens", []).append(tokens[0])
-        rows = embed[np.asarray(tokens, dtype=np.int32)]
+        rows = _embed_rows(np, embed, tokens, spec["width"])
     else:
         decoded = decode_activation(job["activation"])
         rows = np.asarray(decoded, dtype=np.float32)
@@ -609,16 +786,12 @@ def _run_qwen(job, state):
         hidden = _np_rmsnorm(
             np, rows, tensors.get("output_norm.weight", np.ones(spec["width"], dtype=np.float32)), spec["eps"]
         )
-        head = tensors.get("output.weight", embed)
-        if head.shape[-1] != spec["width"] and head.shape[0] == spec["width"]:
-            head = head.T
-        logits = hidden[-1] @ head.T
-        token = int(np.argmax(logits))
+        token = _next_token(np, hidden, tensors.get("output.weight", embed), spec["width"])
         piece = _detokenize(meta, token)
         text = (state.get("text") or "") + piece
         state["text"] = text
         done = token == spec["eos"] or len(state.get("tokens") or []) >= int(
-            job.get("max_tokens") or 48
+            job.get("max_tokens") or 12
         )
         return {"text": text.strip() or piece or " ", "activation": None, "token": token, "done": done}
     packed = encode_activation(rows.tolist())
