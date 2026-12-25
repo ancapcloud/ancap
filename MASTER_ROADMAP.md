@@ -1,3 +1,7 @@
+## Marketplace chat prompt limit — 2026-12-25
+
+[x] Homepage marketplace prompts stay within the 2000-character local worker limit so a reporting local node can receive the job. Computer help stays free. `1 EUR = 100 ACP`. Public network power still counts only joined opted-in nodes that reported a signal in the last 90 seconds. Do not merge or deploy until asked.
+
 ## Computer-help one command — 2026-12-25
 
 [x] Signed-in `/computer-help` shows one pasteable command per OS. The command installs Python, Docker, and Ollama when they are missing, downloads ANCAP files, creates the Python environment, installs compute-agent packages, and pulls `python:3.12-slim`. A node registers only after recorded consent at `POST /v1/compute/node-consent`. The node token stays on the computer and is not shown on the page. `/computer-help` still shows recorded-consent copy, join, pause, ceiling, leave, and the `/connect-earn` link. Computer help stays free. `1 EUR = 100 ACP`. `FF_EMBODIED_ADAPTER` stays off. Live frontend build `757dd86` already serves this one-command setup.

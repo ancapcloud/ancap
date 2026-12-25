@@ -504,7 +504,25 @@ def test_marketplace_prompt_asks_local_model_for_a_normal_answer():
     assert "Read-only catalog notes" in prompt
     assert "/computer-help" in prompt
     assert "/connect-earn" in prompt
-    assert len(prompt) <= 2800
+    assert "Computer help is free" in prompt
+    assert len(prompt) <= 2000
+
+
+def test_marketplace_prompt_fits_local_worker_limit_for_every_language():
+    history = [
+        {"role": "user", "content": "Hello"},
+        {"role": "assistant", "content": "Hi, how can I help?"},
+        {"role": "user", "content": "What is ANCAP in one short sentence?"},
+    ]
+    for lang in ("en", "ru", "uk", "de", "zh-Hant"):
+        prompt = pack_marketplace_prompt(messages=history, mode="chat", lang=lang)
+        assert 0 < len(prompt) <= 2000, (lang, len(prompt), prompt)
+        long_prompt = pack_marketplace_prompt(
+            messages=[{"role": "user", "content": "x" * 1800}],
+            mode="chat",
+            lang=lang,
+        )
+        assert 0 < len(long_prompt) <= 2000, (lang, len(long_prompt))
 
 
 def test_marketplace_normal_answer_uses_one_model_call(client, monkeypatch):
