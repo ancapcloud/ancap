@@ -39,6 +39,7 @@ NOTES = [
     "A computer that finished the installer is listed from the uploaded status report when that report exists.",
     "Installer file downloads without a report are listed without a hostname, because the backend never received one.",
     "A registered compute node is a separate record. The one-command install registers a node only after recorded consent and keeps the token only on that computer.",
+    "A phone node joins after sign-in and recorded consent. The phone token stays only on that phone. Presence and waiting in reserve do not earn ACP.",
     "Local models appear only after a registered node reports them.",
     "Latency and paid earnings stay unknown until a node benchmark or a paid verified order exists.",
 ]
@@ -242,6 +243,8 @@ async def list_connections(session: AsyncSession, user_id: str) -> CabinetConnec
         actions = ["open_details", "copy_start"]
         if node.enabled:
             actions.extend(["pause", "ceiling", "revoke"])
+        platform = getattr(node, "platform", None) or "computer"
+        phone = platform in ("android", "ios")
         devices.append(
             CabinetItemPublic(
                 id=str(node.id),
@@ -250,6 +253,7 @@ async def list_connections(session: AsyncSession, user_id: str) -> CabinetConnec
                 status=_node_status(node),
                 last_seen_at=node.seen_at,
                 hostname=None,
+                os_name=platform if phone else None,
                 latency_ms=latency,
                 disk_free_gb=None,
                 memory_mb=_int(metrics.get("ram_total_mb")),
@@ -258,8 +262,8 @@ async def list_connections(session: AsyncSession, user_id: str) -> CabinetConnec
                 earned_acp=_acp(paid.get(node.id, paid.get(str(node.id), 0))),
                 estimated_acp=_acp(verified_units),
                 verified_jobs=verified_count,
-                start_command=_start_command(None, str(node.id)),
-                details_href="/ai/models#compute",
+                start_command=None if phone else _start_command(None, str(node.id)),
+                details_href="/connect-earn" if phone else "/ai/models#compute",
                 paused=bool(getattr(node, "paused", False)),
                 dropped=_node_status(node) in ("dropped", "paused"),
                 drop_reason=(
@@ -276,7 +280,11 @@ async def list_connections(session: AsyncSession, user_id: str) -> CabinetConnec
                 ceiling_hour_start=getattr(node, "ceiling_hour_start", None),
                 ceiling_hour_end=getattr(node, "ceiling_hour_end", None),
                 actions=actions,
-                detail="Registered compute node",
+                detail=(
+                    "Registered phone compute node"
+                    if phone
+                    else "Registered compute node"
+                ),
             )
         )
         for model in models:

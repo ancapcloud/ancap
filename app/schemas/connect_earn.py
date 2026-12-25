@@ -30,6 +30,7 @@ class ConnectEarnCatalog(BaseModel):
 class ConnectEarnNode(BaseModel):
     id: UUID
     name: str
+    platform: str = "computer"
     enabled: bool
     paused: bool = False
     online: bool

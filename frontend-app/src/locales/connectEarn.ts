@@ -29,6 +29,18 @@ export type ConnectEarnCopy = {
   noMarketplace: string;
   sellerGets: string;
   buyerPays: string;
+  phoneTitle: string;
+  phoneLead: string;
+  phoneNeedConsent: string;
+  phoneNoDesktopCommand: string;
+  phoneKeepOpen: string;
+  phoneNoLocalModel: string;
+  phoneTokenHidden: string;
+  phoneOpenOnPhone: string;
+  phoneJoin: string;
+  phoneJoined: string;
+  phoneAndroid: string;
+  phoneIos: string;
 };
 
 const en: ConnectEarnCopy = {
@@ -60,6 +72,18 @@ const en: ConnectEarnCopy = {
   noMarketplace: "No marketplace model is listed right now. This page does not invent a price.",
   sellerGets: "Seller receives",
   buyerPays: "Buyer pays",
+  phoneTitle: "Connect this phone",
+  phoneLead: "After sign-in and recorded consent, this Android or iPhone can join as a compute node. The same pause and recorded-earnings rules apply. Public chat and computer help stay free.",
+  phoneNeedConsent: "A phone joins only after recorded consent. Silence, adding the site to the home screen, and keeping the phone open are not consent.",
+  phoneNoDesktopCommand: "Do not paste the Windows, Linux, or macOS command on a phone. Those commands stay for a computer or server.",
+  phoneKeepOpen: "Keep this page open so the phone can send a heartbeat. A phone that has not reported within 90 seconds is not online. Closing the page, pausing the node, or withdrawing consent stops new work.",
+  phoneNoLocalModel: "This phone path does not run a local model. Presence alone does not earn ACP. Recorded ACP appears only after completed useful work. Income is not guaranteed, electricity payback is not promised, and not every phone will be busy.",
+  phoneTokenHidden: "The node token stays only on this phone. This page does not show it. The node does not read personal files and does not take remote access.",
+  phoneOpenOnPhone: "Open this page on the Android phone or iPhone that should join. A computer still uses the setup command below.",
+  phoneJoin: "Join this phone",
+  phoneJoined: "This phone is joined",
+  phoneAndroid: "Android",
+  phoneIos: "iPhone",
 };
 
 export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
@@ -93,6 +117,18 @@ export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
     noMarketplace: "Сейчас в маркетплейсе нет модели. Страница не выдумывает цену.",
     sellerGets: "Продавец получает",
     buyerPays: "Покупатель платит",
+    phoneTitle: "Подключить этот телефон",
+    phoneLead: "После входа и записанного согласия этот Android или iPhone может вступить как вычислительный узел. Действуют те же пауза и записанный заработок. Публичный чат и помощь с компьютером остаются бесплатными.",
+    phoneNeedConsent: "Телефон вступает только после записанного согласия. Молчание, значок на главном экране и открытый телефон согласием не считаются.",
+    phoneNoDesktopCommand: "Не вставляйте команду Windows, Linux или macOS на телефоне. Эти команды остаются для компьютера или сервера.",
+    phoneKeepOpen: "Держите эту страницу открытой, чтобы телефон отправлял heartbeat. Телефон без отчёта за 90 секунд не считается в сети. Закрытие страницы, пауза или отзыв согласия останавливают новую работу.",
+    phoneNoLocalModel: "Этот путь не запускает локальную модель на телефоне. Одно присутствие ACP не приносит. Записанный ACP появляется только после завершённой полезной работы. Доход не гарантирован, окупаемость электричества не обещается, и не каждый телефон будет занят.",
+    phoneTokenHidden: "Токен узла остаётся только на этом телефоне. Страница его не показывает. Узел не читает личные файлы и не берёт удалённый доступ.",
+    phoneOpenOnPhone: "Откройте эту страницу на Android или iPhone, который должен вступить. Компьютер по-прежнему использует команду установки ниже.",
+    phoneJoin: "Подключить этот телефон",
+    phoneJoined: "Этот телефон вступил",
+    phoneAndroid: "Android",
+    phoneIos: "iPhone",
   },
   uk: {
     title: "Підключити комп’ютер і отримувати ACP",
@@ -123,6 +159,18 @@ export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
     noMarketplace: "Зараз у маркетплейсі немає моделі. Сторінка не вигадує ціну.",
     sellerGets: "Продавець отримує",
     buyerPays: "Покупець платить",
+    phoneTitle: "Підключити цей телефон",
+    phoneLead: "Після входу та записаної згоди цей Android або iPhone може вступити як обчислювальний вузол. Діють ті самі пауза і записаний заробіток. Публічний чат і допомога з комп’ютером лишаються безкоштовними.",
+    phoneNeedConsent: "Телефон вступає лише після записаної згоди. Мовчання, значок на початковому екрані і відкритий телефон згодою не вважаються.",
+    phoneNoDesktopCommand: "Не вставляйте команду Windows, Linux чи macOS на телефоні. Ці команди лишаються для комп’ютера або сервера.",
+    phoneKeepOpen: "Тримайте цю сторінку відкритою, щоб телефон надсилав heartbeat. Телефон без звіту за 90 секунд не вважається в мережі. Закриття сторінки, пауза або відкликання згоди зупиняють нову роботу.",
+    phoneNoLocalModel: "Цей шлях не запускає локальну модель на телефоні. Сама присутність ACP не приносить. Записаний ACP з’являється лише після завершеної корисної роботи. Дохід не гарантовано, окупність електрики не обіцяється, і не кожен телефон буде зайнятий.",
+    phoneTokenHidden: "Токен вузла лишається лише на цьому телефоні. Сторінка його не показує. Вузол не читає особисті файли і не бере віддалений доступ.",
+    phoneOpenOnPhone: "Відкрийте цю сторінку на Android або iPhone, який має вступити. Комп’ютер і далі використовує команду встановлення нижче.",
+    phoneJoin: "Підключити цей телефон",
+    phoneJoined: "Цей телефон вступив",
+    phoneAndroid: "Android",
+    phoneIos: "iPhone",
   },
   de: {
     title: "Computer verbinden und ACP verdienen",
@@ -153,6 +201,18 @@ export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
     noMarketplace: "Derzeit ist kein Marktplatzmodell gelistet. Diese Seite erfindet keinen Preis.",
     sellerGets: "Verkäufer erhält",
     buyerPays: "Käufer zahlt",
+    phoneTitle: "Dieses Telefon verbinden",
+    phoneLead: "Nach Anmeldung und aufgezeichneter Zustimmung kann dieses Android-Gerät oder iPhone als Rechenknoten beitreten. Dieselben Pause- und Aufzeichnungsregeln gelten. Öffentlicher Chat und Computerhilfe bleiben kostenlos.",
+    phoneNeedConsent: "Ein Telefon tritt nur nach aufgezeichneter Zustimmung bei. Schweigen, ein Symbol auf dem Home-Bildschirm und ein offenes Telefon gelten nicht als Zustimmung.",
+    phoneNoDesktopCommand: "Den Windows-, Linux- oder macOS-Befehl nicht auf dem Telefon einfügen. Diese Befehle bleiben für Computer oder Server.",
+    phoneKeepOpen: "Diese Seite offen lassen, damit das Telefon einen Heartbeat senden kann. Ein Telefon ohne Meldung innerhalb von 90 Sekunden gilt nicht als online. Seite schließen, Pause oder Widerruf der Zustimmung stoppen neue Arbeit.",
+    phoneNoLocalModel: "Dieser Telefonweg startet kein lokales Modell. Bloße Anwesenheit zahlt kein ACP. Aufgezeichnetes ACP erscheint nur nach abgeschlossener nützlicher Arbeit. Einkommen ist nicht garantiert, Stromamortisation wird nicht versprochen, und nicht jedes Telefon wird beschäftigt sein.",
+    phoneTokenHidden: "Der Knotentoken bleibt nur auf diesem Telefon. Diese Seite zeigt ihn nicht. Der Knoten liest keine persönlichen Dateien und nimmt keinen Fernzugriff.",
+    phoneOpenOnPhone: "Diese Seite auf dem Android-Telefon oder iPhone öffnen, das beitreten soll. Ein Computer nutzt weiter den Einrichtungsbefehl unten.",
+    phoneJoin: "Dieses Telefon verbinden",
+    phoneJoined: "Dieses Telefon ist beigetreten",
+    phoneAndroid: "Android",
+    phoneIos: "iPhone",
   },
   "zh-Hant": {
     title: "連接電腦並賺取 ACP",
@@ -183,5 +243,17 @@ export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
     noMarketplace: "目前市集沒有列出模型。本頁不會虛構價格。",
     sellerGets: "賣家收到",
     buyerPays: "買家支付",
+    phoneTitle: "連接這支手機",
+    phoneLead: "登入並記錄同意後，這支 Android 或 iPhone 可以作為運算節點加入。暫停與已記錄收益規則相同。公開聊天與電腦協助維持免費。",
+    phoneNeedConsent: "手機只有在記錄同意後才會加入。沉默、加到主畫面以及保持手機開啟都不算同意。",
+    phoneNoDesktopCommand: "不要在手機上貼上 Windows、Linux 或 macOS 命令。那些命令仍只給電腦或伺服器。",
+    phoneKeepOpen: "保持此頁開啟，手機才能送出 heartbeat。90 秒內沒有回報的手機不算在線。關閉頁面、暫停節點或撤回同意會停止新工作。",
+    phoneNoLocalModel: "這條手機路徑不會執行本機模型。僅在線上不會獲得 ACP。已記錄的 ACP 只在完成有用工作後出現。收入沒有保證，不承諾電費回收，也不保證每支手機都會忙碌。",
+    phoneTokenHidden: "節點權杖只留在這支手機上。本頁不會顯示它。節點不讀取個人檔案，也不取得遠端存取。",
+    phoneOpenOnPhone: "請在要加入的 Android 手機或 iPhone 上開啟此頁。電腦仍使用下方的安裝命令。",
+    phoneJoin: "連接這支手機",
+    phoneJoined: "這支手機已加入",
+    phoneAndroid: "Android",
+    phoneIos: "iPhone",
   },
 };
