@@ -3,9 +3,16 @@
 import struct
 from pathlib import Path
 
-import numpy as np
+import pytest
 
 from scripts.compute_shard import PackedTensor, _needed_tensor, _read_gguf, _tokenize
+
+
+def _numpy():
+    return pytest.importorskip(
+        "numpy",
+        reason="optional shard-runtime dependency; node agents install numpy",
+    )
 
 
 def _write_gguf(path: Path):
@@ -40,6 +47,7 @@ def test_needed_tensor_keeps_only_assigned_layers():
 
 
 def test_gguf_reader_loads_only_requested_tensors(tmp_path):
+    _numpy()
     path = tmp_path / "shard.gguf"
     _write_gguf(path)
     _meta, tensors = _read_gguf(path, keep=lambda name: name.startswith("blk.0."))
@@ -56,7 +64,7 @@ def test_qwen_tokenizer_uses_byte_pieces():
     assert _tokenize(meta, "hi") == [3]
 
 
-def _pack_q4_0(values):
+def _pack_q4_0(np, values):
     raw = bytearray()
     for index in range(0, len(values), 32):
         block = np.asarray(values[index : index + 32], dtype=np.float32)
@@ -69,8 +77,9 @@ def _pack_q4_0(values):
 
 
 def test_packed_q4_rows_match_full_dequant():
+    np = _numpy()
     values = [((i % 15) - 7) * 0.25 for i in range(64)]
-    tensor = PackedTensor(_pack_q4_0(values), [32, 2], 2)
+    tensor = PackedTensor(_pack_q4_0(np, values), [32, 2], 2)
     full = tensor.dequant()
     assert full.shape == (2, 32)
     assert np.allclose(tensor.rows(0, 1)[0], full[0], atol=0.05)
