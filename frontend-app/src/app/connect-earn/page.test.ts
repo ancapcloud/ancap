@@ -13,19 +13,36 @@ describe("connect and earn page", () => {
   const llms = readFileSync(resolve(__dirname, "../llms.txt/route.ts"), "utf8");
   const terms = readFileSync(resolve(__dirname, "../../locales/legal.ts"), "utf8");
   const hub = readFileSync(resolve(__dirname, "../ai/page.tsx"), "utf8");
+  const consent = readFileSync(resolve(__dirname, "../ai/models/NodeConsent.tsx"), "utf8");
+  const locales = readFileSync(resolve(__dirname, "../../locales/connectEarn.ts"), "utf8");
 
-  it("shows honest rates, recorded earnings, consent, and one command", () => {
+  it("keeps recorded earnings, consent, and one command without the public rate block", () => {
     expect(page).toContain("/connect-earn/me");
     expect(page).toContain("NodeConsent");
     expect(page).toContain("NodeControls");
-    expect(page).toContain("/legal/terms");
     expect(page).toContain("earned_acp");
     expect(page).not.toContain("estimated_acp");
     expect(page).not.toContain("ANCAP_NODE_TOKEN");
-    expect(connectEarnByLang.en.rate).toBe("1 EUR = 100 ACP");
-    expect(connectEarnByLang.en.computeSplit).toContain("95%");
-    expect(connectEarnByLang.en.noGuarantee).toContain("does not promise");
+    expect(page).not.toContain("text.rate");
+    expect(page).not.toContain("text.computeSplit");
+    expect(page).not.toContain("text.chatFree");
+    expect(page).not.toContain("text.helpFree");
+    expect(page).not.toContain("text.noPresence");
+    expect(page).not.toContain("text.noReserve");
+    expect(page).not.toContain("text.noGuarantee");
+    expect(page).not.toContain("text.filesSafe");
+    expect(page).not.toContain("text.rewardTerms");
+    expect(locales).not.toContain("1 EUR = 100 ACP");
+    expect(locales).not.toContain("Проверенный заказ Compute отдаёт владельцу узла 95%");
+    expect(locales).not.toContain("Публичный чат остаётся бесплатным. Посетитель платит 0.00 ACP.");
+    expect(locales).not.toContain("Помощь с компьютером бесплатна: 0.00 EUR и 0.00 ACP.");
+    expect(locales).not.toContain("Одно присутствие в сети ACP не приносит.");
+    expect(locales).not.toContain("Ожидание в резерве ACP не приносит.");
+    expect(locales).not.toContain("Страница не обещает месячный доход");
+    expect(locales).not.toContain("Система не читает личные файлы и не берёт удалённый доступ.");
     expect(connectEarnByLang.ru.earningsLead).toContain("Оценка");
+    expect(connectEarnByLang.ru.setupNeedConsent).toContain("записанного согласия");
+    expect(consent).toContain("/legal/terms");
     expect(help).toContain('href="/connect-earn"');
     expect(models).toContain('href="/connect-earn"');
     expect(cabinet).toContain('href="/connect-earn"');
@@ -34,6 +51,9 @@ describe("connect and earn page", () => {
     expect(llms).toContain("/connect-earn");
     expect(llms).toContain("/ai/models");
     expect(terms).toContain("/connect-earn");
+    expect(terms).toContain("t23Title");
+    expect(terms).toContain("ACP is paid only for completed useful work");
+    expect(terms).toContain("Курс учёта: 1 EUR = 100 ACP");
     expect(hub).toContain('"/connect-earn"');
     expect(hub).toContain('"/computer-help"');
   });
