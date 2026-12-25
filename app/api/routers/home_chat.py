@@ -13,6 +13,7 @@ from app.services.home_chat import (
     complete_home_chat,
     home_chat_status,
     local_guide_reply,
+    site_fact_reply,
 )
 from app.services.home_chat_marketplace import (
     answer_with_marketplace,
@@ -121,6 +122,15 @@ async def post_home_chat(
             ip=get_request_ip(request),
             guest_id=guest_id,
         )
+        fact = site_fact_reply(messages=payload.messages, lang=payload.lang)
+        if fact is not None:
+            return HomeChatResponse(
+                reply=fact.reply,
+                model=fact.model,
+                label=fact.label,
+                selection="automatic",
+                provider="openrouter",
+            )
         marketplace = await answer_with_marketplace(
             session,
             messages=payload.messages,

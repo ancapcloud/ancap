@@ -46,11 +46,75 @@ _MODE_HINTS = {
     "chat": "Answer the user's latest message.",
     "howto": "Explain how ANCAP works for a new visitor: publish or buy defined AI workflow outputs settled in ACP. Keep it practical and short.",
     "workflows": "Help the user find or choose a paid AI workflow on ANCAP. Point to /ai/workflows when useful. Do not invent prices or availability.",
-    "earn": "Explain how creators earn on ANCAP by selling workflow runs. Mention the seller workspace when useful. Do not promise earnings.",
+    "earn": "Explain how creators earn on ANCAP by selling workflow runs, or by connecting a computer after recorded consent. Mention /connect-earn when useful. Do not promise earnings.",
+}
+_SITE_FACTS = (
+    "Public homepage chat is free. Computer help is free at /computer-help. "
+    "Connect a computer and see recorded ACP at /connect-earn. "
+    "A node joins only after recorded consent. The node token stays on the computer. "
+    "Paid marketplace work uses 1 EUR = 100 ACP. Compute payout is 95% owner / 5% platform. "
+    "Presence online does not pay ACP. Income is not guaranteed."
+)
+_SITE_FACT_MARKERS = (
+    "computer help",
+    "computer-help",
+    "/computer-help",
+    "connect and earn",
+    "connect-earn",
+    "/connect-earn",
+    "connect a computer",
+    "помощь с компьютер",
+    "помощи с компьютер",
+    "компьютерн",
+    "подключить и заработать",
+    "подключить компьютер",
+    "допомога з комп",
+    "підключити і заробити",
+    "підключити комп",
+    "computerhilfe",
+    "computer hilfe",
+    "verbinden und verdienen",
+    "computer verbinden",
+    "電腦協助",
+    "電腦幫助",
+    "連接並賺取",
+    "連接電腦",
+)
+_SITE_FACT_REPLY = {
+    "en": (
+        "Computer help is free. Open /computer-help for the one-command install. "
+        "After recorded consent, /connect-earn shows recorded ACP for completed work. "
+        "Public chat is also free. 1 EUR = 100 ACP. Compute payout is 95% owner and 5% platform. "
+        "Income is not guaranteed."
+    ),
+    "ru": (
+        "Помощь с компьютером бесплатна. Откройте /computer-help для установки одной командой. "
+        "После записанного согласия /connect-earn показывает уже записанный ACP за выполненную работу. "
+        "Публичный чат тоже бесплатен. 1 EUR = 100 ACP. Выплата за compute: 95% владельцу и 5% платформе. "
+        "Доход не гарантирован."
+    ),
+    "uk": (
+        "Допомога з комп’ютером безкоштовна. Відкрийте /computer-help для встановлення однією командою. "
+        "Після записаної згоди /connect-earn показує уже записаний ACP за виконану роботу. "
+        "Публічний чат також безкоштовний. 1 EUR = 100 ACP. Виплата за compute: 95% власнику і 5% платформі. "
+        "Дохід не гарантовано."
+    ),
+    "de": (
+        "Computerhilfe ist kostenlos. Öffnen Sie /computer-help für die Installation mit einem Befehl. "
+        "Nach aufgezeichneter Zustimmung zeigt /connect-earn bereits verbuchtes ACP für abgeschlossene Arbeit. "
+        "Der öffentliche Chat ist ebenfalls kostenlos. 1 EUR = 100 ACP. Compute-Auszahlung: 95% Eigentümer und 5% Plattform. "
+        "Einnahmen sind nicht garantiert."
+    ),
+    "zh-Hant": (
+        "電腦協助免費。請開啟 /computer-help 使用一鍵安裝指令。"
+        "記錄同意後，/connect-earn 顯示已入帳的完成工作 ACP。"
+        "公開對話也免費。1 EUR = 100 ACP。運算分潤為擁有者 95%、平台 5%。"
+        "收入沒有保證。"
+    ),
 }
 # Free models (esp. Nemotron) sometimes echo classifier tags into the reply body.
 _router_state = {"disabled": False}
-_MAX_CANDIDATES = 5
+_MAX_CANDIDATES = 3
 _GUIDE_LABEL = "ANCAP guide"
 _GUIDE_MODEL = "ancap/guide"
 _ANSWER_KEYS = ("reply", "answer", "content", "text", "message")
@@ -58,31 +122,36 @@ _LOCAL_GUIDE = {
     "en": (
         "Live chat models are busy, so here is the on-site guide. "
         "Choose a workflow, review the quote, sign in, then open the result and receipt. "
-        "Browse /ai/workflows. Creators sell defined workflow runs; earnings are not guaranteed. "
+        "Browse /ai/workflows. Computer help is free at /computer-help. "
+        "Connect a computer at /connect-earn. Creators sell defined workflow runs; earnings are not guaranteed. "
         "This assistant cannot access wallets or move ACP."
     ),
     "ru": (
         "Живые модели чата сейчас заняты, поэтому ниже краткий гид по сайту. "
         "Выберите workflow, проверьте стоимость, войдите и откройте результат с квитанцией. "
-        "Каталог: /ai/workflows. Авторы продают запуски готовых workflow; доход не гарантирован. "
+        "Каталог: /ai/workflows. Помощь с компьютером бесплатна: /computer-help. "
+        "Подключить компьютер: /connect-earn. Авторы продают запуски готовых workflow; доход не гарантирован. "
         "Этот помощник не имеет доступа к кошелькам и не двигает ACP."
     ),
     "uk": (
         "Живі моделі чату зараз зайняті, тому нижче короткий гід сайтом. "
         "Оберіть workflow, перевірте вартість, увійдіть і відкрийте результат із квитанцією. "
-        "Каталог: /ai/workflows. Автори продають запуски готових workflow; дохід не гарантовано. "
+        "Каталог: /ai/workflows. Допомога з комп’ютером безкоштовна: /computer-help. "
+        "Підключити комп’ютер: /connect-earn. Автори продають запуски готових workflow; дохід не гарантовано. "
         "Цей помічник не має доступу до гаманців і не рухає ACP."
     ),
     "de": (
         "Live-Chat-Modelle sind gerade ausgelastet, daher folgt der kurze Seitenleitfaden. "
         "Workflow wählen, Angebot prüfen, anmelden und Ergebnis plus Beleg öffnen. "
-        "Katalog: /ai/workflows. Creator verkaufen definierte Workflow-Läufe; Einnahmen sind nicht garantiert. "
+        "Katalog: /ai/workflows. Computerhilfe ist kostenlos: /computer-help. "
+        "Computer verbinden: /connect-earn. Creator verkaufen definierte Workflow-Läufe; Einnahmen sind nicht garantiert. "
         "Dieser Assistent kann keine Wallets öffnen und kein ACP bewegen."
     ),
     "zh-Hant": (
         "即時對話模型目前忙碌，以下是站內簡短指引。"
         "選擇 workflow、查看報價、登入後再開啟結果與收據。"
-        "目錄：/ai/workflows。創作者販售已定義的 workflow 執行，收入並無保證。"
+        "目錄：/ai/workflows。電腦協助免費：/computer-help。"
+        "連接電腦：/connect-earn。創作者販售已定義的 workflow 執行，收入並無保證。"
         "此助手無法存取錢包，也不能移動 ACP。"
     ),
 }
@@ -217,9 +286,11 @@ def build_messages(
     system = (
         "You are the ANCAP homepage assistant. "
         "ANCAP is an ACP-first platform where people buy, create, and sell defined AI workflow outputs. "
+        f"{_SITE_FACTS} "
         f"Reply in {lang_name}. Be concise and practical. {hint} "
         "You cannot access wallets, sign transactions, move ACP, or start jobs. "
         "Never invent balances, prices, or legal status. If you are unsure, say so. "
+        "If asked whether computer help is free, say it is free and point to /computer-help and /connect-earn. "
         "Services use EUR: 1 EUR = 100 internal ACP = 1,000 rACP equivalents. "
         "rACP is the primary external token. Equivalents are not token balances or market prices. "
         "wACP is a retired test release; do not promote it. "
@@ -301,8 +372,8 @@ def _unknown_model(status: int, payload: Any) -> bool:
 
 
 def _attempt_timeout_seconds() -> float:
-    total = max(0.01, float(get_settings().home_chat_timeout_seconds or 45))
-    return max(4.0, min(12.0, total / 2 if total >= 8 else total))
+    total = max(0.01, float(get_settings().home_chat_timeout_seconds or 22))
+    return max(4.0, min(8.0, total / 2 if total >= 8 else total))
 
 
 async def _openrouter_request(method: str, path: str, json_body: dict[str, Any] | None = None) -> tuple[int, Any]:
@@ -510,12 +581,36 @@ def _last_user_text(messages: list[HomeChatMessageIn] | list[dict[str, str]]) ->
     return ""
 
 
+def _asks_site_fact(query: str) -> bool:
+    lowered = (query or "").casefold()
+    return any(marker in lowered for marker in _SITE_FACT_MARKERS)
+
+
+def site_fact_reply(
+    *,
+    messages: list[HomeChatMessageIn] | list[dict[str, str]],
+    lang: str = "en",
+) -> HomeChatResult | None:
+    """Answer known free computer-help and connect-earn questions without a model."""
+    query = _last_user_text(messages)
+    if not _asks_site_fact(query):
+        return None
+    return HomeChatResult(
+        reply=_SITE_FACT_REPLY.get(lang, _SITE_FACT_REPLY["en"]),
+        model=_GUIDE_MODEL,
+        label=_GUIDE_LABEL,
+    )
+
+
 def local_guide_reply(
     *,
     messages: list[HomeChatMessageIn] | list[dict[str, str]],
     mode: str = "chat",
     lang: str = "en",
 ) -> HomeChatResult:
+    fact = site_fact_reply(messages=messages, lang=lang)
+    if fact is not None:
+        return fact
     reply = _LOCAL_GUIDE.get(lang, _LOCAL_GUIDE["en"])
     query = _last_user_text(messages)
     if mode == "workflows" or query:
@@ -544,6 +639,9 @@ def run_home_lookup(action: dict[str, Any]) -> dict[str, Any]:
         return {
             "workflows": "/ai/workflows", "api_setup": "/developers/connect",
             "connection_guide": "/connect.md",
+            "computer_help": "Free. One-command install at /computer-help. Token stays on the computer.",
+            "connect_earn": "/connect-earn. Recorded ACP only. 1 EUR = 100 ACP. Compute 95/5.",
+            "public_chat": "Homepage chat is free.",
             "journey": "Choose workflow, review inputs and quote, sign in, confirm payment, then view result and receipt.",
             "creator": "Creators sell defined workflow runs. Earnings are not guaranteed.",
             "limits": "Cannot access accounts, confirm payments, sign, transfer or start jobs.",
@@ -580,6 +678,9 @@ async def complete_home_chat(
     mode: str = "chat", lang: str = "en", session_model: str | None = None,
 ) -> HomeChatResult:
     """One deadline covers selection, fallbacks and the optional lookup continuation."""
+    fact = site_fact_reply(messages=messages, lang=lang)
+    if fact is not None:
+        return fact
     try:
         with anyio.fail_after(max(0.01, float(get_settings().home_chat_timeout_seconds))):
             return await _complete_home_chat(
