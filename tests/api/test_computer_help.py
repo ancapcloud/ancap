@@ -362,8 +362,10 @@ def test_bundle_contains_client_files_needed_to_run_ancap():
         "app/__init__.py",
         "app/services/__init__.py",
         "app/services/compute_pilot.py",
+        "app/services/compute_model_shard.py",
         "scripts/__init__.py",
         "scripts/compute_agent.py",
+        "scripts/compute_shard.py",
         "scripts/compute_models.py",
         "scripts/compute_tasks.py",
         "scripts/compute_server_cpu.py",
@@ -385,7 +387,9 @@ def test_extracted_bundle_can_import_compute_agent_modules(tmp_path):
             "from scripts.compute_models import discover",
             "from scripts.compute_tasks import COUNT_PROGRAM",
             "from scripts.compute_agent import MODELS",
+            "from scripts.compute_shard import ready",
             "assert SAMPLE and COUNT_PROGRAM and MODELS and word_counts('ANCAP')",
+            "assert ready('ancap-tiny')",
             "assert isinstance(discover(), list)",
         ]
     )

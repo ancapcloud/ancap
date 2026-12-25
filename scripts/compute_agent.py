@@ -15,6 +15,8 @@ import httpx
 
 from app.services.compute_pilot import SAMPLE, word_counts
 from scripts.compute_models import discover, infer as local_infer, pull, pull_name
+from scripts.compute_shard import ready as shard_ready
+from scripts.compute_shard import run_job as shard_run
 from scripts.compute_tasks import COUNT_PROGRAM
 
 MODELS = {"qwen": "qwen2.5:3b", "coder": "qwen2.5-coder:7b-instruct"}
@@ -120,6 +122,8 @@ def metrics():
                 data.update({op: model in installed for op, model in MODELS.items()})
         except (httpx.HTTPError, ValueError, KeyError):
             data["qwen"] = False
+    if data.get("qwen") or data.get("qwen_cpu"):
+        data["shard"] = bool(shard_ready())
     if data.get("catalog_v2"):
         data["models"] = discover()
     return data
@@ -279,6 +283,16 @@ def provider_tick(client):
     if not job:
         return
     key = str(UUID(job["id"]))
+    if job.get("kind") == "shard":
+        result = shard_run(job.get("job") or {})
+        payload = {
+            "text": str(result.get("text") or "shard")[:12000],
+            "activation": result.get("activation"),
+            "token": result.get("token"),
+            "done": result.get("done"),
+        }
+        client.post("provider/" + key, json=payload, timeout=60).raise_for_status()
+        return
     prompt = job["prompt"]
     if not isinstance(prompt, str) or not 1 <= len(prompt) <= 2000:
         raise ValueError("Invalid provider prompt")
@@ -354,8 +368,9 @@ def serve(client):
                     os.getenv("ANCAP_PC_PROVIDER") == "1"
                     and os.getenv("ANCAP_QWEN") == "1"
                 ):
-                    for _ in range(5):
-                        time.sleep(4)
+                    deadline = time.time() + 20
+                    while time.time() < deadline:
+                        time.sleep(0.1)
                         try:
                             provider_tick(client)
                         except (httpx.HTTPError, ValueError, TypeError, KeyError):
