@@ -1,6 +1,6 @@
 ## Computer-help one command — 2026-12-25
 
-[~] After merge, deploy API and frontend together. No new migration. Confirm signed-in `/computer-help` shows one pasteable command, missing Python/Docker/Ollama install when needed, registration without recorded consent fails, the node token stays only on the computer, and join, pause, connect-earn, and consent copy remain on the page. Public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`.
+[x] One-command computer-help is live on the current production frontend (`757dd86`). Signed-in `/computer-help` shows one pasteable command. Missing Python/Docker/Ollama install when needed. Registration without recorded consent fails. The node token stays only on the computer. Join, pause, connect-earn, and consent copy remain on the page. Public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Do not turn on `FF_EMBODIED_ADAPTER`.
 
 ## Reassembly checks — 2026-12-24
 
