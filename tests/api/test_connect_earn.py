@@ -100,6 +100,22 @@ def test_one_command_setup_registers_node_and_hides_token_from_page(client):
     assert "The token is not printed" in text
     assert "download a new model" in text
     assert "Python 3 is missing" in text
+    api_line = next(line for line in text.splitlines() if line.startswith("API="))
+    sources_line = next(line for line in text.splitlines() if line.startswith("SOURCES="))
+    assert not api_line.rstrip("'").endswith("/v1")
+    assert "/v1" in sources_line
+
+    windows = client.get(
+        "/v1/connect-earn/install/windows",
+        headers={"Authorization": ""},
+        params={"code": code, "token": token},
+    )
+    assert windows.status_code == 200, windows.text
+    win_api = next(line for line in windows.text.splitlines() if line.startswith("$Api = "))
+    win_sources = next(line for line in windows.text.splitlines() if line.startswith("$Sources = "))
+    assert not win_api.rstrip("'").endswith("/v1")
+    assert "/v1" in win_sources
+    assert "/connect-earn/join" in windows.text
 
     joined = client.post(
         "/v1/connect-earn/join",
