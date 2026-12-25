@@ -1,3 +1,7 @@
+## Windows installer agent start — 2026-12-25
+
+[ ] After merge, deploy the API so `/v1/computer-help/files/install_client.ps1` and the generated Windows installer serve the agent-start check. No new migration. Confirm a Windows PowerShell 5.1 rerun stops a running agent before recreating `.venv`, does not continue after a permission error on `python.exe`, does not print `ERROR: The system cannot find the file specified` or `ERROR: Access is denied` when the previous task is absent, and that a failed agent start is not reported as running or as a successful install. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
+
 ## Windows installer Python discovery — 2026-12-25
 
 [ ] After merge, deploy the API so `/v1/computer-help/files/install_client.ps1` and the generated Windows installer serve the Python 3 runtime check. No new migration. Confirm a Windows PowerShell 5.1 machine with only the Store `py`/`python` stubs does not fail with `The term 'p' is not recognized`, a real Python 3 is used when present, and a missing runtime stops with a clear message. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
