@@ -18,6 +18,11 @@ The command cannot finish Python or Docker installation if the operating system
 refuses admin or sudo rights. Docker Desktop may still need a first start or
 reboot. A local model is downloaded later, when the owner requests it.
 
+On Windows, the installer uses a real Python 3 runtime. The `py` launcher with
+no registered interpreter, and the Microsoft Store `python` alias, are not
+treated as Python. If Python 3 is missing, the installer tries to install
+Python 3.12 and otherwise stops with a clear message.
+
 ## Earn from unused capacity
 
 After install, the owner reads `/legal/terms`, records consent at
