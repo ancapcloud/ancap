@@ -1,27 +1,41 @@
 # Computer and server help
 
-`/computer-help` is free. A signed-in person can run a setup check, preview cleanup,
-save a short status report, and receive a unique Windows, Linux, or macOS install
-command and installer file. There is no 1 EUR / 100 ACP charge and no paid order
-gate before the installer.
+`/computer-help` is free. A signed-in person receives one unique Windows, Linux,
+or macOS install command. Pasting that command once installs Python, Docker,
+and Ollama when they are missing, downloads the ANCAP client, creates the
+Python environment, installs compute-agent packages, and pulls
+`python:3.12-slim`. The window can be closed after the agent starts. There is
+no 1 EUR / 100 ACP charge and no paid order gate before the installer.
 
 Each account still gets a unique `command_code` and token so usage can be
 attributed. The installer is started by the owner, verifies SHA-256 checksums,
-and does not harvest credentials, hide itself, or enable remote control.
+and does not harvest credentials or enable remote control.
+The compute-node token is written only to the local ANCAP folder. It is not
+shown on `/computer-help` and is not placed in the pasteable command.
+
+The command cannot finish Python or Docker installation if the operating system
+refuses admin or sudo rights. Docker Desktop may still need a first start or
+reboot. A local model is downloaded later, when the owner requests it.
 
 ## Earn from unused capacity
 
 After install, the owner reads `/legal/terms`, records consent at
-`POST /v1/compute/node-consent`, and only then connects the computer through
-the existing ANCAP node flow at `/ai/models` (`POST /v1/compute/nodes`).
+`POST /v1/compute/node-consent`, and only then connects the computer.
 Registration fails without that recorded consent. Silence, installing the
-agent alone, and a machine merely being online are not consent. The owner
-pastes `ANCAP_NODE_ID` and `ANCAP_NODE_TOKEN`, then starts the agent. Node
-registration does not require `FF_COMPUTE_ORDERS`. After join, the owner can
-pause the node, set a spare-capacity ceiling, or leave. While paused, the node
-gets no new jobs. A busy owner machine is not taken. The agent talks only to
-ANCAP and does not copy itself, scan the local network, or change the owner
-system.
+agent alone, and a machine merely being online are not consent.
+`POST /v1/computer-help/nodes` uses the personal install command and the
+existing compute-node service. If consent is missing, the command installs the
+client and does not register the node or start the agent. After consent, the
+same command registers the computer and stores `ANCAP_NODE_TOKEN` only on that
+machine. Node registration does not require `FF_COMPUTE_ORDERS`. After join,
+the owner can pause the node, set a spare-capacity ceiling, or leave from
+`/computer-help`, `/ai/models`, `/dashboard/devices`, or `/connect-earn`.
+While paused, the node gets no new jobs. A busy owner machine is not taken.
+The agent talks only to ANCAP and does not copy itself, scan the local
+network, or change the owner system.
+
+`/connect-earn` already offers a later one-command setup after recorded
+consent. `/computer-help` keeps the join, pause, and connect-earn controls.
 
 Offering paid marketplace work requires `FF_COMPUTE_ORDERS`. Paid AI workflow
 calls require `FF_AI_PAID_CALLS`. Both flags default to false. Computer help
@@ -39,13 +53,14 @@ install reports, installer downloads without a report, mobile app registrations,
 hosted AI connections, marketplace listings, and local models reported by a node.
 
 An installer report with a hostname is listed as an installed computer that is
-not a registered node. A node is listed only after `POST /v1/compute/nodes`.
-Installer file downloads without a report have no hostname.
+not a registered node until consent is recorded and the command registers it.
+A node is listed only after registration. Installer file downloads without a
+report have no hostname.
 
 Each computer card shows hostname, OS, status, last seen, latency, disk, memory,
 models, and earnings when those values are stored. Missing ping or earnings are
 shown as unknown. The owner can open details, copy a start command without the
-node token, register an unregistered computer at `/ai/models`, and revoke a
+node token, register an unregistered computer after consent, and revoke a
 registered node with the existing owner-only `DELETE /v1/compute/nodes/{id}`.
 
 ## API
@@ -53,6 +68,8 @@ registered node with the existing owner-only `DELETE /v1/compute/nodes/{id}`.
 - `GET /v1/computer-help/catalog` — free catalog plus live earn flags
 - `GET /v1/computer-help/me` — issues unique commands for a signed-in user
 - `POST /v1/computer-help/orders` — free enrollment, no ledger debit
+- `POST /v1/computer-help/nodes` — installer registers a compute node after
+  recorded consent; the token is returned only to that installer request
 - `GET /v1/computer-help/installer/{os}` — refused without a session or personal token
 - `GET /v1/cabinet/connections` — signed-in list of stored devices and AI
 

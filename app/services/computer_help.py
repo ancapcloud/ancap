@@ -65,18 +65,15 @@ INSTALL_README = """ANCAP client install
 This folder was created by a personal ANCAP install command.
 It contains the compute-agent files needed to connect this computer to ANCAP.
 
-Next steps:
-1. Install Python 3.12 if it is missing.
-2. Install Docker only if this computer will run compute jobs.
-3. Sign in at https://ancap.cloud/ai/models and register this computer.
-4. Set ANCAP_NODE_ID and ANCAP_NODE_TOKEN from that page.
-5. Run start-agent.sh on Linux/macOS or start-agent.ps1 on Windows.
+The install command installs Python, Docker, and Ollama when they are missing,
+downloads these files, creates the Python environment, installs compute-agent
+packages, and pulls python:3.12-slim. A compute node is registered only after
+the owner records consent. The node token is stored only in this folder and is
+not printed. After the agent starts, the window can be closed.
 
-Connecting unused capacity uses that same existing node flow. Paid compute
-orders stay behind FF_COMPUTE_ORDERS. This install does not invent payouts.
-
-The install does not store node tokens, wallet seeds, or other credentials.
-It does not add autostart or remote control.
+Paid compute orders stay behind FF_COMPUTE_ORDERS. This install does not
+invent payouts. Wallet seeds and other credentials are not collected.
+Remote control is not added.
 """
 FORBIDDEN_PATH_MARKERS = (
     "documents",
@@ -146,11 +143,12 @@ def earning_status() -> dict[str, Any]:
         "paid_compute_orders_available": compute_orders,
         "blockers": blockers,
         "note": (
-            "Connect the computer through the existing ANCAP node flow. "
-            "A node joins only after the owner records consent to the terms of "
-            "use and node reward terms. Silence and installing the agent alone "
-            "are not consent. This page does not invent payouts. Earnings appear "
-            "only after the existing compute marketplace records verified work."
+            "Paste one command to install missing parts. A node joins only after "
+            "the owner records consent to the terms of use and node reward terms. "
+            "Silence and installing the agent alone are not consent. The node "
+            "token stays only on that computer. This page does not invent payouts. "
+            "Earnings appear only after the existing compute marketplace records "
+            "verified work."
         ),
     }
 
@@ -177,19 +175,22 @@ def download_sources(api_base: str) -> list[str]:
 def catalog() -> dict[str, Any]:
     return {
         "title": "Computer and server help",
-        "summary": "Free full ANCAP install for a computer or server, plus a setup check, safe cleanup preview, a short status report, and the existing path to connect unused capacity.",
+        "summary": "Free full ANCAP install for a computer or server, plus a setup check, safe cleanup preview, a short status report, and the recorded-consent path to connect unused capacity.",
         "free": True,
         "price_eur": "0.00",
         "charge_acp": str(charge_acp()),
         "accounting_rate": "1 EUR = 100 ACP",
         "includes": [
-            "A unique install command and installer file for Windows, Linux, or macOS",
+            "One unique install command for Windows, Linux, or macOS",
             "ANCAP client files downloaded from the ANCAP server and nodes",
+            "Python, Docker, and Ollama when they are missing",
             "Python virtual environment and compute-agent packages in the ANCAP folder",
+            "Docker image python:3.12-slim",
+            "Compute-node registration only after recorded consent, with the token kept only on this computer",
+            "Agent start as a user service or background process so the window can be closed",
             "Check of what is needed for normal operation",
             "Cleanup preview with explicit confirmation",
             "Short status report",
-            "The existing ANCAP node flow to connect this computer and offer unused capacity",
         ],
         "safety": [
             "The install command and installer file print what will be installed before writing files",
@@ -197,16 +198,23 @@ def catalog() -> dict[str, Any]:
             "Cleanup shows the list first and waits for YES",
             "Documents, credentials, and system files are never removed",
             "The helper runs only when the owner starts the command",
-            "No remote takeover, hidden persistence, or credential harvesting",
+            "No remote takeover or credential harvesting",
+            "A node is registered only after recorded consent. Silence and installing the agent alone are not consent",
+            "The owner-started command keeps the agent running as a visible user service or background process",
         ],
-        "commands_note": "Each signed-in user receives a unique command so usage can be analyzed. Computer help itself is free.",
+        "commands_note": "Each signed-in user receives one unique command so usage can be analyzed. Paste it once. Computer help itself is free.",
         "earn": earning_status(),
         "installs": [
+            "Python 3.12 when Python 3 is missing",
+            "Docker when Docker is missing",
+            "Ollama when Ollama is missing",
             "ANCAP compute-agent client files",
             "Python virtual environment in ~/.ancap or %LOCALAPPDATA%\\ANCAP",
             "Compute-agent Python packages",
+            "python:3.12-slim",
+            "Compute-node registration after recorded consent",
             "Computer-help check, cleanup, and report helpers",
-            "Start scripts that wait for the owner to paste node ID and token from the site",
+            "Agent start using the local node token, kept running after the window is closed",
         ],
     }
 
@@ -350,8 +358,10 @@ $Sources = @({", ".join("'" + s + "'" for s in sources)})
 Write-Host 'ANCAP full install for Windows'
 Write-Host 'This command downloads ANCAP client files from the ANCAP server and nodes.'
 Write-Host 'Destination: %LOCALAPPDATA%\\ANCAP'
-Write-Host 'Will install: compute-agent files, a Python virtual environment, compute-agent packages, and computer-help helpers.'
-Write-Host 'Will not: harvest credentials, add autostart, or enable remote control.'
+Write-Host 'Will install: Python, Docker, and Ollama if missing, compute-agent files, a Python virtual environment, compute-agent packages, and computer-help helpers.'
+Write-Host 'Will also: pull python:3.12-slim, register this computer only after recorded consent, and start the agent in the background.'
+Write-Host 'Will not: harvest credentials, enable remote control, print the node token, or register without recorded consent.'
+Write-Host 'You can close this window after the agent starts.'
 $Work = Join-Path $env:TEMP ("ancap-install-" + $Code)
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 function Get-AncapFile([string]$Name, [string]$OutFile) {{
@@ -376,8 +386,10 @@ OS_NAME='{os_name}'
 echo "ANCAP full install for $OS_NAME"
 echo "This command downloads ANCAP client files from the ANCAP server and nodes."
 echo "Destination: $HOME/.ancap"
-echo "Will install: compute-agent files, a Python virtual environment, compute-agent packages, and computer-help helpers."
-echo "Will not: harvest credentials, add autostart, or enable remote control."
+echo "Will install: Python, Docker, and Ollama if missing, compute-agent files, a Python virtual environment, compute-agent packages, and computer-help helpers."
+echo "Will also: pull python:3.12-slim, register this computer only after recorded consent, and start the agent in the background."
+echo "Will not: harvest credentials, enable remote control, print the node token, or register without recorded consent."
+echo "You can close this window after the agent starts."
 WORKDIR="${{TMPDIR:-/tmp}}/ancap-install-$CODE"
 mkdir -p "$WORKDIR"
 download() {{
@@ -672,6 +684,28 @@ async def save_report(
         details={"report_id": str(row.id), "summary": evaluated["summary"]},
     )
     return row
+
+
+async def register_node_for_command(
+    session: AsyncSession,
+    command: ComputerHelpCommand,
+    name: str,
+) -> dict[str, str]:
+    from app.services import compute_consent
+    from app.services import compute_queue as queue
+
+    await compute_consent.require_active(session, str(command.user_id))
+    cleaned = (name or "").strip()[:64] or "ancap-computer"
+    registered = await queue.register(session, str(command.user_id), cleaned)
+    await record_usage(
+        session,
+        user_id=str(command.user_id),
+        action="node_registered",
+        source="command",
+        command=command,
+        details={"node_id": str(registered["id"]), "name": cleaned},
+    )
+    return {"id": str(registered["id"]), "token": str(registered["token"])}
 
 
 async def require_access(session: AsyncSession, user_id: str, *, api_base: str = "") -> ComputerHelpOrder:

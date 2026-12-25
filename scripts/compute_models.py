@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from urllib.parse import urlsplit
 
 import httpx
+
+MODEL_ID = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}"
+    r"(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,80}){0,4}"
+    r"(?::[A-Za-z0-9][A-Za-z0-9._+-]{0,40})?$"
+)
 
 OLLAMA = "http://127.0.0.1:11434"
 DEFAULT_OPENAI = (
@@ -62,9 +69,17 @@ def _openai_models():
     return found
 
 
-def discover():
-    from app.services.compute_models import valid_model_id
+def valid_model_id(value: str) -> bool:
+    return (
+        bool(value)
+        and len(value) <= 128
+        and ".." not in value
+        and "//" not in value
+        and MODEL_ID.fullmatch(value) is not None
+    )
 
+
+def discover():
     seen = set()
     models = []
     for row in _ollama_models() + _openai_models():
