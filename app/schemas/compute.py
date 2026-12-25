@@ -180,6 +180,10 @@ class Metrics(BaseModel):
     qwen: bool = False
     qwen_cpu: bool = False
     shard: bool = False
+    shard_digests: dict[
+        Literal["qwen2.5:3b", "qwen2.5:1.5b"],
+        Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")],
+    ] = Field(default_factory=dict, max_length=2)
     ai_trial: bool = False
     models: list[LocalModel] = Field(default_factory=list, max_length=32)
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)

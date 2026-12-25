@@ -18,6 +18,7 @@ from app.services.compute_pilot import SAMPLE, word_counts
 from scripts.compute_models import discover, infer as local_infer, pull, pull_name
 from scripts.compute_shard import ready as shard_ready
 from scripts.compute_shard import run_job as shard_run
+from scripts.compute_shard import shard_digest
 from scripts.compute_tasks import COUNT_PROGRAM
 
 MODELS = {"qwen": "qwen2.5:3b", "coder": "qwen2.5-coder:7b-instruct"}
@@ -130,10 +131,15 @@ def metrics():
                 data.update({op: model in installed for op, model in MODELS.items()})
         except (httpx.HTTPError, ValueError, KeyError):
             data["qwen"] = False
-    if data.get("qwen"):
-        data["shard"] = bool(shard_ready("qwen2.5:3b"))
-    elif data.get("qwen_cpu"):
-        data["shard"] = bool(shard_ready("qwen2.5:1.5b"))
+    digests = {}
+    for flag, model in (("qwen", "qwen2.5:3b"), ("qwen_cpu", "qwen2.5:1.5b")):
+        if data.get(flag) and shard_ready(model):
+            digest = shard_digest(model)
+            if digest:
+                digests[model] = digest
+    if digests:
+        data["shard"] = True
+        data["shard_digests"] = digests
     if data.get("catalog_v2"):
         data["models"] = discover()
     return data

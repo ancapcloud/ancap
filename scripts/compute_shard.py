@@ -7,6 +7,7 @@ Weights stay on this computer. Missing weights or a bad activation fail closed.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import mmap
@@ -15,7 +16,7 @@ import re
 import struct
 from pathlib import Path
 
-from app.services.compute_model_shard import decode_activation, encode_activation
+from app.services.compute_model_shard import decode_activation, encode_activation, valid_model_digest
 
 TINY_LAYERS = 4
 TINY_WIDTH = 8
@@ -177,27 +178,79 @@ def _ollama_roots():
     return roots
 
 
-def find_gguf(model: str) -> Path | None:
-    name = (model or "").replace(":", "/")
+def manifest_gguf(model: str) -> tuple[Path, str] | None:
+    if model not in ("qwen2.5:3b", "qwen2.5:1.5b"):
+        return None
+    name = model.replace(":", "/")
     for root in _ollama_roots():
         manifest = root / "manifests" / "registry.ollama.ai" / "library" / name
         if not manifest.is_file():
             continue
         try:
             data = json.loads(manifest.read_text(encoding="utf-8"))
+            layers = data.get("layers") if isinstance(data, dict) else None
+            if not isinstance(layers, list):
+                continue
+            models = [
+                layer.get("digest") for layer in layers
+                if isinstance(layer, dict) and layer.get("mediaType") == "application/vnd.ollama.image.model"
+            ]
+            if len(models) != 1 or not valid_model_digest(models[0]):
+                continue
+            digest = models[0]
+            blob = root / "blobs" / digest.replace(":", "-")
+            if blob.is_file():
+                return blob, digest
         except (OSError, ValueError):
             continue
-        for layer in data.get("layers") or []:
-            if layer.get("mediaType") != "application/vnd.ollama.image.model":
-                continue
-            digest = str(layer.get("digest") or "").replace(":", "-")
-            blob = root / "blobs" / digest
-            if blob.is_file():
-                return blob
+    return None
+
+
+def find_gguf(model: str) -> Path | None:
+    resolved = manifest_gguf(model)
+    if resolved:
+        return resolved[0]
     override = os.environ.get("ANCAP_SHARD_GGUF")
     if override and Path(override).is_file():
         return Path(override)
     return None
+
+
+def shard_digest(model: str) -> str | None:
+    """Advertise the manifest identity, not proof of the file contents."""
+    if not numpy_ready():
+        return None
+    resolved = manifest_gguf(model)
+    return resolved[1] if resolved else None
+
+
+def _file_identity(path: Path) -> tuple:
+    stat = path.stat()
+    return (str(path.resolve()), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+# Hash a stable local blob once per identity. No model contents leave the node.
+VERIFIED_BLOBS: dict[tuple, str] = {}
+
+
+def verified_blob(model: str, expected_digest: str) -> tuple[Path, tuple]:
+    resolved = manifest_gguf(model)
+    if not valid_model_digest(expected_digest) or resolved is None or resolved[1] != expected_digest:
+        raise ValueError("shard model identity changed or unavailable")
+    path, digest = resolved
+    identity = _file_identity(path)
+    if VERIFIED_BLOBS.get(identity) != digest:
+        checksum = hashlib.sha256()
+        with path.open("rb") as handle:
+            for block in iter(lambda: handle.read(1024 * 1024), b""):
+                checksum.update(block)
+        if "sha256:" + checksum.hexdigest() != digest or _file_identity(path) != identity:
+            raise ValueError("shard model digest mismatch")
+        # Bounded by the supported models, without retaining obsolete file identities.
+        if len(VERIFIED_BLOBS) >= 8:
+            VERIFIED_BLOBS.clear()
+        VERIFIED_BLOBS[identity] = digest
+    return path, identity
 
 
 def numpy_ready() -> bool:
@@ -691,8 +744,8 @@ def _detokenize(meta, token):
         return raw.replace("Ġ", " ").replace("▁", " ")
 
 
-def _load_qwen(model, layer_start=0, layer_end=None):
-    path = find_gguf(model)
+def _load_qwen(model, layer_start=0, layer_end=None, *, path=None):
+    path = path if path is not None else find_gguf(model)
     if path is None:
         raise ValueError("model weights missing")
     meta, _unused = _read_gguf(path, keep=lambda _name: False)
@@ -709,11 +762,17 @@ def _load_qwen(model, layer_start=0, layer_end=None):
 QWEN_CACHE: dict[tuple, tuple] = {}
 
 
-def _qwen_state(model, layer_start=0, layer_end=None):
-    key = (model, int(layer_start), None if layer_end is None else int(layer_end))
+def _qwen_state(model, layer_start=0, layer_end=None, *, path, identity):
+    key = (model, int(layer_start), None if layer_end is None else int(layer_end), identity)
     cached = QWEN_CACHE.get(key)
     if cached is None:
-        cached = _load_qwen(model, layer_start, layer_end)
+        cached = _load_qwen(model, layer_start, layer_end, path=path)
+        if _file_identity(path) != identity:
+            raise ValueError("shard weights changed during load")
+        # Retire stale cached weights for this model/range.
+        for obsolete in list(QWEN_CACHE):
+            if obsolete[:3] == key[:3] and obsolete != key:
+                QWEN_CACHE.pop(obsolete)
         QWEN_CACHE[key] = cached
     return cached
 
@@ -757,7 +816,14 @@ def _run_qwen(job, state):
     import numpy as np
 
     model = job["model"]
-    meta, tensors, spec = _qwen_state(model, job["layer_start"], job["layer_end"])
+    path, identity = verified_blob(model, job.get("model_digest"))
+    binding = (model, job["layer_start"], job["layer_end"], job.get("model_digest"), identity)
+    if "model_binding" in state and state["model_binding"] != binding:
+        raise ValueError("shard model changed during run")
+    state["model_binding"] = binding
+    meta, tensors, spec = _qwen_state(
+        model, job["layer_start"], job["layer_end"], path=path, identity=identity
+    )
     start = int(job["layer_start"])
     end = int(job["layer_end"])
     phase = job["phase"]

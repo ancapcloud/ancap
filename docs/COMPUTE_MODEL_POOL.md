@@ -8,7 +8,10 @@ preference.
 
 If no single node has enough measured resources, the coordinator assigns
 contiguous layer shards of that same model to consented nodes that report
-the model and a shard runtime. Membership prefers lower ping. Combined
+the model, a shard runtime, and the same valid per-model GGUF manifest digest.
+Membership prefers lower ping within a compatible group. Nodes with old
+agents or missing digest reports cannot join a distributed plan; ordinary
+single-node routing is unchanged. Combined
 capacity is the sum of measured spare RAM after each owner's RAM ceiling.
 Missing measurements count as zero. The pool is used only when that
 measured sum meets the model RAM need and the assigned layers fit each
@@ -23,9 +26,13 @@ a bad activation fails closed. Before forwarding, the coordinator validates
 the bounded base64 float packet, finite values and consistent dimensions
 across layers (one row during decoding). A malformed final token reply is
 not accepted as generated text, and a failed hop discards partial text.
-These protocol checks do not prove the correctness of a remote node or
-that the nodes loaded identical trained weights. Chat can still fall back
-to the free path.
+Each trained shard job pins the reported digest. An updated node checks its
+local Ollama manifest, hashes the selected GGUF before loading (cached by
+stable file identity), and rejects a changed model within a run. A local
+arbitrary GGUF override is not a distributed identity. These checks are
+not remote attestation or proof of a truthful node, model accuracy, or
+physical multi-device performance. The first hash of a large file can be
+slow; timeout still fails closed. Chat can still fall back to the free path.
 
 This is layer distribution of one model. It is not a prompt split and not
 a claim that every GPU already holds a tensor slice.
