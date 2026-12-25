@@ -10,6 +10,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal
 from uuid import UUID
 
@@ -18,8 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.constants import PLATFORM_ACCOUNT_OWNER_ID
-from app.db.models import AIProviderListing, LedgerEventTypeEnum, WorkflowConnection
+from app.db.models import AIProviderListing, ComputeNode, LedgerEventTypeEnum, WorkflowConnection
 from app.services import ai_providers, pc_provider
+from app.services.compute_clock import now as compute_now
+from app.services.compute_consent import accepted_owner_ids
+from app.services.compute_health_reserve import may_take_optional
+from app.services.compute_owner import accepts_new_jobs
 from app.services.ai_execution import invoke
 from app.services.eur_pricing import eur_to_acp
 from app.services.home_chat import (
@@ -181,6 +186,33 @@ def pack_marketplace_prompt(
     return prompt[:PROMPT_LIMIT]
 
 
+async def _local_listing_can_answer(
+    session: AsyncSession,
+    listing: AIProviderListing,
+    connection: WorkflowConnection,
+) -> bool:
+    """A local listing is usable only when its consented node can take the job now."""
+    if connection.kind != "pc_qwen":
+        return True
+    node_id = str((connection.config_json or {}).get("node") or "").strip()
+    if not node_id:
+        return False
+    node = await session.get(ComputeNode, node_id)
+    if node is None or not node.enabled or bool(getattr(node, "paused", False)):
+        return False
+    seen_at = getattr(node, "seen_at", None)
+    if seen_at is None or seen_at <= compute_now() - timedelta(seconds=90):
+        return False
+    if str(node.owner_id) not in await accepted_owner_ids(session):
+        return False
+    flag = pc_provider.MODELS.get(str(listing.model))
+    if not flag or not (node.metrics or {}).get(flag):
+        return False
+    if not accepts_new_jobs(node):
+        return False
+    return await may_take_optional(session, node)
+
+
 async def _eligible_offers(session: AsyncSession) -> list[tuple[AIProviderListing, WorkflowConnection]]:
     settings = get_settings()
     if not settings.ff_ai_paid_calls:
@@ -199,6 +231,8 @@ async def _eligible_offers(session: AsyncSession) -> list[tuple[AIProviderListin
         if connection.kind not in LISTING_KINDS:
             continue
         if default_model(connection.kind, connection.config_json) != listing.model:
+            continue
+        if not await _local_listing_can_answer(session, listing, connection):
             continue
         ready.append((listing, connection))
     rank = {name: index for index, name in enumerate(PREFERRED_MODELS)}
@@ -349,9 +383,11 @@ async def answer_with_marketplace(
     mode: str,
     lang: str,
     session_model: str | None = None,
+    budget_seconds: float | None = None,
 ) -> MarketplaceChatAnswer | None:
     """Collect one marketplace answer. If a listing fails, try the next joined one."""
-    deadline = time.monotonic() + MARKETPLACE_TOTAL_BUDGET_SECONDS
+    budget = MARKETPLACE_TOTAL_BUDGET_SECONDS if budget_seconds is None else max(0.05, float(budget_seconds))
+    deadline = time.monotonic() + min(MARKETPLACE_TOTAL_BUDGET_SECONDS, budget)
     for listing, connection in await _ordered_offers(
         session, session_model=session_model
     ):

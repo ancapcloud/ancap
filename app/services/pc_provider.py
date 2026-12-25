@@ -73,13 +73,20 @@ async def generate(worker, model, prompt):
                             result = text
                         break
             finally:
-                await r.delete(context, context + ":answer")
-                await r.eval(
-                    "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end",
-                    1,
-                    key,
-                    job,
-                )
+                # Marketplace chat cancels generate after a short wait. Shield the
+                # lock release so the next visitor is not blocked by a stale key.
+                try:
+                    await asyncio.shield(r.delete(context, context + ":answer"))
+                    await asyncio.shield(
+                        r.eval(
+                            "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end",
+                            1,
+                            key,
+                            job,
+                        )
+                    )
+                except (TimeoutError, RedisError, asyncio.CancelledError):
+                    pass
         return result
     except (TimeoutError, RedisError, ValueError, InvalidTag):
         return None

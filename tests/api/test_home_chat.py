@@ -14,6 +14,7 @@ from app.schemas.home_chat import HomeChatRequest
 from app.services.home_chat import (
     HomeChatError,
     HomeChatResult,
+    _attempt_timeout_seconds,
     build_messages,
     clear_home_chat_state,
     complete_home_chat,
@@ -507,4 +508,29 @@ def test_upstream_rate_limit_uses_local_guide(monkeypatch):
     assert result.label == "ANCAP guide"
     assert "/ai/workflows" in result.reply
     assert "/computer-help" in result.reply
+    clear_home_chat_state()
+
+
+def test_attempt_timeout_allows_a_slow_free_reply(monkeypatch):
+    monkeypatch.setattr("app.services.home_chat.get_settings", lambda: _settings(home_chat_timeout_seconds=40))
+    assert _attempt_timeout_seconds() > 8
+    assert _attempt_timeout_seconds(40) >= 12
+    clear_home_chat_state()
+
+    async def fake_request(method: str, path: str, json_body: dict | None = None):
+        await anyio.sleep(0.05)
+        return 200, {
+            "model": "google/gemma-3-12b-it:free",
+            "choices": [{"message": {"content": "ANCAP sells defined workflow results."}}],
+        }
+
+    monkeypatch.setattr("app.services.home_chat._openrouter_request", fake_request)
+    result = anyio.run(
+        lambda: complete_home_chat(
+            messages=[{"role": "user", "content": "What is ANCAP?"}],
+            timeout_seconds=1,
+        )
+    )
+    assert result.model != "ancap/guide"
+    assert "workflow" in result.reply.lower()
     clear_home_chat_state()
