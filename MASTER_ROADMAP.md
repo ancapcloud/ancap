@@ -1,3 +1,7 @@
+## Shared node model pool — 2026-12-25
+
+[~] Chat and model runs use consented nodes as one ANCAP system. If one node cannot host the model, measured spare RAM from other consented nodes is pooled and the work is split evenly. Connection and node selection prefer lower ping. Capacity is not invented. Consent, the health reserve, and free public chat stay in place. `1 EUR = 100 ACP`. Do not merge or deploy until asked.
+
 ## Windows installer agent start — 2026-12-25
 
 [~] The Windows computer-help installer does not print `schtasks` errors when a previous agent task is absent. It does not use unelevated `schtasks /SC ONLOGON`. It reports the agent as running only after the process is present. A failed start does not print install success. A reinstall stops the running agent before touching `.venv`. A permission error on `python.exe` stops the install. Computer help stays free. `1 EUR = 100 ACP`. `FF_EMBODIED_ADAPTER` stays off. Do not merge or deploy until asked.

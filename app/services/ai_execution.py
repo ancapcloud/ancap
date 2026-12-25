@@ -128,7 +128,14 @@ async def inbox(session, buyer, offset, limit):
 
 async def invoke(secret, model, prompt, *, kind="anthropic"):
     if isinstance(secret, pc_provider.Worker):
-        return await pc_provider.generate(secret, model, prompt)
+        from app.db.session import SessionLocal
+        from app.services.compute_model_pool import run_prompt
+
+        text = await pc_provider.generate(secret, model, prompt)
+        if text:
+            return text
+        async with SessionLocal.begin() as session:
+            return await run_prompt(session, model, prompt, optional=True)
     try:
         text, payload = await asyncio.wait_for(
             call_hosted(

@@ -12,7 +12,7 @@
 - Per-IP chat requests stay limited. The site-wide daily cap applies to the OpenRouter fallback only. After that cap, a published marketplace listing can still answer. If no marketplace listing can answer either, the API returns the local on-site guide instead of HTTP 429.
 - Marketplace answers use the paid-call flag only when it is already on. `FF_EMBODIED_ADAPTER` stays off.
 - Marketplace attempts are capped so a slow or failed listing falls through before the browser wait looks hung.
-- A local listing answers only when its consented node is online, reports that model, and may take the job. Otherwise chat uses the free OpenRouter path. The free fallback keeps enough time for a slow valid reply; the old 22s / 8s caps returned the busy on-site guide instead.
+- A local listing answers when its consented node can host the model, or when consented nodes together have enough measured spare RAM to run that model as one pool. Eligible listings still prefer lower latency. Otherwise chat uses the free OpenRouter path. The free fallback keeps enough time for a slow valid reply; the old 22s / 8s caps returned the busy on-site guide instead.
 
 Local implementation inspired by Starli's bounded evidence/action/result pattern.
 
