@@ -149,16 +149,36 @@ def encode_activation(rows: list[list[float]]) -> str:
     return text
 
 
-def decode_activation(text: str) -> list[list[float]]:
+def _activation_packet(text: str) -> tuple[int, int, bytes]:
+    if not isinstance(text, str) or not 0 < len(text) <= ACTIVATION_LIMIT:
+        raise ValueError("invalid activation size")
     payload = json.loads(text)
-    rows = int(payload["rows"])
-    cols = int(payload["cols"])
-    raw = base64.b64decode(payload["data"])
-    if rows <= 0 or cols <= 0 or len(raw) != rows * cols * 4:
+    if not isinstance(payload, dict) or set(payload) != {"rows", "cols", "data"}:
+        raise ValueError("invalid activation packet")
+    rows, cols, data = payload["rows"], payload["cols"], payload["data"]
+    if (
+        type(rows) is not int or type(cols) is not int
+        or rows <= 0 or cols <= 0 or not isinstance(data, str)
+        or rows * cols * 4 > ACTIVATION_LIMIT
+    ):
         raise ValueError("invalid activation shape")
-    flat = struct.unpack(f"<{rows * cols}f", raw)
-    if any(not math.isfinite(value) for value in flat):
+    raw = base64.b64decode(data, validate=True)
+    if len(raw) != rows * cols * 4:
+        raise ValueError("invalid activation shape")
+    if any(not math.isfinite(value) for (value,) in struct.iter_unpack("<f", raw)):
         raise ValueError("invalid activation")
+    return rows, cols, raw
+
+
+def activation_shape(text: str) -> tuple[int, int]:
+    """Validate wire data without expanding it into Python float lists."""
+    rows, cols, _ = _activation_packet(text)
+    return rows, cols
+
+
+def decode_activation(text: str) -> list[list[float]]:
+    rows, cols, raw = _activation_packet(text)
+    flat = struct.unpack(f"<{rows * cols}f", raw)
     return [list(flat[index * cols : (index + 1) * cols]) for index in range(rows)]
 
 

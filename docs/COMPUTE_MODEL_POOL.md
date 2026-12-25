@@ -19,7 +19,13 @@ node maps the local GGUF and keeps assigned weights packed, so a shard
 does not load the full model into RAM. The first and last shards also
 keep the packed embeddings. The coordinator relays activations. The last
 shard returns the next token. Nodes talk only to ANCAP. A missing hop or
-a bad activation fails closed. Chat can still fall back to the free path.
+a bad activation fails closed. Before forwarding, the coordinator validates
+the bounded base64 float packet, finite values and consistent dimensions
+across layers (one row during decoding). A malformed final token reply is
+not accepted as generated text, and a failed hop discards partial text.
+These protocol checks do not prove the correctness of a remote node or
+that the nodes loaded identical trained weights. Chat can still fall back
+to the free path.
 
 This is layer distribution of one model. It is not a prompt split and not
 a claim that every GPU already holds a tensor slice.

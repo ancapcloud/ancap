@@ -19,7 +19,7 @@ from app.services.compute_clock import now
 from app.services.compute_consent import accepted_owner_ids
 from app.services.compute_dijkstra import delay_of, load_of, mark_assigned
 from app.services.compute_health_reserve import is_reserved, optional_allowed
-from app.services.compute_model_shard import assign_layers, layer_count, shard_job
+from app.services.compute_model_shard import activation_shape, assign_layers, layer_count, shard_job
 from app.services.compute_models import known
 from app.services.compute_owner import accepts_new_jobs, consume_job_slot
 
@@ -234,12 +234,14 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
     token = None
     text = None
     done = False
+    width = None
     try:
         for phase in ("prefill", "decode"):
             steps = 1 if phase == "prefill" else max(0, max_tokens - 1)
             for _ in range(steps):
                 if phase == "decode" and done:
                     break
+                row_count = 1 if phase == "decode" else None
                 for index, shard in enumerate(shards):
                     first = index == 0
                     job = shard_job(
@@ -254,22 +256,40 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                         max_tokens=max_tokens,
                     )
                     result = await send(shard["node"], job)
-                    if not result:
+                    if not isinstance(result, dict) or not result or result.get("failed"):
                         if failed is not None:
                             failed.append(shard["node"])
                         return None
                     if index + 1 == len(shards):
                         token = result.get("token")
-                        piece = (result.get("text") or "").strip()
-                        if piece and piece not in ("shard", "done"):
-                            text = piece if phase == "prefill" else (result.get("text") or text)
-                        done = bool(result.get("done")) or token is None
-                    else:
-                        activation = result.get("activation")
-                        if not activation:
+                        answer = result.get("text")
+                        done = result.get("done")
+                        if (
+                            type(token) is not int or not 0 <= token <= 2**31 - 1
+                            or type(done) is not bool or not isinstance(answer, str)
+                            or result.get("activation") is not None
+                        ):
                             if failed is not None:
                                 failed.append(shard["node"])
                             return None
+                        piece = answer.strip()
+                        if piece and piece not in ("shard", "done"):
+                            text = piece if phase == "prefill" else answer
+                    else:
+                        activation = result.get("activation")
+                        try:
+                            rows, cols = activation_shape(activation)
+                            if (
+                                (row_count is not None and rows != row_count)
+                                or (width is not None and cols != width)
+                                or result.get("token") is not None
+                            ):
+                                raise ValueError("inconsistent activation shape")
+                        except (ValueError, TypeError, RecursionError, OverflowError):
+                            if failed is not None:
+                                failed.append(shard["node"])
+                            return None
+                        row_count, width = rows, cols
                 if phase == "prefill":
                     break
         return text or None
