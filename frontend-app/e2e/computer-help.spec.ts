@@ -13,7 +13,7 @@ test("guest can open computer help and see the free install path", async ({ page
           charge_acp: "0.00",
           accounting_rate: "1 EUR = 100 ACP",
           earn: {
-            connect_path: "/ai/models",
+            connect_path: "/computer-help",
             register_endpoint: "/v1/compute/nodes",
             ff_compute_orders: false,
             ff_ai_paid_calls: false,

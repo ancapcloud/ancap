@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -43,6 +44,8 @@ const copy = {
     leaveConfirm: "Leave the system and revoke this node?",
     remaining: "Jobs remaining today",
     busy: "A busy owner machine is not taken.",
+    tokenHidden: "The node token stays only on this computer and is not shown here. Use the one-command install on Computer help.",
+    helpLink: "Computer help",
   },
   ru: {
     safety:
@@ -64,6 +67,8 @@ const copy = {
     leaveConfirm: "Выйти из системы и отозвать этот узел?",
     remaining: "Осталось заданий сегодня",
     busy: "Занятую машину владельца система не берёт.",
+    tokenHidden: "Токен узла остаётся только на этом компьютере и здесь не показывается. Используйте установку одной командой на странице помощи с компьютером.",
+    helpLink: "Помощь с компьютером",
   },
   uk: {
     safety:
@@ -85,6 +90,8 @@ const copy = {
     leaveConfirm: "Вийти із системи і відкликати цей вузол?",
     remaining: "Залишилось завдань сьогодні",
     busy: "Зайняту машину власника система не бере.",
+    tokenHidden: "Токен вузла лишається лише на цьому комп’ютері і тут не показується. Скористайтеся встановленням однією командою на сторінці допомоги з комп’ютером.",
+    helpLink: "Допомога з комп’ютером",
   },
   de: {
     safety:
@@ -106,6 +113,8 @@ const copy = {
     leaveConfirm: "System verlassen und diesen Knoten widerrufen?",
     remaining: "Heute verbleibende Aufträge",
     busy: "Ein beschäftigter Rechner des Eigentümers wird nicht genommen.",
+    tokenHidden: "Das Knotentoken bleibt nur auf diesem Computer und wird hier nicht gezeigt. Nutzen Sie die Installation mit einem Befehl unter Computerhilfe.",
+    helpLink: "Computerhilfe",
   },
   "zh-Hant": {
     safety:
@@ -127,6 +136,8 @@ const copy = {
     leaveConfirm: "退出系統並撤銷此節點？",
     remaining: "今日剩餘任務",
     busy: "擁有者忙碌中的機器不會被取用。",
+    tokenHidden: "節點權杖只留在這台電腦上，此處不顯示。請使用電腦協助頁的一鍵安裝指令。",
+    helpLink: "電腦協助",
   },
 } as const;
 
@@ -296,7 +307,7 @@ export function NodeJoinPanel() {
   const t = copy[lang];
   const [consent, setConsent] = useState(false);
   const [rows, setRows] = useState<OwnerNode[]>([]);
-  const [secret, setSecret] = useState<{ id: string; token: string } | null>(null);
+  const [registered, setRegistered] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [version, setVersion] = useState(0);
@@ -324,11 +335,11 @@ export function NodeJoinPanel() {
     setBusy(true);
     setError(false);
     try {
-      const created = await apiFetch("/compute/nodes", {
+      await apiFetch("/compute/nodes", {
         method: "POST",
         body: JSON.stringify({ name }),
       });
-      setSecret(created);
+      setRegistered(true);
       setVersion((n) => n + 1);
     } catch {
       setError(true);
@@ -353,15 +364,15 @@ export function NodeJoinPanel() {
           aria-label={t.name}
           placeholder={t.name}
         />
-        <button className={button} disabled={busy || !!secret || !consent}>
+        <button className={button} disabled={busy || registered || !consent}>
           {t.register}
         </button>
       </form>
-      {secret ? (
-        <div className="grid gap-1 rounded-xl bg-[var(--card)] p-3">
-          <code className="break-all">ANCAP_NODE_ID={secret.id}</code>
-          <code className="break-all">ANCAP_NODE_TOKEN={secret.token}</code>
-        </div>
+      {registered ? (
+        <p className="rounded-xl bg-[var(--card)] p-3">
+          {t.tokenHidden}{" "}
+          <Link href="/computer-help" className="underline">{t.helpLink}</Link>
+        </p>
       ) : null}
       {rows.map((node) => (
         <div key={node.id} className="rounded-xl border border-[var(--border)] p-3">

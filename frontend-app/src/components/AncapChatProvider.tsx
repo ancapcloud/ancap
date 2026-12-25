@@ -8,7 +8,7 @@ import { useLanguage } from "./LanguageProvider";
 export type ChatMode = "chat" | "howto" | "workflows" | "earn";
 type Message = { role: "user" | "assistant"; content: string };
 
-const CHAT_TIMEOUT_MS = 60_000;
+const CHAT_TIMEOUT_MS = 45_000;
 
 function chatEndpoints(path: string): string[] {
   const primary = `${getApiUrl()}${path}`;
