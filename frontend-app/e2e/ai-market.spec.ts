@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 test.beforeEach(async ({ page, context, baseURL }, info) => {
   const lang = info.title.startsWith("Russian") ? "ru" : "en";
@@ -490,7 +491,7 @@ for (const stale of [false,true]) test("optimizer previews cheaper providers wit
       expect(req.postDataJSON()).toEqual({offer_ids:["original","original"],priority:"price"});
       return ok({saving_acp:stale?"10":"8",initial_price_eur:stale?"0.28":"0.26",price_eur:"0.18",
         original_offers:[1,2].map(()=>({...offer,id:"original",price_eur:stale?"0.14":"0.13",paid:0,refunded:0,rating:null})),
-        offers:[1,2].map(()=>({id:"reduced",price_eur:"0.09",latency_ms:25,model:offer.model,rating:90,paid:9,refunded:1}))});
+        offers:[1,2].map(()=>({id:"reduced",price_eur:"0.09",latency_ms:25,model:offer.model,rating:90,paid:9,refunded:1,unexpected_private_field:"do-not-export"})),opaque:"do-not-export"});
     }
     if(req.method()==="POST")spent=true;
     return ok([]);
@@ -498,6 +499,7 @@ for (const stale of [false,true]) test("optimizer previews cheaper providers wit
   await page.goto("/ai/models");
   await page.getByText("Workflow · 2–5").click();
   for(const n of [1,2])await page.getByLabel("Step "+n).selectOption("original");
+  await page.getByLabel("Instruction 1").fill("Private draft not for export");
   await page.getByLabel("Selection priority").selectOption("price");
   await page.getByText("Compare same-model offers").click();
   await expect(page.getByText(stale?"Savings · 10 ACP":"Savings · 8 ACP")).toBeVisible();
@@ -506,6 +508,25 @@ for (const stale of [false,true]) test("optimizer previews cheaper providers wit
   await expect(page.getByText(/0\/0 paid \/ refunded/)).toHaveCount(2);
   await expect(page.getByText(/not model accuracy/)).toBeVisible();
   await expect(page.getByLabel("Step 1")).toHaveValue("original");
+  const downloadPromise=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Download comparison evidence",exact:true}).click();
+  const download=await downloadPromise;
+  expect(download.suggestedFilename()).toBe("ancap-optimizer-comparison-v1.json");
+  const raw=await readFile((await download.path())!,"utf8");
+  const packet=JSON.parse(raw);
+  expect(packet).toMatchObject({
+    schema:"ancap.optimizer-comparison.v1",priority:"price",scope:"model_calls_only",
+    catalog_comparison:stale?"observed_conflict":"no_observed_conflict",
+    before_eur:stale?"0.28":"0.26",suggested_eur:"0.18",suggested_saving_acp:stale?"10":"8",
+  });
+  expect(Number.isFinite(Date.parse(packet.received_at_client_utc))).toBe(true);
+  expect(packet.steps.map((s:{position:number})=>s.position)).toEqual([1,2]);
+  expect(packet.steps[0].before).toMatchObject({offer_id:"original",paid_orders:0,refunded_orders:0,paid_order_rate_pct:null});
+  expect(packet.steps[0].suggested).toEqual({offer_id:"reduced",model:offer.model,price_eur:"0.09",probe_latency_ms:25,paid_order_rate_pct:90,paid_orders:9,refunded_orders:1});
+  expect(raw).not.toContain("Private draft");
+  expect(raw).not.toContain("do-not-export");
+  expect(packet.limitations).toHaveLength(4);
+  expect(spent).toBe(false);
   if(stale){
     await expect(page.getByText("Offer price or model changed. Refresh the catalog and compare again.")).toBeVisible();
     await expect(page.getByText("Apply and clear backups")).toBeDisabled();
