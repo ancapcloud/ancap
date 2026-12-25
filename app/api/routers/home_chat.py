@@ -1,6 +1,7 @@
 """Public homepage dialog. Marketplace models first; free fallback if needed."""
 from __future__ import annotations
 
+import time
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -31,6 +32,8 @@ from app.services.rate_limit import (
 router = APIRouter(prefix="/home-chat", tags=["Home chat"])
 
 GUEST_COOKIE = "ancap_guest_chat"
+# Browser abort is 45s. Keep marketplace plus free fallback inside that wait.
+VISITOR_CHAT_BUDGET_SECONDS = 42.0
 
 
 def _guest_cookie_domain(request: Request) -> str | None:
@@ -115,6 +118,11 @@ async def post_home_chat(
     )
 
     quota = None
+    started = time.monotonic()
+
+    def remaining_budget() -> float:
+        return VISITOR_CHAT_BUDGET_SECONDS - (time.monotonic() - started)
+
     try:
         quota = await reserve_home_chat_answer(
             session,
@@ -137,6 +145,7 @@ async def post_home_chat(
             mode=payload.mode,
             lang=payload.lang,
             session_model=payload.session_model,
+            budget_seconds=max(0.05, remaining_budget()),
         )
         if marketplace is not None:
             try:
@@ -172,11 +181,26 @@ async def post_home_chat(
                 503,
                 "Marketplace chat is unavailable and the fallback chat is not configured.",
             )
+        fallback_budget = remaining_budget()
+        if fallback_budget < 1.0:
+            guide = local_guide_reply(
+                messages=payload.messages,
+                mode=payload.mode,
+                lang=payload.lang,
+            )
+            return HomeChatResponse(
+                reply=guide.reply,
+                model=guide.model,
+                label=guide.label,
+                selection="automatic",
+                provider="openrouter",
+            )
         result = await complete_home_chat(
             messages=payload.messages,
             mode=payload.mode,
             lang=payload.lang,
             session_model=payload.session_model if (payload.session_model or "").endswith(":free") else None,
+            timeout_seconds=min(float(settings.home_chat_timeout_seconds or 40), fallback_budget),
         )
         return HomeChatResponse(
             reply=result.reply,

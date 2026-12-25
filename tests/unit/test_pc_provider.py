@@ -37,3 +37,31 @@ async def test_invalid_requests_never_sent():
     worker = pc.Worker(uuid4(), uuid4())
     assert await pc.generate(worker, "other", "test") is None
     assert await pc.generate(worker, pc.MODEL, "a" * 2001) is None
+
+
+@pytest.mark.asyncio
+async def test_generate_cleanup_logs_redis_failure_and_keeps_cancel(monkeypatch, caplog):
+    import asyncio
+
+    worker = pc.Worker(uuid4(), uuid4())
+    redis = AsyncMock()
+    redis.__aenter__.return_value = redis
+    redis.set.return_value = True
+    redis.getdel.return_value = None
+    redis.delete.side_effect = pc.RedisError("cleanup failed")
+    monkeypatch.setattr(pc, "broker", lambda: redis)
+    original_sleep = asyncio.sleep
+
+    async def slow_sleep(_seconds):
+        await original_sleep(0.2)
+
+    monkeypatch.setattr(pc.asyncio, "sleep", slow_sleep)
+    with caplog.at_level("WARNING"):
+        task = asyncio.create_task(pc.generate(worker, pc.MODEL, "hello"))
+        await original_sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    redis.delete.assert_awaited()
+    redis.eval.assert_awaited()
+    assert "pc_provider cleanup failed" in caplog.text

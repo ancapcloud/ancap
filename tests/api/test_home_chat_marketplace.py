@@ -700,3 +700,119 @@ def test_marketplace_reroutes_to_another_listing_after_failure(client, monkeypat
     assert body["reply"] == "Second joined listing answered."
     assert len(calls) == 2
     clear_rate_limit_state()
+
+
+@pytest.mark.asyncio
+async def test_local_listing_needs_a_live_matching_consented_node(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services.home_chat_marketplace import _local_listing_can_answer
+
+    listing = SimpleNamespace(model="qwen2.5:1.5b")
+    hosted = SimpleNamespace(kind="anthropic", config_json={})
+    assert await _local_listing_can_answer(None, listing, hosted) is True
+
+    local = SimpleNamespace(
+        kind="pc_qwen",
+        config_json={"node": "node-1", "model": "qwen2.5:1.5b"},
+        owner_user_id="owner-1",
+    )
+
+    class Session:
+        async def get(self, model, key):
+            return SimpleNamespace(
+                id=key,
+                owner_id="owner-1",
+                enabled=True,
+                paused=False,
+                seen_at=providers.now(),
+                metrics={
+                    "qwen": True,
+                    "qwen_cpu": False,
+                    "cpu_percent": 12,
+                    "ram_total_mb": 8192,
+                    "ram_used_mb": 512,
+                },
+                ceiling_ram_spare_mb=128,
+                routing_load=0,
+            )
+
+        async def scalars(self, _query):
+            class Rows:
+                def all(self):
+                    return []
+
+                def __iter__(self):
+                    return iter(())
+
+            return Rows()
+
+    async def consented(_session):
+        return {"owner-1"}
+
+    async def may_take(_session, _node):
+        return True
+
+    async def no_pool(*_args, **_kwargs):
+        return False
+
+    monkeypatch.setattr("app.services.home_chat_marketplace.accepted_owner_ids", consented)
+    monkeypatch.setattr("app.services.home_chat_marketplace.may_take_optional", may_take)
+    monkeypatch.setattr("app.services.home_chat_marketplace.accepts_new_jobs", lambda _node: True)
+    monkeypatch.setattr("app.services.compute_model_pool.can_run", no_pool)
+    assert await _local_listing_can_answer(Session(), listing, local) is False
+
+    listing_ok = SimpleNamespace(model="qwen2.5:3b")
+    local_ok = SimpleNamespace(
+        kind="pc_qwen",
+        config_json={"node": "node-1", "model": "qwen2.5:3b"},
+        owner_user_id="owner-1",
+    )
+    assert await _local_listing_can_answer(Session(), listing_ok, local_ok) is True
+
+
+@pytest.mark.asyncio
+async def test_underpowered_listing_node_uses_consented_pool(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.services.home_chat_marketplace import _local_listing_can_answer
+
+    listing = SimpleNamespace(model="qwen2.5:3b")
+    local = SimpleNamespace(
+        kind="pc_qwen",
+        config_json={"node": "node-1", "model": "qwen2.5:3b"},
+        owner_user_id="owner-1",
+    )
+
+    class Session:
+        async def get(self, model, key):
+            return SimpleNamespace(
+                id=key,
+                owner_id="owner-1",
+                enabled=True,
+                paused=False,
+                seen_at=providers.now(),
+                metrics={
+                    "qwen": True,
+                    "cpu_percent": 12,
+                    "ram_total_mb": 2048,
+                    "ram_used_mb": 256,
+                },
+                ceiling_ram_spare_mb=128,
+            )
+
+    async def consented(_session):
+        return {"owner-1"}
+
+    async def pooled(_session, model, optional=True):
+        assert model == "qwen2.5:3b"
+        return True
+
+    monkeypatch.setattr("app.services.home_chat_marketplace.accepted_owner_ids", consented)
+    async def may_take(_session, _node):
+        return True
+
+    monkeypatch.setattr("app.services.home_chat_marketplace.may_take_optional", may_take)
+    monkeypatch.setattr("app.services.home_chat_marketplace.accepts_new_jobs", lambda _node: True)
+    monkeypatch.setattr("app.services.compute_model_pool.can_run", pooled)
+    assert await _local_listing_can_answer(Session(), listing, local) is True
