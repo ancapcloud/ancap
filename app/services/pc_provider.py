@@ -1,6 +1,7 @@
 """Single-flight, short-lived, encrypted requests to an owner-bound Ollama worker."""
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -10,6 +11,8 @@ from redis.exceptions import RedisError
 
 from app.config import get_settings
 from app.services.workflow_ops_support import seal, unseal
+
+log = logging.getLogger(__name__)
 
 MODEL = "qwen2.5:3b"
 CPU_MODEL = "qwen2.5:1.5b"
@@ -75,8 +78,14 @@ async def generate(worker, model, prompt):
             finally:
                 # Marketplace chat cancels generate after a short wait. Shield the
                 # lock release so the next visitor is not blocked by a stale key.
+                cleanup_failed = False
                 try:
                     await asyncio.shield(r.delete(context, context + ":answer"))
+                except asyncio.CancelledError:
+                    raise
+                except (TimeoutError, RedisError):
+                    cleanup_failed = True
+                try:
                     await asyncio.shield(
                         r.eval(
                             "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end",
@@ -85,8 +94,14 @@ async def generate(worker, model, prompt):
                             job,
                         )
                     )
-                except (TimeoutError, RedisError, asyncio.CancelledError):
-                    pass
+                except asyncio.CancelledError:
+                    raise
+                except (TimeoutError, RedisError):
+                    cleanup_failed = True
+                if cleanup_failed:
+                    # Redis keys expire in 45-60s. A cleanup miss must not hide
+                    # the generate result or a cancellation of the wait.
+                    log.warning("pc_provider cleanup failed job=%s", job)
         return result
     except (TimeoutError, RedisError, ValueError, InvalidTag):
         return None
