@@ -114,7 +114,7 @@ _SITE_FACT_REPLY = {
 }
 # Free models (esp. Nemotron) sometimes echo classifier tags into the reply body.
 _router_state = {"disabled": False}
-_MAX_CANDIDATES = 3
+_MAX_CANDIDATES = 5
 _GUIDE_LABEL = "ANCAP guide"
 _GUIDE_MODEL = "ancap/guide"
 _ANSWER_KEYS = ("reply", "answer", "content", "text", "message")
@@ -371,9 +371,17 @@ def _unknown_model(status: int, payload: Any) -> bool:
     return "model" in lowered or "endpoint" in lowered or status == 404
 
 
-def _attempt_timeout_seconds() -> float:
-    total = max(0.01, float(get_settings().home_chat_timeout_seconds or 22))
-    return max(4.0, min(8.0, total / 2 if total >= 8 else total))
+def _attempt_timeout_seconds(total: float | None = None) -> float:
+    budget = max(
+        0.01,
+        float(
+            total
+            if total is not None
+            else (get_settings().home_chat_timeout_seconds or 40)
+        ),
+    )
+    # An 8s cap discarded slow-but-valid free replies and surfaced the busy guide.
+    return max(4.0, min(budget, max(12.0, budget - 4.0)))
 
 
 async def _openrouter_request(method: str, path: str, json_body: dict[str, Any] | None = None) -> tuple[int, Any]:
@@ -429,12 +437,21 @@ async def _complete_home_chat(
     mode: str = "chat",
     lang: str = "en",
     session_model: str | None = None,
+    timeout_seconds: float | None = None,
 ) -> HomeChatResult:
     settings = get_settings()
     if not settings.home_chat_enabled:
         raise HomeChatError("DISABLED", 503)
     if not (settings.openrouter_api_key or "").strip():
         raise HomeChatError("NOT_CONFIGURED", 503)
+    budget = max(
+        0.01,
+        float(
+            timeout_seconds
+            if timeout_seconds is not None
+            else (settings.home_chat_timeout_seconds or 40)
+        ),
+    )
 
     wired = build_messages(messages=messages, mode=mode, lang=lang)
     if len(wired) < 2:
@@ -455,7 +472,7 @@ async def _complete_home_chat(
     saw_rate_limit = False
     index = 0
     lookup_done = False
-    attempt_timeout = _attempt_timeout_seconds()
+    attempt_timeout = _attempt_timeout_seconds(budget)
     while index < len(candidates) and index < _MAX_CANDIDATES:
         model = candidates[index]
         body = {
@@ -676,15 +693,28 @@ def run_home_lookup(action: dict[str, Any]) -> dict[str, Any]:
 async def complete_home_chat(
     *, messages: list[HomeChatMessageIn] | list[dict[str, str]],
     mode: str = "chat", lang: str = "en", session_model: str | None = None,
+    timeout_seconds: float | None = None,
 ) -> HomeChatResult:
     """One deadline covers selection, fallbacks and the optional lookup continuation."""
     fact = site_fact_reply(messages=messages, lang=lang)
     if fact is not None:
         return fact
+    budget = max(
+        0.01,
+        float(
+            timeout_seconds
+            if timeout_seconds is not None
+            else (get_settings().home_chat_timeout_seconds or 40)
+        ),
+    )
     try:
-        with anyio.fail_after(max(0.01, float(get_settings().home_chat_timeout_seconds))):
+        with anyio.fail_after(budget):
             return await _complete_home_chat(
-                messages=messages, mode=mode, lang=lang, session_model=session_model,
+                messages=messages,
+                mode=mode,
+                lang=lang,
+                session_model=session_model,
+                timeout_seconds=budget,
             )
     except TimeoutError:
         log.warning("home_chat deadline exceeded; using local guide")
