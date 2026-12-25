@@ -18,6 +18,8 @@ export const paid = {
     "paid": "Paid",
     "refunded": "Refunded",
     "quoteFailed": "Quote unavailable or offer terms changed. No order was submitted. Refresh the catalog and confirm again.",
+    "submissionUncertain": "Submission not confirmed. Do not retry until this order is found.",
+    "checkSubmission": "Check submitted order",
     "retry": "Check your orders before retrying.",
     "open": "Open orders"
   },
@@ -40,6 +42,8 @@ export const paid = {
     "paid": "Оплачено",
     "refunded": "Возврат",
     "quoteFailed": "Расчёт недоступен или условия предложения изменились. Заказ не отправлен. Обновите каталог и подтвердите снова.",
+    "submissionUncertain": "Отправка не подтверждена. Не повторяйте заказ, пока он не найден.",
+    "checkSubmission": "Проверить отправленный заказ",
     "retry": "Перед повтором проверьте свои заказы.",
     "open": "К заказам"
   },
@@ -62,6 +66,8 @@ export const paid = {
     "paid": "Оплачено",
     "refunded": "Повернено",
     "quoteFailed": "Розрахунок недоступний або умови пропозиції змінилися. Замовлення не надіслано. Оновіть каталог та підтвердьте знову.",
+    "submissionUncertain": "Надсилання не підтверджено. Не повторюйте замовлення, доки його не знайдено.",
+    "checkSubmission": "Перевірити надіслане замовлення",
     "retry": "Перед повтором перевірте замовлення.",
     "open": "До замовлень"
   },
@@ -84,6 +90,8 @@ export const paid = {
     "paid": "Bezahlt",
     "refunded": "Erstattet",
     "quoteFailed": "Kalkulation nicht verfügbar oder Angebotsbedingungen geändert. Kein Auftrag gesendet. Katalog aktualisieren und erneut bestätigen.",
+    "submissionUncertain": "Übermittlung nicht bestätigt. Nicht erneut bestellen, bis der Auftrag gefunden wurde.",
+    "checkSubmission": "Gesendeten Auftrag prüfen",
     "retry": "Vor erneutem Versuch Aufträge prüfen.",
     "open": "Zu den Aufträgen"
   },
@@ -106,6 +114,8 @@ export const paid = {
     "paid": "已付款",
     "refunded": "已退款",
     "quoteFailed": "報價無法使用或方案條件已變更。訂單尚未送出。請重新整理目錄並再次確認。",
+    "submissionUncertain": "送出尚未確認。找到該訂單前請勿重試。",
+    "checkSubmission": "檢查已送出的訂單",
     "retry": "重試前請確認訂單。",
     "open": "前往訂單"
   }
