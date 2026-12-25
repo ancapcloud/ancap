@@ -721,7 +721,7 @@ test("guest can open computer setup and sign in to order", async ({ page }) => {
   await expect(page.locator("#compute")).toBeVisible();
   await expect(page.locator("#compute").getByRole("heading", { name: "Connect a computer", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in for the one-command install" })).toHaveAttribute("href", "/login?next=%2Fcomputer-help");
-  await expect(page.getByRole("link", { name: "Get the free install command" })).toHaveAttribute("href", "/computer-help");
+  await expect(page.locator("#compute").getByRole("link", { name: "Get the free install command" })).toHaveAttribute("href", "/computer-help");
   await expect(page.locator("#compute").getByRole("link", { name: "Connect and earn" })).toHaveAttribute("href", "/connect-earn");
   await expect(page.getByRole("link", { name: "Download ancap-master.zip" })).not.toBeVisible();
   await expect(page.locator("#recipes")).toContainText("Краткое содержание текста");
@@ -748,7 +748,7 @@ test("computer connection is shown before the seller key form", async ({ page })
   const offers = page.getByRole("heading", { name: "My offers" });
   await expect(compute).toBeVisible();
   await expect(page.getByRole("link", { name: "Connect a computer", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Get the free install command" })).toHaveAttribute("href", "/computer-help");
+  await expect(page.locator("#compute").getByRole("link", { name: "Get the free install command" })).toHaveAttribute("href", "/computer-help");
   await expect(page.locator("#compute").getByRole("link", { name: "Connect and earn" }).first()).toHaveAttribute("href", "/connect-earn");
   await expect(page.getByRole("link", { name: "Download ancap-master.zip" })).not.toBeVisible();
   await expect(offers).toBeVisible();

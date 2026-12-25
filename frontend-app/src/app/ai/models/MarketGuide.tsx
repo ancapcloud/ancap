@@ -163,7 +163,7 @@ export function SellerGuide({signed}: {signed:boolean}) {
       <p className="mt-3 max-w-3xl leading-7">{buyHelp[lang].body}</p>
     </details>
     <p className="mt-5 border-t border-[var(--border)] pt-5 text-sm">
-      <Link href="/computer-help" className="underline">{lang==="ru"?"Получить бесплатную команду":lang==="de"?"Kostenlosen Installationsbefehl holen":lang==="uk"?"Отримати безкоштовну команду":lang==="zh-Hant"?"取得免費安裝指令":"Get the free install command"}</Link>
+      <Link href="/computer-help" className="underline">{lang==="ru"?"Открыть помощь с компьютером":lang==="de"?"Computerhilfe öffnen":lang==="uk"?"Відкрити допомогу з комп’ютером":lang==="zh-Hant"?"開啟電腦協助":"Open computer help"}</Link>
       {" · "}
       <Link href="/connect-earn" className="underline">{lang==="ru"?"Подключить и заработать":lang==="de"?"Verbinden und verdienen":lang==="uk"?"Підключити і заробити":lang==="zh-Hant"?"連接並賺取":"Connect and earn"}</Link>
     </p>

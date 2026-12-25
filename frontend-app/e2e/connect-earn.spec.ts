@@ -30,8 +30,8 @@ test("guest can open connect-earn and see honest rates", async ({ page }) => {
   await expect(page.getByText("Public chat stays free")).toBeVisible();
   await expect(page.getByText("Being online does not pay ACP")).toBeVisible();
   await expect(page.getByText("does not promise a monthly income")).toBeVisible();
-  await expect(page.getByRole("link", { name: "User Agreement" })).toHaveAttribute("href", "/legal/terms");
-  await expect(page.getByRole("link", { name: "Node reward terms" })).toHaveAttribute("href", "/legal/terms");
+  await expect(page.getByRole("main").getByRole("link", { name: "User Agreement" })).toHaveAttribute("href", "/legal/terms");
+  await expect(page.getByRole("main").getByRole("link", { name: "Node reward terms" })).toHaveAttribute("href", "/legal/terms");
   await expect(page.getByRole("link", { name: "Sign in to get the setup command" })).toHaveAttribute("href", "/login?next=/connect-earn");
   await expect(page.getByText("Estimated reward")).toHaveCount(0);
 });
