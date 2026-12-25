@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
+import { downloadWorkflowJson } from "@/lib/workflowOps";
 import { aiMarket } from "@/locales/aiMarket";
 import { paid } from "./paid";
 import { workflowText } from "./workflowText";
@@ -10,13 +11,13 @@ import { Attachment, models } from "./ComputeTools";
 
 type Offer = { id: string; model: string; price_eur: string };
 type Evidence = Offer & { rating: number | null; latency_ms: number | null; paid: number; refunded: number };
-type Plan = { offers: Evidence[]; original_offers: Evidence[]; initial_price_eur: string; price_eur: string; saving_acp: string };
+type Plan = { offers: Evidence[]; original_offers: Evidence[]; initial_price_eur: string; price_eur: string; saving_acp: string; received_at: string; priority: string };
 const comparisonCopy = {
-  en: { before: "Before", after: "Suggested", aiOnly: "Model calls only", probe: "Probe", sample: "paid / refunded", note: "Probe latency is not task duration. Counts and rate describe supplier order history, not model accuracy or guaranteed quality. No calls or purchases made by this comparison.", stale: "Offer price or model changed. Refresh the catalog and compare again." },
-  ru: { before: "До", after: "Предложение", aiOnly: "Только вызовы моделей", probe: "Проверка", sample: "оплачено / возвращено", note: "Время проверки не равно времени выполнения задачи. Число и доля заказов описывают историю поставщика, а не точность модели или гарантию качества. Сравнение не запускает модели и не создаёт заказы.", stale: "Цена или модель предложения изменилась. Обновите каталог и сравните снова." },
-  uk: { before: "До", after: "Пропозиція", aiOnly: "Лише виклики моделей", probe: "Перевірка", sample: "оплачено / повернено", note: "Час перевірки не дорівнює часу завдання. Кількість і частка замовлень описують історію постачальника, а не точність моделі чи гарантію якості. Порівняння не запускає моделі й не створює замовлень.", stale: "Ціна або модель змінилася. Оновіть каталог та порівняйте знову." },
-  de: { before: "Vorher", after: "Vorschlag", aiOnly: "Nur Modellaufrufe", probe: "Prüflatenz", sample: "bezahlt / erstattet", note: "Prüflatenz ist nicht die Auftragsdauer. Anzahl und Quote beschreiben die Anbieterhistorie, nicht Modellgenauigkeit oder garantierte Qualität. Der Vergleich startet keine Modelle oder Käufe.", stale: "Preis oder Modell hat sich geändert. Katalog aktualisieren und erneut vergleichen." },
-  "zh-Hant": { before: "原方案", after: "建議方案", aiOnly: "僅模型呼叫", probe: "測試延遲", sample: "已付款 / 已退款", note: "測試延遲不是任務耗時。數量和比率反映供應商的訂單歷史，而非模型準確度或品質保證。比較不會呼叫模型或建立訂單。", stale: "方案價格或模型已變更。請重新整理目錄並再次比較。" },
+  en: { download: "Download comparison evidence", before: "Before", after: "Suggested", aiOnly: "Model calls only", probe: "Probe", sample: "paid / refunded", note: "Probe latency is not task duration. Counts and rate describe supplier order history, not model accuracy or guaranteed quality. No calls or purchases made by this comparison.", stale: "Offer price or model changed. Refresh the catalog and compare again." },
+  ru: { download: "Скачать данные сравнения", before: "До", after: "Предложение", aiOnly: "Только вызовы моделей", probe: "Проверка", sample: "оплачено / возвращено", note: "Время проверки не равно времени выполнения задачи. Число и доля заказов описывают историю поставщика, а не точность модели или гарантию качества. Сравнение не запускает модели и не создаёт заказы.", stale: "Цена или модель предложения изменилась. Обновите каталог и сравните снова." },
+  uk: { download: "Завантажити дані порівняння", before: "До", after: "Пропозиція", aiOnly: "Лише виклики моделей", probe: "Перевірка", sample: "оплачено / повернено", note: "Час перевірки не дорівнює часу завдання. Кількість і частка замовлень описують історію постачальника, а не точність моделі чи гарантію якості. Порівняння не запускає моделі й не створює замовлень.", stale: "Ціна або модель змінилася. Оновіть каталог та порівняйте знову." },
+  de: { download: "Vergleichsdaten herunterladen", before: "Vorher", after: "Vorschlag", aiOnly: "Nur Modellaufrufe", probe: "Prüflatenz", sample: "bezahlt / erstattet", note: "Prüflatenz ist nicht die Auftragsdauer. Anzahl und Quote beschreiben die Anbieterhistorie, nicht Modellgenauigkeit oder garantierte Qualität. Der Vergleich startet keine Modelle oder Käufe.", stale: "Preis oder Modell hat sich geändert. Katalog aktualisieren und erneut vergleichen." },
+  "zh-Hant": { download: "下載比較資料", before: "原方案", after: "建議方案", aiOnly: "僅模型呼叫", probe: "測試延遲", sample: "已付款 / 已退款", note: "測試延遲不是任務耗時。數量和比率反映供應商的訂單歷史，而非模型準確度或品質保證。比較不會呼叫模型或建立訂單。", stale: "方案價格或模型已變更。請重新整理目錄並再次比較。" },
 } as const;
 
 const field = "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2";
@@ -43,7 +44,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
       if(!Array.isArray(data?.offers)||data.offers.length!==steps.length
         ||!Array.isArray(data.original_offers)||data.original_offers.length!==steps.length
         ||data.original_offers.some((o:Evidence,i:number)=>o.id!==steps[i].offer_id))throw Error();
-      setPlan(data);
+      setPlan({...data,priority,received_at:new Date().toISOString()});
     }catch{setError(true)}finally{setBusy(false)}
   }
   const [mode,setMode]=useState("sequential");
@@ -93,6 +94,35 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
     plan.offers.some((o,i)=>o.model!==plan.original_offers[i].model ||
       (offers.some(a=>a.id===o.id) && !sameOffer(offers.find(a=>a.id===o.id),o)))
   );
+  function downloadComparison() {
+    if (!plan) return;
+    // Do not export workflow instructions, account data, provider credentials,
+    // attached results, or opaque additional fields from the API.
+    const evidence = (o: Evidence) => ({
+      offer_id:o.id, model:o.model, price_eur:o.price_eur,
+      probe_latency_ms:o.latency_ms, paid_order_rate_pct:o.rating,
+      paid_orders:o.paid, refunded_orders:o.refunded,
+    });
+    downloadWorkflowJson("ancap-optimizer-comparison-v1.json", {
+      schema:"ancap.optimizer-comparison.v1",
+      received_at_client_utc:plan.received_at,
+      priority:plan.priority,
+      scope:"model_calls_only",
+      catalog_comparison:stalePlan?"observed_conflict":"no_observed_conflict",
+      before_eur:plan.initial_price_eur,
+      suggested_eur:plan.price_eur,
+      suggested_saving_acp:plan.saving_acp,
+      steps:plan.offers.map((o,i)=>({
+        position:i+1, before:evidence(plan.original_offers[i]), suggested:evidence(o),
+      })),
+      limitations:[
+        "Captured recommendation, not an accepted quote or reserved capacity.",
+        "Client timestamp; catalog status only compares offers visible to this builder.",
+        "Probe latency is not task duration; paid/refunded counts and rate describe supplier history, not model accuracy.",
+        "No full candidate inventory, provider invoice costs, recipe fees or Compute costs included.",
+      ],
+    });
+  }
   function evidenceLine(o: Evidence) {
     return `${o.model} · ${o.id} · €${o.price_eur} · ${compareText.probe}: ${o.latency_ms==null?"—":o.latency_ms+" ms"} · ${o.rating==null?"—":o.rating+"%"} · ${o.paid}/${o.refunded} ${compareText.sample}`;
   }
@@ -232,6 +262,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
           </div>)}
           <p>{ru?"Экономия":"Savings"} · {plan.saving_acp} ACP</p>
           <p>{compareText.note}</p>
+          <button type="button" onClick={downloadComparison}>{compareText.download}</button>
           {stalePlan&&<p role="status">{compareText.stale}</p>}
           <button type="button" disabled={stalePlan} onClick={()=>{
             if(stalePlan)return;
