@@ -317,9 +317,11 @@ test("node owner can register, review telemetry and revoke", async ({page})=>{
   await expect(page.getByText("Consent recorded. You can register a node.")).toBeVisible();
   await page.getByLabel("Node name").fill("Desktop");
   await page.getByRole("button",{name:"Register",exact:true}).click();
-  await expect(page.getByText(/ANCAP_NODE_TOKEN=one-time-secret/)).toBeVisible();
-  await page.getByRole("button",{name:"Hide",exact:true}).click();
+  await expect(page.getByText(/ANCAP_NODE_TOKEN/)).toHaveCount(0);
   await expect(page.getByText(/one-time-secret/)).toHaveCount(0);
+  await expect(page.getByText(/token stays only on this computer/)).toBeVisible();
+  await page.getByRole("button",{name:"Hide",exact:true}).click();
+  await expect(page.getByText(/token stays only on this computer/)).toHaveCount(0);
   await expect(page.getByText("GPU · No signal")).toBeVisible();
   await expect(page.getByText(/Estimated reward · 0.95 ACP/)).toBeVisible();
   await page.getByRole("button",{name:"Queue public sample"}).click();
@@ -763,8 +765,10 @@ test("guest can open computer setup and sign in to order", async ({ page }) => {
   await expect(page).toHaveURL(/#compute$/);
   await expect(page.locator("#compute")).toBeVisible();
   await expect(page.locator("#compute").getByRole("heading", { name: "Connect a computer", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Sign in to register a computer" })).toHaveAttribute("href", "/login?next=%2Fai%2Fmodels%23compute");
-  await expect(page.getByRole("link", { name: "Download ancap-master.zip" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in for the one-command install" })).toHaveAttribute("href", "/login?next=%2Fcomputer-help");
+  await expect(page.locator("#compute").getByRole("link", { name: "Get the free install command" })).toHaveAttribute("href", "/computer-help");
+  await expect(page.locator("#compute").getByRole("link", { name: "Connect and earn" })).toHaveAttribute("href", "/connect-earn");
+  await expect(page.getByRole("link", { name: "Download ancap-master.zip" })).not.toBeVisible();
   await expect(page.locator("#recipes")).toContainText("Краткое содержание текста");
   await expect(page.locator("#recipes")).toContainText("Вставьте статью");
   await expect(page.getByRole("link", { name: "Sign in to run this workflow" })).toHaveAttribute("href", "/login?next=%2Fai%2Fmodels%23recipes");
@@ -789,7 +793,9 @@ test("computer connection is shown before the seller key form", async ({ page })
   const offers = page.getByRole("heading", { name: "My offers" });
   await expect(compute).toBeVisible();
   await expect(page.getByRole("link", { name: "Connect a computer", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Download ancap-master.zip" }).first()).toBeVisible();
+  await expect(page.locator("#compute").getByRole("link", { name: "Get the free install command" })).toHaveAttribute("href", "/computer-help");
+  await expect(page.locator("#compute").getByRole("link", { name: "Connect and earn" }).first()).toHaveAttribute("href", "/connect-earn");
+  await expect(page.getByRole("link", { name: "Download ancap-master.zip" })).not.toBeVisible();
   await expect(offers).toBeVisible();
   const computeBox = await compute.boundingBox();
   const offersBox = await offers.boundingBox();

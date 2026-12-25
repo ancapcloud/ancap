@@ -89,7 +89,7 @@ def test_catalog_is_free_and_reports_earn_blockers(client):
     assert any("Python" in item for item in body["installs"])
     assert any("consent" in item.lower() for item in body["installs"])
     earn = body["earn"]
-    assert earn["connect_path"] == "/ai/models"
+    assert earn["connect_path"] == "/computer-help"
     assert earn["register_endpoint"] == "/v1/compute/nodes"
     assert earn["consent_required"] is True
     assert earn["consent_endpoint"] == "/v1/compute/node-consent"

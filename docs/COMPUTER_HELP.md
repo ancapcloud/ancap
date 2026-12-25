@@ -36,6 +36,9 @@ network, or change the owner system.
 
 `/connect-earn` already offers a later one-command setup after recorded
 consent. `/computer-help` keeps the join, pause, and connect-earn controls.
+The catalog `connect_path` is `/computer-help`. Guest `/ai/models` points to
+that one-command path and `/connect-earn`. The older archive path is a
+fallback, not the only way to connect.
 
 Offering paid marketplace work requires `FF_COMPUTE_ORDERS`. Paid AI workflow
 calls require `FF_AI_PAID_CALLS`. Both flags default to false. Computer help

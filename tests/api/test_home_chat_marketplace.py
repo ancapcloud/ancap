@@ -502,7 +502,9 @@ def test_marketplace_prompt_asks_local_model_for_a_normal_answer():
     assert '{"tool":"platform_guide"}' not in prompt
     assert "Reply with a normal visitor answer only" in prompt
     assert "Read-only catalog notes" in prompt
-    assert len(prompt) <= 2000
+    assert "/computer-help" in prompt
+    assert "/connect-earn" in prompt
+    assert len(prompt) <= 2800
 
 
 def test_marketplace_normal_answer_uses_one_model_call(client, monkeypatch):

@@ -8,6 +8,11 @@ describe("connect and earn page", () => {
   const help = readFileSync(resolve(__dirname, "../computer-help/page.tsx"), "utf8");
   const models = readFileSync(resolve(__dirname, "../ai/models/ComputeNodes.tsx"), "utf8");
   const cabinet = readFileSync(resolve(__dirname, "../dashboard/CabinetConnections.tsx"), "utf8");
+  const nav = readFileSync(resolve(__dirname, "../../components/Navigation.tsx"), "utf8");
+  const footer = readFileSync(resolve(__dirname, "../../components/WorkflowPresentation.tsx"), "utf8");
+  const llms = readFileSync(resolve(__dirname, "../llms.txt/route.ts"), "utf8");
+  const terms = readFileSync(resolve(__dirname, "../../locales/legal.ts"), "utf8");
+  const hub = readFileSync(resolve(__dirname, "../ai/page.tsx"), "utf8");
 
   it("shows honest rates, recorded earnings, consent, and one command", () => {
     expect(page).toContain("/connect-earn/me");
@@ -24,5 +29,12 @@ describe("connect and earn page", () => {
     expect(help).toContain('href="/connect-earn"');
     expect(models).toContain('href="/connect-earn"');
     expect(cabinet).toContain('href="/connect-earn"');
+    expect(nav).toContain('href: "/connect-earn"');
+    expect(footer).toContain('href="/connect-earn"');
+    expect(llms).toContain("/connect-earn");
+    expect(llms).toContain("/ai/models");
+    expect(terms).toContain("/connect-earn");
+    expect(hub).toContain('"/connect-earn"');
+    expect(hub).toContain('"/computer-help"');
   });
 });

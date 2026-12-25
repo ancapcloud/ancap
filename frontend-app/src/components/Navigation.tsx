@@ -44,6 +44,7 @@ const explorePublicGroups: NavGroup[] = [
   { titleKey: "positioning.platform", items: [
     { label: "Pricing", href: "/pricing", i18nKey: "nav.pricing" },
     { label: "Computer help", href: "/computer-help" },
+    { label: "Connect and earn", href: "/connect-earn" },
     { label: "Free snapshot", href: "/token-snapshot", i18nKey: "nav.freeSnapshot" },
     { label: "MCP", href: "/mcp" },
     { label: "ACP", href: "/acp" },

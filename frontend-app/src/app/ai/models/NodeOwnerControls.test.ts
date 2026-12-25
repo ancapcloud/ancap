@@ -25,5 +25,8 @@ describe("node join pause ceiling and leave", () => {
     expect(nodes).toContain("NodeSafetyNote");
     expect(cabinet).toContain("NodeJoinPanel");
     expect(help).toContain("NodeJoinPanel");
+    expect(controls).not.toContain("ANCAP_NODE_TOKEN");
+    expect(nodes).not.toContain("ANCAP_NODE_TOKEN");
+    expect(controls).toContain("token stays only on this computer");
   });
 });

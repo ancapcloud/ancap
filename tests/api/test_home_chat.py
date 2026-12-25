@@ -131,6 +131,9 @@ def test_build_messages_uses_language_and_hides_secrets():
     assert "Russian" in wired[0]["content"]
     assert "ANCAP" in wired[0]["content"]
     assert "User Safety" in wired[0]["content"]
+    assert "Computer help is free" in wired[0]["content"]
+    assert "/computer-help" in wired[0]["content"]
+    assert "/connect-earn" in wired[0]["content"]
     assert "sk-or-" not in wired[0]["content"]
     assert wired[-1] == {"role": "user", "content": "Привет"}
 
@@ -293,6 +296,36 @@ def test_refuses_off_host_base_url(monkeypatch):
     anyio.run(_run)
 
 
+def test_computer_help_question_is_answered_from_site_facts(client, monkeypatch):
+    from app.config import get_settings
+
+    clear_rate_limit_state()
+    client.cookies.delete("ancap_guest_chat")
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "test-key")
+
+    async def boom_marketplace(*args: object, **kwargs: object):
+        raise AssertionError("marketplace should not answer a computer-help fact question")
+
+    async def boom_complete(**kwargs: object):
+        raise AssertionError("openrouter should not answer a computer-help fact question")
+
+    monkeypatch.setattr("app.api.routers.home_chat.answer_with_marketplace", boom_marketplace)
+    monkeypatch.setattr("app.api.routers.home_chat.complete_home_chat", boom_complete)
+    response = client.post(
+        "/v1/home-chat/messages",
+        headers={"Authorization": "", "X-Forwarded-For": f"help-{uuid4().hex}"},
+        json={"messages": [{"role": "user", "content": "Is computer help free?"}], "lang": "en"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "Computer help is free" in body["reply"]
+    assert "/computer-help" in body["reply"]
+    assert "/connect-earn" in body["reply"]
+    assert body["model"] == "ancap/guide"
+    clear_rate_limit_state()
+
+
 def test_missing_fallback_is_503_when_marketplace_unavailable(client, monkeypatch):
     from app.config import get_settings
 
@@ -396,6 +429,17 @@ def test_lookup_allowlist_and_catalog(monkeypatch):
     assert all(item['currency'] == 'EUR' and item['url'].startswith('/ai/run/') for item in result['items'])
     assert _message_text({'choices': {'bad': True}}) == ''
     assert _message_text({'choices': [{'message': 'bad'}]}) == ''
+    from app.services.home_chat import site_fact_reply
+    guide = run_home_lookup({'tool': 'platform_guide'})
+    assert guide['computer_help'].startswith('Free')
+    assert '/computer-help' in guide['computer_help']
+    assert '/connect-earn' in guide['connect_earn']
+    fact = site_fact_reply(messages=[{'role': 'user', 'content': 'Is computer help free?'}], lang='en')
+    assert fact is not None
+    assert 'Computer help is free' in fact.reply
+    assert '/computer-help' in fact.reply
+    assert '/connect-earn' in fact.reply
+    assert site_fact_reply(messages=[{'role': 'user', 'content': 'What is ANCAP?'}], lang='en') is None
 
 
 def test_repeated_lookup_is_bounded(monkeypatch):
@@ -462,4 +506,5 @@ def test_upstream_rate_limit_uses_local_guide(monkeypatch):
     assert result.model == "ancap/guide"
     assert result.label == "ANCAP guide"
     assert "/ai/workflows" in result.reply
+    assert "/computer-help" in result.reply
     clear_home_chat_state()

@@ -132,7 +132,7 @@ def earning_status() -> dict[str, Any]:
             "That flag is separate from compute-node earning and was left unchanged."
         )
     return {
-        "connect_path": "/ai/models",
+        "connect_path": "/computer-help",
         "register_endpoint": "/v1/compute/nodes",
         "consent_required": True,
         "consent_endpoint": "/v1/compute/node-consent",

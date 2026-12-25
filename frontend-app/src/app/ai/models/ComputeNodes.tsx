@@ -115,11 +115,8 @@ export function ComputeNodes() {
       <button className={button} type="button" onClick={()=>{setError(false);refresh(n=>n+1);}}>{c.refresh}</button>
     </form>
     {secret && <div className="my-4 grid gap-2 rounded-xl bg-[var(--card)] p-4">
-      <strong>{t[7]}</strong>
-      <code className="break-all">ANCAP_NODE_ID={secret.id}</code>
-      <code className="break-all">ANCAP_NODE_TOKEN={secret.token}</code>
-      <code className="break-all">ANCAP_API={window.location.origin}</code>
-      <code>python -m scripts.compute_agent</code>
+      <p>{lang==="ru"?"Узел зарегистрирован. Токен остаётся только на этом компьютере и здесь не показывается. Используйте одну команду на /computer-help.":lang==="de"?"Knoten registriert. Das Token bleibt nur auf diesem Computer und wird hier nicht gezeigt. Nutzen Sie den einen Befehl auf /computer-help.":lang==="uk"?"Вузол зареєстровано. Токен лишається лише на цьому комп’ютері і тут не показується. Скористайтеся однією командою на /computer-help.":lang==="zh-Hant"?"節點已註冊。權杖只留在這台電腦上，此處不顯示。請使用 /computer-help 的一條指令。":"Node registered. The token stays only on this computer and is not shown here. Use the one command on /computer-help."}</p>
+      <Link href="/computer-help" className="underline">{lang==="ru"?"Помощь с компьютером":lang==="de"?"Computerhilfe":lang==="uk"?"Допомога з комп’ютером":lang==="zh-Hant"?"電腦協助":"Computer help"}</Link>
       <button className={button} onClick={()=>setSecret(null)}>{t[8]}</button>
     </div>}
     {error && <p role="alert">{c.error}</p>}

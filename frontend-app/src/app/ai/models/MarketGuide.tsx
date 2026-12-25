@@ -131,7 +131,7 @@ export function GuestCompute() {
     <h2 className="text-2xl font-semibold tracking-tight">{c.computeGuestTitle}</h2>
     <p className="mt-2 text-sm leading-6 text-[var(--text-muted)]">{c.computeGuestLead}</p>
     <ConnectComputer />
-    <Link className="mt-4 inline-block rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950" href="/login?next=%2Fai%2Fmodels%23compute">{c.computeSignIn}</Link>
+    <Link className="mt-4 inline-block rounded-xl bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950" href="/login?next=%2Fcomputer-help">{c.computeSignIn}</Link>
   </section>;
 }
 
@@ -162,8 +162,10 @@ export function SellerGuide({signed}: {signed:boolean}) {
       <summary className="cursor-pointer font-semibold">{buyHelp[lang].title}</summary>
       <p className="mt-3 max-w-3xl leading-7">{buyHelp[lang].body}</p>
     </details>
-    <div className="mt-5 border-t border-[var(--border)] pt-5">
-      <ConnectComputer/>
-    </div>
+    <p className="mt-5 border-t border-[var(--border)] pt-5 text-sm">
+      <Link href="/computer-help" className="underline">{lang==="ru"?"Открыть помощь с компьютером":lang==="de"?"Computerhilfe öffnen":lang==="uk"?"Відкрити допомогу з комп’ютером":lang==="zh-Hant"?"開啟電腦協助":"Open computer help"}</Link>
+      {" · "}
+      <Link href="/connect-earn" className="underline">{lang==="ru"?"Подключить и заработать":lang==="de"?"Verbinden und verdienen":lang==="uk"?"Підключити і заробити":lang==="zh-Hant"?"連接並賺取":"Connect and earn"}</Link>
+    </p>
   </section>;
 }

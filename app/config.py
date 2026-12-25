@@ -548,7 +548,7 @@ class Settings(BaseSettings):
     openrouter_site_url: str = "https://ancap.cloud"
     openrouter_app_name: str = "ANCAP"
     home_chat_enabled: bool = True
-    home_chat_timeout_seconds: int = 55
+    home_chat_timeout_seconds: int = 22
     home_chat_max_tokens: int = 700
     home_chat_ip_limit: int = 1000
     home_chat_ip_window_seconds: int = 86400
