@@ -45,12 +45,19 @@ class QuoteRequest(DraftEstimateRequest):
     request_id: UUID
 
 
+class QuoteOfferTerm(BaseModel):
+    id: UUID
+    model: str
+    price_eur: Decimal
+
+
 class SavedQuote(QuoteRequest):
     id: UUID
     created_at: datetime
     expires_at: datetime
     status: Literal["current", "expired", "unavailable", "changed"]
     estimate: DraftEstimate
+    offer_terms: list[QuoteOfferTerm]
 
 
 class OrderView(BaseModel):

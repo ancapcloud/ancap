@@ -21,7 +21,7 @@ test("Studio queues only confirmed text instructions and displays the buyer resu
     if(path.endsWith("/workflow-store/templates")) return ok({items:[{slug:"token-listing-pack",title:"Listing pack",price:{amount:"10",currency:"ACP"}}]});
     if(path.endsWith("/workflow-ops")) return ok({user_id:owner,projects:[project],connections:[],automations:[],runs:[]});
     if(path.endsWith("/ai-models")) return ok(["alpha","beta"].map(id=>({id,model:"text",paid_available:true,price_eur:"0.15"})));
-    if(path.endsWith("/ai-models/quotes")) return ok({id:"order",status:"current",estimate:{charge_acp:"30.00"}});
+    if(path.endsWith("/ai-models/quotes")) return ok({id:"order",status:"current",estimate:{charge_acp:"30.00"},offer_terms:["alpha","beta"].map(id=>({id,model:"text",price_eur:"0.15"}))});
     if(path.endsWith("/compute/orders")) return ok({items:[{id:"result-id",status:"paid",operation:"lengths",counts:{4:3}}]});
     if(path.endsWith("/order/workflow")){
       const body=route.request().postDataJSON();
