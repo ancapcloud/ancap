@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import re
 import struct
 
 MODEL_LAYERS = {
@@ -25,6 +26,10 @@ EMBED_RAM_MB = {
     "qwen2.5:1.5b": 192,
     "ancap-tiny": 0,
 }
+
+
+def valid_model_digest(value) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", value) is not None
 
 
 def layer_count(model: str | None) -> int:
@@ -193,6 +198,7 @@ def shard_job(
     activation: str | None = None,
     token: int | None = None,
     max_tokens: int = 48,
+    model_digest: str | None = None,
 ) -> dict:
     job = {
         "ancap": "shard",
@@ -203,6 +209,8 @@ def shard_job(
         "phase": phase,
         "max_tokens": int(max_tokens),
     }
+    if model_digest is not None:
+        job["model_digest"] = model_digest
     if prompt is not None:
         job["prompt"] = prompt
     if activation is not None:

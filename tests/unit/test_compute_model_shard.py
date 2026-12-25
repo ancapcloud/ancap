@@ -169,3 +169,23 @@ def test_malformed_terminal_reply_cannot_be_accepted_as_model_text():
 
         assert asyncio.run(run_sharded(_planned_three_shards(), "hello", exchange=exchange, failed=failed)) is None
         assert failed == ["c"]
+
+
+def test_trained_shard_plan_requires_and_transmits_digest():
+    planned = _planned_three_shards()
+    planned["model"] = "qwen2.5:3b"
+    calls = []
+
+    async def exchange(node, job):
+        calls.append((node, job))
+        if job["phase"] == "finish":
+            return {"text": "done"}
+        if node == "c":
+            return {"text": "answer", "token": 1, "done": True}
+        return {"activation": encode_activation([[1.0, 2.0]])}
+
+    assert asyncio.run(run_sharded(planned, "hello", exchange=exchange)) is None
+    assert calls == []
+    planned["model_digest"] = "sha256:" + "a" * 64
+    assert asyncio.run(run_sharded(planned, "hello", exchange=exchange)) == "answer"
+    assert all(job["model_digest"] == planned["model_digest"] for _, job in calls)

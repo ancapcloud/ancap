@@ -12,7 +12,7 @@ from app.services.compute_model_pool import (
 from app.services.compute_model_shard import assign_layers, layer_count
 
 
-def _node(key, ram_free, *, latency=10, cpu=10, routing_load=0, qwen=True, shard=True):
+def _node(key, ram_free, *, latency=10, cpu=10, routing_load=0, qwen=True, shard=True, digest="sha256:" + "a" * 64):
     used = 512
     return SimpleNamespace(
         id=key,
@@ -27,6 +27,7 @@ def _node(key, ram_free, *, latency=10, cpu=10, routing_load=0, qwen=True, shard
             "qwen": qwen,
             "qwen_cpu": False,
             "shard": shard,
+            "shard_digests": {"qwen2.5:3b": digest} if digest else {},
             "cpu_count": 4,
             "cpu_percent": cpu,
             "ram_total_mb": ram_free + used,
@@ -59,6 +60,7 @@ def test_underpowered_nodes_shard_one_model_when_combined_ram_is_enough():
     assert ram_need("qwen2.5:3b") == 3072
     planned = plan_from_nodes([first, second], "qwen2.5:3b")
     assert planned["mode"] == "sharded"
+    assert planned["model_digest"] == "sha256:" + "a" * 64
     assert planned["prefer_ping"] is True
     assert planned["combined_ram_mb"] >= planned["need_ram_mb"]
     assert [node.id for node in planned["nodes"]] == ["two", "one"]
@@ -119,3 +121,36 @@ def test_layer_assignment_covers_the_whole_model():
         covered = shard["layer_end"]
         assert shard["spare_ram_mb"] >= shard["need_ram_mb"]
     assert covered == 36
+
+
+def test_shards_require_same_valid_manifest_digest():
+    first = _node("a", 2200)
+    for digest in (None, "invalid", "sha256:" + "b" * 64):
+        assert plan_from_nodes([first, _node("b", 2200, digest=digest)], "qwen2.5:3b") is None
+    # A full local host does not need a shard identity.
+    assert plan_from_nodes([_node("single", 4096, digest=None)], "qwen2.5:3b")["mode"] == "single"
+
+
+def test_pool_chooses_feasible_matching_digest_not_mixed_ram():
+    wrong = _node("fast-incompatible", 2200, latency=1, digest="sha256:" + "b" * 64)
+    first = _node("a", 2200, latency=4)
+    second = _node("b", 2200, latency=5)
+    planned = plan_from_nodes([wrong, first, second], "qwen2.5:3b")
+    assert planned["mode"] == "sharded"
+    assert planned["model_digest"] == "sha256:" + "a" * 64
+    assert [node.id for node in planned["nodes"]] == ["a", "b"]
+    assert planned["combined_ram_mb"] == sum(spare_ram_mb(n) for n in planned["nodes"])
+
+
+def test_shard_heartbeat_digest_schema_is_optional_and_bounded():
+    import pytest
+    from pydantic import ValidationError
+    from app.schemas.compute import Metrics
+
+    metrics = dict(cpu_percent=10.0, cpu_count=4, ram_total_mb=4096, ram_used_mb=512)
+    digest = "sha256:" + "a" * 64
+    assert Metrics(**metrics).shard_digests == {}
+    assert Metrics(**metrics, shard=True, shard_digests={"qwen2.5:3b": digest}).shard_digests == {"qwen2.5:3b": digest}
+    for invalid in ({"qwen2.5:3b": "bad"}, {"unknown": digest}, {"qwen2.5:3b": True}):
+        with pytest.raises(ValidationError):
+            Metrics(**metrics, shard_digests=invalid)

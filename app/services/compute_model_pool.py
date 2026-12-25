@@ -19,7 +19,7 @@ from app.services.compute_clock import now
 from app.services.compute_consent import accepted_owner_ids
 from app.services.compute_dijkstra import delay_of, load_of, mark_assigned
 from app.services.compute_health_reserve import is_reserved, optional_allowed
-from app.services.compute_model_shard import activation_shape, assign_layers, layer_count, shard_job
+from app.services.compute_model_shard import activation_shape, assign_layers, layer_count, shard_job, valid_model_digest
 from app.services.compute_models import known
 from app.services.compute_owner import accepts_new_jobs, consume_job_slot
 
@@ -64,9 +64,16 @@ def reports_model(node, model: str | None) -> bool:
     return known(metrics, model)
 
 
+def reported_digest(node, model: str | None) -> str | None:
+    metrics = getattr(node, "metrics", None) or {}
+    digests = metrics.get("shard_digests")
+    value = digests.get(model) if isinstance(digests, dict) else None
+    return value if valid_model_digest(value) else None
+
+
 def shard_ready(node, model: str | None) -> bool:
     metrics = getattr(node, "metrics", None) or {}
-    if metrics.get("shard") is not True:
+    if metrics.get("shard") is not True or not reported_digest(node, model):
         return False
     return reports_model(node, model)
 
@@ -168,32 +175,32 @@ def plan_from_nodes(nodes, model: str, operation: str = "qwen") -> dict | None:
             "prefer_ping": True,
             "invented_capacity": False,
         }
-    holders = [
-        node
-        for node in sorted(nodes, key=select_key)
-        if contributes(node, model)
-    ][:MAX_POOL]
-    combined = 0
-    usable = []
-    for node in holders:
-        usable.append(node)
-        combined += spare_ram_mb(node)
-        if combined >= need and len(usable) >= 2:
-            shards = assign_layers(usable, model, need, spare_ram_mb)
-            if shards:
-                return {
-                    "mode": "sharded",
-                    "model": model,
-                    "need_ram_mb": need,
-                    "combined_ram_mb": combined,
-                    "nodes": [item["node"] for item in shards],
-                    "shards": shards,
-                    "prefer_ping": True,
-                    "invented_capacity": False,
-                    "layers": layer_count(model),
-                }
-        if len(usable) >= MAX_POOL:
-            break
+    # Do not combine spare RAM from different reported GGUF identities.
+    groups = {}
+    for node in sorted(nodes, key=select_key):
+        if contributes(node, model):
+            groups.setdefault(reported_digest(node, model), []).append(node)
+    for digest, holders in groups.items():
+        usable = []
+        combined = 0
+        for node in holders[:MAX_POOL]:
+            usable.append(node)
+            combined += spare_ram_mb(node)
+            if combined >= need and len(usable) >= 2:
+                shards = assign_layers(usable, model, need, spare_ram_mb)
+                if shards:
+                    return {
+                        "mode": "sharded",
+                        "model": model,
+                        "model_digest": digest,
+                        "need_ram_mb": need,
+                        "combined_ram_mb": sum(item["spare_ram_mb"] for item in shards),
+                        "nodes": [item["node"] for item in shards],
+                        "shards": shards,
+                        "prefer_ping": True,
+                        "invented_capacity": False,
+                        "layers": layer_count(model),
+                    }
     return None
 
 
@@ -229,6 +236,9 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
     send = exchange or _exchange_shard
     run_id = str(uuid4())
     model = planned["model"]
+    digest = planned.get("model_digest")
+    if model != "ancap-tiny" and not valid_model_digest(digest):
+        return None
     max_tokens = int(planned.get("max_tokens") or MAX_NEW_TOKENS)
     activation = None
     token = None
@@ -254,6 +264,7 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                         activation=None if first else activation,
                         token=token if first and phase == "decode" else None,
                         max_tokens=max_tokens,
+                        model_digest=digest,
                     )
                     result = await send(shard["node"], job)
                     if not isinstance(result, dict) or not result or result.get("failed"):
@@ -304,6 +315,7 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                         layer_start=shard["layer_start"],
                         layer_end=shard["layer_end"],
                         phase="finish",
+                        model_digest=digest,
                     ),
                 )
             except Exception:
