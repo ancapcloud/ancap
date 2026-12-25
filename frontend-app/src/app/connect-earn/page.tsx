@@ -11,17 +11,6 @@ import { NodeControls, NodeSafetyNote, type OwnerNode } from "@/app/ai/models/No
 import { apiFetch } from "@/lib/api";
 import { connectEarnByLang } from "@/locales/connectEarn";
 
-type Catalog = {
-  accounting_rate: string;
-  compute_owner_percent: number;
-  compute_fee_percent: number;
-  public_chat_free: boolean;
-  computer_help_free: boolean;
-  presence_pays_acp: boolean;
-  reserve_wait_pays_acp: boolean;
-  income_guaranteed: boolean;
-};
-
 type Offer = {
   id: string;
   model: string;
@@ -48,7 +37,6 @@ export default function ConnectEarnPage() {
   const { lang } = useLanguage();
   const text = connectEarnByLang[lang];
   const { isAuthenticated, isLoading } = useAuth();
-  const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [owner, setOwner] = useState<OwnerView | null>(null);
   const [error, setError] = useState("");
@@ -58,13 +46,9 @@ export default function ConnectEarnPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    Promise.all([
-      apiFetch("/connect-earn", { cache: "no-store", signal: controller.signal }),
-      apiFetch("/ai-models", { cache: "no-store", signal: controller.signal }),
-    ])
-      .then(([rates, models]) => {
+    apiFetch("/ai-models", { cache: "no-store", signal: controller.signal })
+      .then((models) => {
         if (controller.signal.aborted) return;
-        setCatalog(rates);
         setOffers(Array.isArray(models) ? models : []);
       })
       .catch((err) => {
@@ -109,22 +93,6 @@ export default function ConnectEarnPage() {
         <p className="mt-3 text-sm leading-7 text-white/72">{text.lead}</p>
         <p className="mt-3 text-sm leading-7 text-white/72">{text.oneSystem}</p>
         <p className="mt-3 text-sm leading-7 text-white/72">{text.depends}</p>
-
-        <section className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-sm leading-7">
-          <p>{catalog?.accounting_rate || text.rate}</p>
-          <p>{text.computeSplit}</p>
-          <p>{text.chatFree}</p>
-          <p>{text.helpFree}</p>
-          <p>{text.noPresence}</p>
-          <p>{text.noReserve}</p>
-          <p>{text.noGuarantee}</p>
-          <p>{text.filesSafe}</p>
-          <p className="mt-2">
-            <Link href="/legal/terms" className="underline">{text.terms}</Link>
-            {" · "}
-            <Link href="/legal/terms" className="underline">{text.rewardTerms}</Link>
-          </p>
-        </section>
 
         <section className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-sm">
           <h2 className="text-xl font-semibold">{text.marketplace}</h2>
