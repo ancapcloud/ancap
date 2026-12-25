@@ -5,6 +5,8 @@ import { connectEarnByLang } from "@/locales/connectEarn";
 
 describe("connect and earn page", () => {
   const page = readFileSync(resolve(__dirname, "page.tsx"), "utf8");
+  const phone = readFileSync(resolve(__dirname, "PhoneNodePanel.tsx"), "utf8");
+  const phoneLib = readFileSync(resolve(__dirname, "../../lib/phoneNode.ts"), "utf8");
   const help = readFileSync(resolve(__dirname, "../computer-help/page.tsx"), "utf8");
   const models = readFileSync(resolve(__dirname, "../ai/models/ComputeNodes.tsx"), "utf8");
   const cabinet = readFileSync(resolve(__dirname, "../dashboard/CabinetConnections.tsx"), "utf8");
@@ -20,6 +22,14 @@ describe("connect and earn page", () => {
     expect(page).toContain("/connect-earn/me");
     expect(page).toContain("NodeConsent");
     expect(page).toContain("NodeControls");
+    expect(page).toContain("PhoneNodePanel");
+    expect(phone).toContain("/phone-node/join");
+    expect(phone).toContain("refreshKey");
+    expect(page).toContain("refreshKey={version + consentTick}");
+    expect(phoneLib).toContain("ancap.phoneNode");
+    expect(phone).not.toContain("ANCAP_NODE_TOKEN");
+    expect(connectEarnByLang.en.phoneNoDesktopCommand).toContain("Windows, Linux, or macOS");
+    expect(connectEarnByLang.en.phoneNoLocalModel).toContain("does not run a local model");
     expect(page).toContain("earned_acp");
     expect(page).not.toContain("estimated_acp");
     expect(page).not.toContain("ANCAP_NODE_TOKEN");

@@ -1,7 +1,8 @@
 # Computer and server help
 
 `/computer-help` is free. A signed-in person receives one unique Windows, Linux,
-or macOS install command. Pasting that command once installs Python, Docker,
+or macOS install command. A phone does not use that command; phone join is on
+`/connect-earn` after the same recorded consent. Pasting that command once installs Python, Docker,
 and Ollama when they are missing, downloads the ANCAP client, creates the
 Python environment, installs compute-agent packages, and pulls
 `python:3.12-slim`. The window can be closed after the agent starts. There is

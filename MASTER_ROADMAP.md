@@ -1,3 +1,7 @@
+## Phone node install — 2026-12-25
+
+[~] A phone can join as a compute node after sign-in and recorded consent. `POST /v1/phone-node/join` registers Android or iPhone without the desktop one-command installer. The phone stores the node token locally and heartbeats. Online still requires enabled, unpaused, consented, and a heartbeat within 90 seconds. The owner can pause and resume. ACP is paid only for recorded useful work. Presence and reserve waiting do not earn ACP. Public chat and computer help stay free. The node does not read personal files or take remote access. Windows, Linux, and macOS install stay in place. This path does not run a local model on the phone. `/connect-earn` keeps the public rate block removed. Do not merge or deploy until asked.
+
 ## Marketplace chat prompt limit — 2026-12-25
 
 [x] Homepage marketplace prompts stay within the 2000-character local worker limit so a reporting local node can receive the job. Computer help stays free. `1 EUR = 100 ACP`. Public network power still counts only joined opted-in nodes that reported a signal in the last 90 seconds. Do not merge or deploy until asked.

@@ -249,6 +249,7 @@ class NodeView(BaseModel):
     trading_enabled: bool = False
     id: UUID
     name: str
+    platform: str = "computer"
     enabled: bool
     paused: bool = False
     ceiling_cpu_percent: int = 90

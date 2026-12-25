@@ -1,6 +1,6 @@
 import type { Language } from "./translations";
 
-type InstallCopy = { title: string; lead: string; link: string; iphone: string[]; android: string[]; help: string; result: string; open: string };
+type InstallCopy = { title: string; lead: string; link: string; iphone: string[]; android: string[]; help: string; result: string; open: string; phoneNode: string; earn: string };
 
 export const webInstallByLang: Record<Language, InstallCopy> = {
   "en": {
@@ -21,7 +21,9 @@ export const webInstallByLang: Record<Language, InstallCopy> = {
     ],
     "help": "If the option is missing, open this page directly in Safari or Chrome instead of the browser inside a messenger. In Safari, check “Edit Actions” in the Share menu. Menu labels may vary by system language and version.",
     "result": "The ANCAP icon will appear on your home screen. Tap it to open the website. An internet connection is required.",
-    "open": "Open ANCAP"
+    "open": "Open ANCAP",
+    "phoneNode": "Adding the site to the home screen does not join a compute node and does not earn ACP. After sign-in and recorded consent, open Connect and earn on this phone to join, pause, and send a heartbeat. The Windows, Linux, and macOS commands stay for a computer.",
+    "earn": "Connect and earn"
   },
   "de": {
     "title": "ANCAP auf dem Smartphone installieren",
@@ -41,7 +43,9 @@ export const webInstallByLang: Record<Language, InstallCopy> = {
     ],
     "help": "Fehlt die Option? Öffne die Seite direkt in Safari oder Chrome statt im integrierten Browser eines Messengers. Prüfe in Safari auch „Aktionen bearbeiten“ im Teilen-Menü. Die Bezeichnungen können je nach Systemsprache und Version abweichen.",
     "result": "Das ANCAP-Symbol erscheint auf deinem Home-Bildschirm. Tippe darauf, um die Website zu öffnen. Eine Internetverbindung ist erforderlich.",
-    "open": "ANCAP öffnen"
+    "open": "ANCAP öffnen",
+    "phoneNode": "Die Website auf dem Home-Bildschirm macht das Telefon nicht zum Rechenknoten und zahlt kein ACP. Nach Anmeldung und aufgezeichneter Zustimmung Connect and earn auf diesem Telefon öffnen, um beizutreten, zu pausieren und einen Heartbeat zu senden. Die Windows-, Linux- und macOS-Befehle bleiben für einen Computer.",
+    "earn": "Verbinden und verdienen"
   },
   "ru": {
     "title": "Установите ANCAP на телефон",
@@ -61,7 +65,9 @@ export const webInstallByLang: Record<Language, InstallCopy> = {
     ],
     "help": "Нет нужного пункта? Откройте страницу напрямую в Safari или Chrome, а не во встроенном браузере мессенджера. В Safari проверьте «Править действия» в меню «Поделиться». Названия зависят от языка и версии системы.",
     "result": "Значок ANCAP появится на главном экране. Нажмите его, чтобы открыть сайт. Для работы нужен интернет.",
-    "open": "Открыть ANCAP"
+    "open": "Открыть ANCAP",
+    "phoneNode": "Значок на главном экране не делает телефон вычислительным узлом и ACP не приносит. После входа и записанного согласия откройте «Подключить и заработать» на этом телефоне, чтобы вступить, поставить паузу и отправлять heartbeat. Команды Windows, Linux и macOS остаются для компьютера.",
+    "earn": "Подключить и заработать"
   },
   "uk": {
     "title": "Установіть ANCAP на телефон",
@@ -81,7 +87,9 @@ export const webInstallByLang: Record<Language, InstallCopy> = {
     ],
     "help": "Немає потрібного пункту? Відкрийте сторінку безпосередньо в Safari або Chrome, а не у браузері месенджера. У Safari перевірте «Редагувати дії» в меню поширення. Назви залежать від мови та версії системи.",
     "result": "Значок ANCAP з’явиться на початковому екрані. Натисніть його, щоб відкрити сайт. Потрібне підключення до інтернету.",
-    "open": "Відкрити ANCAP"
+    "open": "Відкрити ANCAP",
+    "phoneNode": "Значок на початковому екрані не робить телефон обчислювальним вузлом і ACP не приносить. Після входу та записаної згоди відкрийте «Підключити і заробити» на цьому телефоні, щоб вступити, поставити паузу і надсилати heartbeat. Команди Windows, Linux і macOS лишаються для комп’ютера.",
+    "earn": "Підключити і заробити"
   },
   "zh-Hant": {
     "title": "在手機上安裝 ANCAP",
@@ -101,6 +109,8 @@ export const webInstallByLang: Record<Language, InstallCopy> = {
     ],
     "help": "找不到選項？請直接使用 Safari 或 Chrome 開啟網頁，不要使用通訊軟體內建瀏覽器。在 Safari 的分享選單中也可查看「編輯動作」。選單名稱可能因系統語言和版本而異。",
     "result": "ANCAP 圖示會出現在主畫面。點選圖示即可開啟網站。使用時需要網路連線。",
-    "open": "開啟 ANCAP"
+    "open": "開啟 ANCAP",
+    "phoneNode": "把網站加到主畫面不會讓手機成為運算節點，也不會獲得 ACP。登入並記錄同意後，在這支手機開啟「連接並賺取」，即可加入、暫停並送出 heartbeat。Windows、Linux 與 macOS 命令仍只給電腦。",
+    "earn": "連接並賺取"
   }
 };

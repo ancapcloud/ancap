@@ -41,6 +41,7 @@ const copy = {
     registerOk: "Регистрация узла доступна после записанного согласия с условиями. Молчание и одна установка агента согласием не считаются. Владелец может подключить компьютер даже если платные заказы выключены.",
     terms: "Условия использования и вознаграждения узла",
     noPayout: "Выплаты не обещаются и не начисляются этой страницей.",
+    phoneHelp: "Телефон не использует команду Windows, Linux или macOS. После входа и записанного согласия откройте «Подключить и заработать» на Android или iPhone.",
   },
   en: {
     title: "Computer and server help",
@@ -74,6 +75,7 @@ const copy = {
     registerOk: "Node registration is available after recorded consent to the terms. Silence and installing the agent alone are not consent. The owner can connect the computer even if paid orders are off.",
     terms: "User Agreement and node reward terms",
     noPayout: "This page does not invent or issue payouts.",
+    phoneHelp: "A phone does not use the Windows, Linux, or macOS command. After sign-in and recorded consent, open Connect and earn on the Android phone or iPhone.",
   },
 } as const;
 
@@ -204,6 +206,7 @@ export default function ComputerHelpPage() {
             <p className="mt-3 text-sm text-white/65">{text.noPayout}</p>
           )}
           <div className="mt-4 flex flex-wrap gap-3">
+            <p className="mt-3 text-sm text-white/70">{text.phoneHelp}</p>
             <Link href="/connect-earn" className="inline-flex rounded-full border border-white/15 px-4 py-2 text-sm">
               {text.earnPage}
             </Link>

@@ -4230,6 +4230,7 @@ class ComputeNode(Base):
     id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
     owner_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False, index=True)
     name = Column(String(64), nullable=False)
+    platform = Column(String(16), nullable=False, default="computer")
     token_digest = Column(String(64), nullable=False)
     enabled = Column(Boolean, nullable=False, default=True)
     paused = Column(Boolean, nullable=False, default=False)

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Navigation } from "@/components/Navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
+import { PhoneNodePanel } from "@/app/connect-earn/PhoneNodePanel";
 import { NodeConsent } from "@/app/ai/models/NodeConsent";
 import { NodeModelClassConsent } from "@/app/ai/models/NodeModelClassConsent";
 import { NodeControls, NodeSafetyNote, type OwnerNode } from "@/app/ai/models/NodeOwnerControls";
@@ -18,7 +19,10 @@ type Offer = {
   per_request?: { charge_acp?: string; provider_acp?: string };
 };
 
-type OwnerNodeEarn = OwnerNode & { earned_acp?: string | number | null };
+type OwnerNodeEarn = OwnerNode & {
+  earned_acp?: string | number | null;
+  platform?: string;
+};
 
 type OwnerView = {
   consent_accepted: boolean;
@@ -125,6 +129,11 @@ export default function ConnectEarnPage() {
               <p className="mt-2 text-sm leading-7 text-white/72">{text.setupNeedConsent}</p>
               <NodeConsent onAccepted={() => setConsentTick((n) => n + 1)} />
               <NodeSafetyNote />
+              <PhoneNodePanel
+                consentAccepted={Boolean(owner?.consent_accepted)}
+                refreshKey={version + consentTick}
+                onChanged={() => setVersion((n) => n + 1)}
+              />
               {commands ? (
                 <div className="mt-4 space-y-3">
                   <p className="text-sm text-emerald-200">{text.tokenHidden}</p>
@@ -155,6 +164,9 @@ export default function ConnectEarnPage() {
                   {owner.nodes.map((node) => (
                     <article key={node.id} className="rounded-xl border border-white/10 p-3">
                       <strong>{node.name}</strong>
+                      {node.platform === "android" || node.platform === "ios" ? (
+                        <span> · {node.platform === "ios" ? text.phoneIos : text.phoneAndroid}</span>
+                      ) : null}
                       <span> · {!node.enabled ? text.offline : node.paused ? text.paused : node.online ? text.online : text.offline}</span>
                       <p className="mt-2 text-sm">{text.recordedNode}: {money(node.earned_acp)} ACP</p>
                       <NodeControls node={node} onChanged={() => setVersion((n) => n + 1)} />

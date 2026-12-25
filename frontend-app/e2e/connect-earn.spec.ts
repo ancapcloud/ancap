@@ -16,6 +16,8 @@ test("guest can open connect-earn without the public rate block", async ({ page 
   await expect(page.getByText("Public chat stays free")).toHaveCount(0);
   await expect(page.getByText("Being online does not pay ACP")).toHaveCount(0);
   await expect(page.getByText("does not promise a monthly income")).toHaveCount(0);
+  await expect(page.getByText("This phone path does not run a local model")).toHaveCount(0);
+  await expect(page.getByText("Do not paste the Windows, Linux, or macOS command")).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("link", { name: "User Agreement" })).toHaveCount(0);
   await expect(page.getByRole("main").getByRole("link", { name: "Node reward terms" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Sign in to get the setup command" })).toHaveAttribute("href", "/login?next=/connect-earn");

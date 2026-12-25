@@ -23,6 +23,10 @@ export function WebInstallGuide({ standalone = false }: { standalone?: boolean }
         ))}
       </div>
       <p className={s.note}>{c.result}</p>
+      <p className={s.note}>{c.phoneNode}</p>
+      <p className={s.note}>
+        <Link href="/connect-earn">{c.earn}</Link>
+      </p>
       <p className={s.note}>{c.help}</p>
       <div className={s.actions}>
         <Link href="/wallet" className={s.primary}>{c.open} →</Link>

@@ -85,6 +85,7 @@ export default function RootLayout() {
         <Stack.Screen name="receive" options={{ title: t("screenTitles.receive") }} />
         <Stack.Screen name="smart-pay" options={{ title: "Smart Pay beta" }} />
         <Stack.Screen name="backup" options={{ title: t("backup.title") }} />
+        <Stack.Screen name="phone-node" options={{ title: t("phoneNode.title") }} />
         <Stack.Screen name="onboarding/create" options={{ title: t("screenTitles.createWallet") }} />
         <Stack.Screen name="onboarding/import" options={{ title: t("screenTitles.importWallet") }} />
         <Stack.Screen

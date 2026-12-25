@@ -1,6 +1,6 @@
 # Connect and earn
 
-`/connect-earn` is the public page for joining a computer, server, or smaller node
+`/connect-earn` is the public page for joining a computer, server, or phone
 and seeing ACP already recorded for completed work.
 
 The page does not promise income. `1 EUR = 100 ACP`. A verified compute order
@@ -16,7 +16,9 @@ Silence and installing the agent alone are not consent. Terms:
 After consent, `GET /v1/connect-earn/me` returns one setup command for Windows,
 Linux, or macOS. The command installs the needed parts, registers the node, and
 stores `ANCAP_NODE_TOKEN` only on that computer. The page does not show the
-node token.
+node token. A phone does not use that command. After the same recorded
+consent, `POST /v1/phone-node/join` registers an Android or iPhone node and
+returns the token only to that phone. See `docs/PHONE_NODE.md`.
 
 ## Owner controls
 
@@ -43,5 +45,6 @@ shown.
 - `GET /v1/connect-earn/me` — signed-in recorded earnings, node state, setup command
 - `GET /v1/connect-earn/install/{os}` — one-command installer, setup token required
 - `POST /v1/connect-earn/join` — register the node after recorded consent
+- `POST /v1/phone-node/join` — register a phone node after recorded consent
 
 Migration `132_connect_earn_setup` stores the setup ticket.

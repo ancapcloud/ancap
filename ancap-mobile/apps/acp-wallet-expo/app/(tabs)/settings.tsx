@@ -244,6 +244,12 @@ export default function SettingsScreen() {
         </View>
       </View>
 
+      <Text style={styles.section}>{t("phoneNode.title")}</Text>
+      <Pressable style={styles.linkRow} onPress={() => router.push("/phone-node")}>
+        <Text style={styles.linkText}>{t("phoneNode.open")}</Text>
+        <Text style={styles.arrow}>›</Text>
+      </Pressable>
+
       <Text style={styles.section}>{t("settings.legalDocs")}</Text>
       {links.map((link) => (
         <Pressable key={link.url} style={styles.linkRow} onPress={() => onOpen(link.url)}>
