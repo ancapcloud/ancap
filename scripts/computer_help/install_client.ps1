@@ -53,18 +53,126 @@ function Install-AncapWinget([string]$Id) {
   }
 }
 
+function ConvertTo-AncapPythonArgList($Value) {
+  # Windows PowerShell 5.1 unwraps a one-item function result to a string.
+  # Indexing that string yields the first character, which caused: The term 'p' is not recognized.
+  if ($null -eq $Value) { return @() }
+  if ($Value -is [string]) {
+    if ([string]::IsNullOrWhiteSpace($Value)) { return @() }
+    return [string[]]@($Value)
+  }
+  $items = New-Object System.Collections.Generic.List[string]
+  foreach ($item in @($Value)) {
+    if ($null -eq $item) { continue }
+    $text = [string]$item
+    if ([string]::IsNullOrWhiteSpace($text)) { continue }
+    [void]$items.Add($text)
+  }
+  return [string[]]$items.ToArray()
+}
+
+function Resolve-AncapCommandPath([string]$Name) {
+  $cmd = Get-Command $Name -ErrorAction SilentlyContinue
+  if (-not $cmd) { return $null }
+  if ($cmd.Source) { return [string]$cmd.Source }
+  if ($cmd.Path) { return [string]$cmd.Path }
+  return $Name
+}
+
+function Test-AncapPythonRuntime([string]$Exe, [string[]]$PrefixArgs) {
+  if ([string]::IsNullOrWhiteSpace($Exe)) { return $false }
+  $prefix = @()
+  if ($PrefixArgs) { $prefix = @($PrefixArgs) }
+  $probe = "import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)"
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  $global:LASTEXITCODE = 1
+  try {
+    $null = & $Exe @prefix -c $probe 2>&1
+    return ($LASTEXITCODE -eq 0)
+  } catch {
+    return $false
+  } finally {
+    $ErrorActionPreference = $previous
+  }
+}
+
+function New-AncapPythonArgs([string]$Exe, [string[]]$PrefixArgs) {
+  $list = New-Object System.Collections.Generic.List[string]
+  [void]$list.Add($Exe)
+  if ($PrefixArgs) {
+    foreach ($item in @($PrefixArgs)) {
+      if (-not [string]::IsNullOrWhiteSpace([string]$item)) { [void]$list.Add([string]$item) }
+    }
+  }
+  # Leading comma keeps a one-item result as an array across the function return.
+  return ,([string[]]$list.ToArray())
+}
+
+function Add-AncapPythonCandidate($Bucket, [string]$Exe, [string[]]$PrefixArgs) {
+  if ([string]::IsNullOrWhiteSpace($Exe)) { return }
+  $prefix = @()
+  if ($PrefixArgs) { $prefix = @($PrefixArgs) }
+  [void]$Bucket.Add(@{ Exe = $Exe; Prefix = $prefix })
+}
+
 function Get-AncapPythonArgs {
   Update-AncapPath
-  if (Get-Command py -ErrorAction SilentlyContinue) {
-    try {
-      & py -3.12 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)"
-      if ($LASTEXITCODE -eq 0) { return @("py", "-3.12") }
-    } catch { }
+  $candidates = New-Object System.Collections.Generic.List[object]
+
+  $py = Resolve-AncapCommandPath "py"
+  if ($py) {
+    Add-AncapPythonCandidate $candidates $py @("-3.12")
+    Add-AncapPythonCandidate $candidates $py @("-3")
   }
-  if (Get-Command python -ErrorAction SilentlyContinue) {
-    return @("python")
+
+  foreach ($name in @("python3.12", "python3", "python")) {
+    $resolved = Resolve-AncapCommandPath $name
+    if ($resolved) { Add-AncapPythonCandidate $candidates $resolved @() }
+  }
+
+  $roots = New-Object System.Collections.Generic.List[string]
+  if ($env:LOCALAPPDATA) { [void]$roots.Add((Join-Path $env:LOCALAPPDATA "Programs\Python")) }
+  if ($env:ProgramFiles) { [void]$roots.Add([string]$env:ProgramFiles) }
+  $programFilesX86 = ${env:ProgramFiles(x86)}
+  if ($programFilesX86) { [void]$roots.Add([string]$programFilesX86) }
+
+  foreach ($root in $roots) {
+    if (-not $root -or -not (Test-Path -LiteralPath $root)) { continue }
+    $preferred = Join-Path $root "Python312\python.exe"
+    if (Test-Path -LiteralPath $preferred) { Add-AncapPythonCandidate $candidates $preferred @() }
+    Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -like "Python3*" } |
+      Sort-Object Name -Descending |
+      ForEach-Object {
+        $exe = Join-Path $_.FullName "python.exe"
+        if (Test-Path -LiteralPath $exe) { Add-AncapPythonCandidate $candidates $exe @() }
+      }
+  }
+
+  foreach ($candidate in $candidates) {
+    $exe = [string]$candidate.Exe
+    $prefix = @($candidate.Prefix)
+    if (Test-AncapPythonRuntime $exe $prefix) {
+      return New-AncapPythonArgs $exe $prefix
+    }
   }
   return $null
+}
+
+function Invoke-AncapPython {
+  param(
+    [Parameter(Mandatory = $true)]$PythonArgs,
+    [Parameter(Mandatory = $true)][string[]]$CommandArgs
+  )
+  $argv = @(ConvertTo-AncapPythonArgList $PythonArgs)
+  if ($argv.Count -lt 1 -or ([string]$argv[0]).Length -lt 2) {
+    Write-AncapFail "Python 3 is not available on this computer. Install Python 3 from python.org, then run this command again."
+  }
+  $exe = [string]$argv[0]
+  $prefix = @()
+  if ($argv.Count -gt 1) { $prefix = @($argv[1..($argv.Count - 1)]) }
+  & $exe @prefix @CommandArgs
 }
 
 function Install-AncapPython {
@@ -75,11 +183,15 @@ function Install-AncapPython {
   $current = Get-AncapPythonArgs
   if ($current) { return $current }
   $installer = Join-Path $env:TEMP "python-3.12-amd64.exe"
-  Invoke-WebRequest -UseBasicParsing -Uri "https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe" -OutFile $installer
-  Start-Process -FilePath $installer -ArgumentList "/quiet InstallAllUsers=0 PrependPath=1 Include_pip=1" -Wait
+  try {
+    Invoke-WebRequest -UseBasicParsing -Uri "https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe" -OutFile $installer
+    Start-Process -FilePath $installer -ArgumentList "/quiet InstallAllUsers=0 PrependPath=1 Include_pip=1" -Wait
+  } catch { }
   Update-AncapPath
   $current = Get-AncapPythonArgs
-  if (-not $current) { Write-AncapFail "Python 3 could not be installed automatically on this machine." }
+  if (-not $current) {
+    Write-AncapFail "Python 3 is not available on this computer. The py launcher or Microsoft Store alias did not provide a real Python runtime, and automatic install did not succeed. Install Python 3 from python.org, then run this command again."
+  }
   return $current
 }
 
@@ -330,11 +442,7 @@ try {
 
   Write-Host "[6/9] Creating the Python environment and installing packages"
   $venv = Join-Path $Dest ".venv"
-  if ($PythonArgs.Count -eq 2) {
-    & $PythonArgs[0] $PythonArgs[1] -m venv $venv
-  } else {
-    & $PythonArgs[0] -m venv $venv
-  }
+  Invoke-AncapPython $PythonArgs @("-m", "venv", $venv)
   $VenvPython = Join-Path $Dest ".venv\Scripts\python.exe"
   & $VenvPython -m pip install --upgrade pip
   & $VenvPython -m pip install -r (Join-Path $Dest "requirements-compute-agent.txt")
