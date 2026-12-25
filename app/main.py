@@ -279,6 +279,7 @@ app.add_middleware(
         "X-Cron-Secret",
         "X-Requested-With",
         "X-Request-Id",
+        "X-Node-Token",
     ],
 )
 

@@ -52,6 +52,22 @@ def test_phone_node_routes_registered():
     assert "/v1/phone-node/join" in paths
 
 
+def test_phone_heartbeat_preflight_allows_node_token(client):
+    response = client.options(
+        "/v1/compute/nodes/00000000-0000-0000-0000-000000000001/heartbeat",
+        headers={
+            "Authorization": "",
+            "Origin": "https://ancap.cloud",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-node-token",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers.get("access-control-allow-origin") == "https://ancap.cloud"
+    allowed = (response.headers.get("access-control-allow-headers") or "").lower()
+    assert "x-node-token" in allowed
+
+
 def test_public_catalog_is_honest(client):
     res = client.get("/v1/phone-node", headers={"Authorization": ""})
     assert res.status_code == 200, res.text

@@ -10,7 +10,8 @@ Do not paste those commands on Android or iPhone.
 2. Record consent at `POST /v1/compute/node-consent`.
 3. Join with `POST /v1/phone-node/join` and `platform` `android` or `ios`.
 4. Store the returned node token only on that phone.
-5. Send `POST /v1/compute/nodes/{id}/heartbeat` with the node token.
+5. Send `POST /v1/compute/nodes/{id}/heartbeat` with the node token in `X-Node-Token`.
+   The website origin must be allowed to send that header.
 
 The website path is `/connect-earn` on the phone browser. The Expo wallet
 screen is Settings → Phone node. Adding the site to the home screen is not a
