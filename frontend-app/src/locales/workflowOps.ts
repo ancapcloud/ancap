@@ -73,8 +73,11 @@ export const workflowOpsCopy = {
     trialNote:
       "One nontransferable trial per account; template fallback is explicitly labelled and is not live AI execution.",
     scheduleNote:
-      "Publishing or rolling back to a different version pauses future scheduling. Already queued work is not cancelled. A provider may bill separately.",
+      "Publishing or rolling back to a different version pauses future scheduling. Already queued work is not cancelled. A provider may bill separately. At an exhausted monthly cap, the schedule pauses and stays paused until you explicitly enable it.",
     scheduleVersion: "Scheduled version",
+    scheduleRecordedSpend: "Recorded spend (UTC month)",
+    scheduleSavedCap: "Saved monthly cap",
+    scheduleActive: "Active",
     confirmSchedule: "I authorize recurring ACP spending up to this monthly cap for the displayed published version and interval.",
     qualityNote:
       "Checks cover structure and your declared criteria. Matching a required string does not prove report quality or truth.",
@@ -191,8 +194,11 @@ export const workflowOpsCopy = {
     trialNote:
       "Одна непереводимая проба на аккаунт; шаблонная подстановка явно обозначается и не является живым AI-выполнением.",
     scheduleNote:
-      "Публикация или откат на другую версию приостанавливает будущие запуски. Уже поставленные в очередь задания не отменяются. Провайдер может выставлять отдельный счёт.",
+      "Публикация или откат на другую версию приостанавливает будущие запуски. Уже поставленные в очередь задания не отменяются. Провайдер может выставлять отдельный счёт. При исчерпании месячного лимита расписание останавливается и требует явного повторного включения.",
     scheduleVersion: "Версия по расписанию",
+    scheduleRecordedSpend: "Учтённые расходы (месяц UTC)",
+    scheduleSavedCap: "Сохранённый месячный лимит",
+    scheduleActive: "Активно",
     confirmSchedule: "Разрешаю регулярные расходы ACP в пределах этого месячного лимита для указанной версии и интервала.",
     qualityNote:
       "Проверки оценивают структуру и ваши критерии. Совпадение обязательной строки не доказывает качество или истинность отчёта.",
@@ -309,8 +315,11 @@ export const workflowOpsCopy = {
     trialNote:
       "Одна непереказувана проба на акаунт; шаблонна підстановка явно позначається і не є живим AI-виконанням.",
     scheduleNote:
-      "Публікація або відкат до іншої версії призупиняє майбутні запуски. Уже поставлені в чергу завдання не скасовуються. Провайдер може виставляти окремий рахунок.",
+      "Публікація або відкат до іншої версії призупиняє майбутні запуски. Уже поставлені в чергу завдання не скасовуються. Провайдер може виставляти окремий рахунок. Після вичерпання місячного ліміту розклад призупиняється та потребує явного повторного ввімкнення.",
     scheduleVersion: "Версія за розкладом",
+    scheduleRecordedSpend: "Враховані витрати (місяць UTC)",
+    scheduleSavedCap: "Збережений місячний ліміт",
+    scheduleActive: "Активно",
     confirmSchedule: "Дозволяю регулярні витрати ACP у межах цього місячного ліміту для вказаної версії та інтервалу.",
     qualityNote:
       "Перевірки оцінюють структуру та ваші критерії. Збіг обов’язкового рядка не доводить якість або істинність звіту.",
@@ -427,8 +436,11 @@ export const workflowOpsCopy = {
     trialNote:
       "Ein nicht übertragbarer Test pro Konto; Vorlagen-Fallback wird gekennzeichnet und ist keine echte AI-Ausführung.",
     scheduleNote:
-      "Veröffentlichen oder Zurücksetzen auf eine andere Version pausiert zukünftige Zeitplanläufe. Bereits eingereihte Aufträge werden nicht storniert. Anbieter können separat abrechnen.",
+      "Veröffentlichen oder Zurücksetzen auf eine andere Version pausiert zukünftige Zeitplanläufe. Bereits eingereihte Aufträge werden nicht storniert. Anbieter können separat abrechnen. Bei ausgeschöpfter Monatsgrenze bleibt der Zeitplan bis zur ausdrücklichen erneuten Aktivierung pausiert.",
     scheduleVersion: "Geplante Version",
+    scheduleRecordedSpend: "Erfasste Ausgaben (UTC-Monat)",
+    scheduleSavedCap: "Gespeicherte Monatsgrenze",
+    scheduleActive: "Aktiv",
     confirmSchedule: "Ich genehmige wiederkehrende ACP-Ausgaben bis zu dieser Monatsgrenze für die angezeigte Version und das Intervall.",
     qualityNote:
       "Die Prüfung bewertet Struktur und Ihre Kriterien. Eine gefundene Pflichtzeichenfolge belegt weder Berichtsqualität noch Wahrheit.",
@@ -543,8 +555,11 @@ export const workflowOpsCopy = {
     runTrial: "一次免費試用",
     trialNote:
       "每個帳戶一次不可轉讓試用；範本替代結果會明確標示，並非真實 AI 執行。",
-    scheduleNote: "發布或回退至其他版本會暫停未來排程。已排入佇列的工作不會取消。供應商可能另外收費。",
+    scheduleNote: "發布或回退至其他版本會暫停未來排程。已排入佇列的工作不會取消。供應商可能另外收費。每月額度用盡時，排程會暫停，直到您明確重新啟用。",
     scheduleVersion: "排程版本",
+    scheduleRecordedSpend: "已記錄支出（UTC 月份）",
+    scheduleSavedCap: "已儲存的每月上限",
+    scheduleActive: "啟用中",
     confirmSchedule: "我授權按顯示的版本及間隔，在每月上限內定期支出 ACP。",
     qualityNote: "檢查評估結構及您指定的條件。符合必要字串並不能證明報告品質或真實性。",
     byokNote:
