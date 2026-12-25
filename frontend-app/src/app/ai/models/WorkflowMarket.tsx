@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import Link from "next/link";
 import {useLanguage} from "@/components/LanguageProvider";
 import {apiFetch} from "@/lib/api";
@@ -27,6 +27,8 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
   const {lang}=useLanguage();
   const t=workflowMarket[lang];
   const reasons=t.reasons;
+  const active=useRef(false);
+  useLayoutEffect(()=>{active.current=true;return()=>{active.current=false;}},[]);
   const [offset,page]=useState(0);
   const [items,setItems]=useState<Item[]|null>(null);
   const [own,setOwn]=useState<Own[]>([]);
@@ -105,6 +107,8 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
         await post("recipes/"+item.id+"/subscriptions",{request_id:crypto.randomUUID(),publication:item.publication,interval_hours:interval,runs,per_run:perRun,cap_acp:limit,compute,confirm_external_review_48h:true});
       }else{
         const q=await post("quotes",{request_id:crypto.randomUUID(),offer_ids:steps.map(s=>s.offer_id)});
+        // The free quote may finish after the Public-only recipe form was discarded.
+        if(!active.current)return;
         if(q.status!=="current")throw Error();
         await post("quotes/"+q.id+"/workflow",{steps,mode:item.mode,recipe_id:item.id,...(item.input_label?{input_text:input.trim()}:{}),confirmed_acp:perRun,compute,confirm_external_review_48h:true});
       }

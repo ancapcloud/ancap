@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
 import { aiMarket } from "@/locales/aiMarket";
@@ -27,19 +27,23 @@ function post(path: string, body: object) {
   return apiFetch(path, { method: "POST", body: JSON.stringify(body) });
 }
 
-export function Ask({ id, amount, done }: { id: string; amount: string; done: () => void }) {
+export function Ask({ id, model, price, amount, done }: { id: string; model: string; price: string; amount: string; done: () => void }) {
   const { lang } = useLanguage();
   const t = paid[lang];
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [quoteFailed, setQuoteFailed] = useState(false);
   const [complete, setComplete] = useState(false);
   const [compute,attach]=useState("");
   const [prompt, setPrompt] = useState("");
   const [consentKey, setConsentKey] = useState<string | null>(null);
-  // Approval belongs to these exact inputs and the displayed price.
-  const currentKey = JSON.stringify([id, amount, prompt, compute]);
+  // A discarded draft must not resume when its free quote returns.
+  const active = useRef(false);
+  useLayoutEffect(() => { active.current=true; return () => {active.current=false;}; }, []);
+  // Approval belongs to these exact inputs and displayed offer terms.
+  const currentKey = JSON.stringify([id, model, price, amount, prompt, compute]);
   const confirmed = consentKey === currentKey;
-  useEffect(() => { setConsentKey(null); }, [id, amount]);
+  useEffect(() => { setConsentKey(null); }, [id, model, price, amount]);
 
   if (complete) return <a className="underline" href="#orders">{t.open}</a>;
   return <details className="mt-4">
@@ -49,26 +53,38 @@ export function Ask({ id, amount, done }: { id: string; amount: string; done: ()
       if (busy || failed || !confirmed || !prompt.trim()) return;
       const submittedPrompt = prompt.trim();
       setBusy(true);
+      setQuoteFailed(false);
+      let executionStarted = false;
       try {
         const quote = await post("/ai-models/quotes", { request_id: crypto.randomUUID(), offer_ids: [id] });
-        if (quote.status !== "current" || Number(quote.estimate.charge_acp) !== Number(amount)) throw Error();
+        if (!active.current) return;
+        const term = Array.isArray(quote.offer_terms) && quote.offer_terms.length === 1 ? quote.offer_terms[0] : null;
+        if (quote.status !== "current" || Number(quote.estimate.charge_acp) !== Number(amount) ||
+          !term || term.id !== id || term.model !== model || Number(term.price_eur) !== Number(price)) throw Error();
+        executionStarted = true;
         await post("/ai-models/quotes/" + quote.id + "/execute", {
           offer_id: id, confirmed_acp: amount, prompt: submittedPrompt, confirm_external_review_48h: true,
           compute_order_id:compute || undefined,
         });
+        if (!active.current) return;
         setComplete(true);
         document.getElementById("orders")?.scrollIntoView();
       } catch {
-        setFailed(true);
+        if (active.current) {
+          setConsentKey(null);
+          if (executionStarted) setFailed(true);
+          else setQuoteFailed(true);
+        }
       } finally {
-        setBusy(false);
-        done();
+        if (active.current) setBusy(false);
+        if (executionStarted) done();
       }
     }}>
       <label>{t.question}<textarea className={field} name="prompt" required maxLength={2000} disabled={busy} value={prompt} onChange={event => { setPrompt(event.target.value); setConsentKey(null); }}/></label>
       <Attachment id={compute} change={value => { attach(value); setConsentKey(null); }} disabled={busy}/>
       <label><input type="checkbox" required disabled={busy} checked={confirmed} onChange={event => setConsentKey(event.target.checked ? currentKey : null)}/> {t.confirm}</label>
       <button className={primary} disabled={busy || failed || !confirmed || !prompt.trim()}>{busy ? aiMarket[lang].loading : t.reserve + " " + amount + " ACP"}</button>
+      {quoteFailed && <p role="alert">{t.quoteFailed}</p>}
       {failed && <a role="alert" href="#orders">{aiMarket[lang].error} {t.retry}</a>}
     </form>
   </details>;
