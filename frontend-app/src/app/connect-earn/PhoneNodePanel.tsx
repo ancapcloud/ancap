@@ -28,19 +28,23 @@ type PhoneOwner = {
 };
 
 async function sendHeartbeat(id: string, token: string) {
-  const response = await fetch(`${getApiUrl()}/compute/nodes/${id}/heartbeat`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Node-Token": token,
-    },
-    credentials: "include",
-    body: JSON.stringify(phoneHeartbeatMetrics()),
-  });
-  if (response.status === 403) {
-    clearStoredPhoneNode();
+  try {
+    const response = await fetch(`${getApiUrl()}/compute/nodes/${id}/heartbeat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Node-Token": token,
+      },
+      credentials: "include",
+      body: JSON.stringify(phoneHeartbeatMetrics()),
+    });
+    if (response.status === 403) {
+      clearStoredPhoneNode();
+    }
+    return response.ok;
+  } catch {
+    return false;
   }
-  return response.ok;
 }
 
 export function PhoneNodePanel({

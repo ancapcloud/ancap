@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
@@ -133,12 +133,14 @@ export function NodeConsent({
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const onAcceptedRef = useRef(onAccepted);
+  onAcceptedRef.current = onAccepted;
   const allChecked = CLAUSES.every((clause) => checked[clause]);
 
   useEffect(() => {
     if (!isAuthenticated) {
       setAccepted(false);
-      onAccepted?.(false);
+      onAcceptedRef.current?.(false);
       return;
     }
     const controller = new AbortController();
@@ -147,16 +149,16 @@ export function NodeConsent({
         if (controller.signal.aborted) return;
         const next = payload?.accepted === true;
         setAccepted(next);
-        onAccepted?.(next);
+        onAcceptedRef.current?.(next);
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setAccepted(false);
-          onAccepted?.(false);
+          onAcceptedRef.current?.(false);
         }
       });
     return () => controller.abort();
-  }, [isAuthenticated, onAccepted]);
+  }, [isAuthenticated]);
 
   async function record() {
     if (!allChecked || busy) return;

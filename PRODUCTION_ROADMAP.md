@@ -1,6 +1,10 @@
+## Windows installer Python discovery — 2026-12-25
+
+[ ] After merge, deploy the API so `/v1/computer-help/files/install_client.ps1` and the generated Windows installer serve the Python 3 runtime check. No new migration. Confirm a Windows PowerShell 5.1 machine with only the Store `py`/`python` stubs does not fail with `The term 'p' is not recognized`, a real Python 3 is used when present, and a missing runtime stops with a clear message. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
+
 ## Phone node install — 2026-12-25
 
-[ ] After merge, apply migration `134_phone_node_platform` after `133_compute_learning_models`, then deploy API and frontend together. Confirm a signed-in owner with recorded consent can join an Android or iPhone node, the token stays on the phone, heartbeat can mark the phone online within 90 seconds, pause and resume work, presence does not pay ACP, Windows/Linux/macOS install still works, and `/connect-earn` still has no public rate block. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
+[ ] After merge, apply migration `134_phone_node_platform` after `133_compute_learning_models`, then deploy API and frontend together. Confirm a signed-in owner with recorded consent can join an Android or iPhone node, the token stays on the phone, browser heartbeat with `X-Node-Token` is allowed by CORS and can mark the phone online within 90 seconds, pause and resume work, presence does not pay ACP, Windows/Linux/macOS install still works, and `/connect-earn` still has no public rate block. Do not merge or deploy until asked. Do not turn on `FF_EMBODIED_ADAPTER`. Keep `1 EUR = 100 ACP`.
 
 ## Marketplace chat prompt limit — 2026-12-25
 
