@@ -24,6 +24,8 @@ describe("connect and earn page", () => {
     expect(page).toContain("NodeControls");
     expect(page).toContain("PhoneNodePanel");
     expect(phone).toContain("/phone-node/join");
+    expect(phone).toContain("X-Node-Token");
+    expect(phone).toContain("/heartbeat");
     expect(phone).toContain("refreshKey");
     expect(page).toContain("refreshKey={version + consentTick}");
     expect(phoneLib).toContain("ancap.phoneNode");
