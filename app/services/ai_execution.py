@@ -128,12 +128,17 @@ async def inbox(session, buyer, offset, limit):
 
 async def invoke(secret, model, prompt, *, kind="anthropic"):
     if isinstance(secret, pc_provider.Worker):
+        from app.db.models import ComputeNode
         from app.db.session import SessionLocal
-        from app.services.compute_model_pool import run_prompt
+        from app.services.compute_model_pool import can_host, run_prompt
 
-        text = await pc_provider.generate(secret, model, prompt)
-        if text:
-            return text
+        async with SessionLocal.begin() as session:
+            node = await session.get(ComputeNode, str(secret.node))
+            host_ok = node is None or can_host(node, model)
+        if host_ok:
+            text = await pc_provider.generate(secret, model, prompt)
+            if text:
+                return text
         async with SessionLocal.begin() as session:
             return await run_prompt(session, model, prompt, optional=True)
     try:

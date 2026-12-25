@@ -179,6 +179,7 @@ class Metrics(BaseModel):
     coder: bool = False
     qwen: bool = False
     qwen_cpu: bool = False
+    shard: bool = False
     ai_trial: bool = False
     models: list[LocalModel] = Field(default_factory=list, max_length=32)
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
@@ -489,4 +490,13 @@ class TrialView(BaseModel):
 
 class ProviderAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    text: str = Field(min_length=1, max_length=12000)
+    text: str = Field(default="", max_length=12000)
+    activation: str | None = Field(default=None, max_length=2_000_000)
+    token: int | None = Field(default=None, ge=0, le=10**7)
+    done: bool | None = None
+
+    @model_validator(mode="after")
+    def present(self):
+        if not self.text and not self.activation and self.token is None:
+            raise ValueError("Provider answer requires text, activation, or token")
+        return self

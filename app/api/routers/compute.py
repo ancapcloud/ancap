@@ -519,4 +519,19 @@ async def provider_reply(
 ):
     from app.services import pc_provider
 
-    return {"accepted": bool(await pc_provider.reply(node, job_id, body.text))}
+    payload = body.text
+    if body.activation is not None or body.token is not None or body.done is not None:
+        import json
+
+        payload = json.dumps(
+            {
+                "text": body.text,
+                "activation": body.activation,
+                "token": body.token,
+                "done": body.done,
+            },
+            separators=(",", ":"),
+        )
+    if not payload:
+        payload = body.text or "shard"
+    return {"accepted": bool(await pc_provider.reply(node, job_id, payload))}
