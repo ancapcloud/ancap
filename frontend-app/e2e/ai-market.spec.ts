@@ -493,7 +493,7 @@ test("buyer approves a local summary of a paid workflow",async ({page})=>{
 });
 
 test("market quotes a bounded subscription, shows earnings and cancels",async({page})=>{
-  let active=false;
+  let active=false,subscriptionId="";
   await page.route("**/v1/**",route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     const ok=(json:unknown)=>route.fulfill({json});
@@ -505,10 +505,13 @@ test("market quotes a bounded subscription, shows earnings and cancels",async({p
     if(path.endsWith("/earnings"))return ok({total_acp:"5.1",lines:[{role:"ai",acp:"5.1",payments:2}]});
     if(path.endsWith("/recipes/draft/subscriptions")){
       expect(req.postDataJSON()).toMatchObject({runs:2,interval_hours:168,cap_acp:"54.00",publication:"pub",confirm_external_review_48h:true});
-      active=true;return ok({});
+      active=true;
+      const body=req.postDataJSON();
+      subscriptionId=body.request_id;
+      return ok({id:subscriptionId,recipe_id:"draft",interval_hours:168,per_run:"27.00",cap_acp:"54.00",status:"active"});
     }
-    if(path.endsWith("/subscriptions/s1")){expect(req.method()).toBe("DELETE");active=false;return ok({});}
-    if(path.endsWith("/subscriptions"))return ok(active?[{id:"s1",recipe_id:"draft",status:"active",remaining:2,used_acp:"0",cap_acp:"54",next_at:"2027-01-01"}]:[]);
+    if(subscriptionId&&path.endsWith("/subscriptions/"+subscriptionId)){expect(req.method()).toBe("DELETE");active=false;return ok({});}
+    if(path.endsWith("/subscriptions"))return ok(active?[{id:subscriptionId,recipe_id:"draft",status:"active",remaining:2,used_acp:"0",cap_acp:"54",next_at:"2027-01-01"}]:[]);
     return ok([]);
   });
   await page.goto("/ai/models");

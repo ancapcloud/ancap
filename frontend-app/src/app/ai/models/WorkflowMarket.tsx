@@ -7,7 +7,7 @@ import {apiFetch} from "@/lib/api";
 import {formatAcp} from "./formatAcp";
 import {workflowMarket} from "./workflowMarket";
 import {paid} from "./paid";
-import {matchesSubmittedOrder} from "./checkoutRecovery";
+import {matchesSubmittedOrder,matchesSubmittedSubscription,findSubmittedSubscription,type SubmittedSubscription} from "./checkoutRecovery";
 import {matchesRecipeQuote,validRecipeTerms,validRecipeTotal,type RecipeOfferTerm} from "./recipeTerms";
 
 type Rating={rating:number|null;paid:number;refunded:number};
@@ -43,6 +43,7 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
   const [error,setError]=useState(false);
   const [quoteFailed,setQuoteFailed]=useState(false);
   const [pendingQuote,setPendingQuote]=useState<string|null>(null);
+  const [pendingSubscription,setPendingSubscription]=useState<SubmittedSubscription|null>(null);
   const [input,setInput]=useState("");
   const [detail,show]=useState<{pair:boolean;models:string[];id:string;publication:string|null;steps:Step[];terms:RecipeOfferTerm[];total:string|null}|null>(null);
   const [tail,setTail]=useState<Tail|null>(null);
@@ -112,8 +113,21 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     }catch{ /* Keep the lock until the exact order is found. */ }
     finally{if(active.current)setBusy(false);}
   }
+  async function checkSubscription(){
+    if(busy||!pendingSubscription)return;
+    setBusy(true);
+    try{
+      const data=await apiFetch(root+"subscriptions",{cache:"no-store"});
+      if(!active.current)return;
+      if(!findSubmittedSubscription(data,pendingSubscription))throw Error();
+      setPendingSubscription(null);show(null);setInput("");setTail(null);changed();
+      const schedules=document.getElementById("workflow-market-schedules") as HTMLDetailsElement|null;
+      if(schedules){schedules.open=true;schedules.scrollIntoView();}
+    }catch{ /* Absence or a failed read is not proof of no schedule. */ }
+    finally{if(active.current)setBusy(false);}
+  }
   function purchase(item:Item,steps:Step[],automatic:boolean){
-    if(busy||pendingQuote)return;
+    if(busy||pendingQuote||pendingSubscription)return;
     const terms=detail?.terms;
     if(!automatic&&(!detail||detail.id!==item.id||detail.publication!==item.publication||!validRecipeTotal(detail.total)||!validRecipeTerms(steps,terms))){
       setQuoteFailed(true);return;
@@ -129,7 +143,15 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     setQuoteFailed(false);
     void act(async()=>{
       if(automatic){
-        await post("recipes/"+item.id+"/subscriptions",{request_id:crypto.randomUUID(),publication:item.publication,interval_hours:interval,runs,per_run:perRun,cap_acp:limit,compute,confirm_external_review_48h:true});
+        const submitted={id:crypto.randomUUID(),recipeId:item.id,intervalHours:interval,perRun,capAcp:limit};
+        try{
+          const result=await post("recipes/"+item.id+"/subscriptions",{request_id:submitted.id,publication:item.publication,interval_hours:interval,runs,per_run:perRun,cap_acp:limit,compute,confirm_external_review_48h:true});
+          if(!matchesSubmittedSubscription(result,submitted))throw Error();
+        }catch{
+          if(active.current)setPendingSubscription(submitted);
+          changed();
+          return;
+        }
       }else{
         let attemptedQuote:string|null=null;
         try{
@@ -176,6 +198,10 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
       <button className={button} disabled={busy} onClick={()=>void checkSubmission()}>{c.checkSubmission}</button>
       <a href="#orders">{c.open}</a>
     </div>}
+    {pendingSubscription&&<div role="alert" className={panel+" grid gap-2"}>
+      <p>{t.subscriptionUncertain} <span className="break-all">{pendingSubscription.id}</span></p>
+      <button className={button} disabled={busy} onClick={()=>void checkSubscription()}>{t.checkSubscription}</button>
+    </div>}
     {items===null&&!error&&<p role="status" className="text-sm">{t.loading}</p>}
     {items&&items.length>0&&<p className="text-sm">{t.ratings}</p>}
     {items&&items.length>0&&<p className="text-sm text-[var(--text-muted)]">{t.publishedAs}</p>}
@@ -211,12 +237,12 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
             },false)}>{t.addCompute}</button>
             {tail&&<p className="break-all">Compute + {formatAcp(tail.charge_acp)} ACP · {tail.node_id}{tail.backup_id&&" / "+tail.backup_id} <button className={button} onClick={()=>setTail(null)}>{t.remove}</button></p>}
             {tail&&<p>{t.computePublic}</p>}
-            <button disabled={busy||!!pendingQuote||!validRecipeTerms(detail.steps,detail.terms)||!validRecipeTotal(detail.total)||!!item.input_label&&!input.trim()} className={button} onClick={()=>purchase(item,detail.steps,false)}>{t.runOnce}</button>
+            <button disabled={busy||!!pendingQuote||!!pendingSubscription||!validRecipeTerms(detail.steps,detail.terms)||!validRecipeTotal(detail.total)||!!item.input_label&&!input.trim()} className={button} onClick={()=>purchase(item,detail.steps,false)}>{t.runOnce}</button>
             {!item.input_label&&<>
             <label>{t.interval} <select className={field} disabled={busy} value={interval} onChange={e=>setIntervalHours(Number(e.target.value))}><option value={1}>{t.hourly}</option><option value={24}>{t.daily}</option><option value={168}>{t.weekly}</option></select></label>
             <p>{t.scheduleNote}</p>
             <label>{t.runs} <input className={field+" w-20"} type="number" min={1} max={30} value={runs} onChange={e=>setRuns(Number(e.target.value))}/></label>
-            <button className={button} disabled={busy||!!pendingQuote||!Number.isInteger(runs)||runs<1||runs>30} onClick={()=>purchase(item,detail.steps,true)}>{t.subscribe} {((Number(item.total_acp)+Number(tail?.charge_acp||0))*runs).toFixed(2)} ACP</button>
+            <button className={button} disabled={busy||!!pendingQuote||!!pendingSubscription||!Number.isInteger(runs)||runs<1||runs>30} onClick={()=>purchase(item,detail.steps,true)}>{t.subscribe} {((Number(item.total_acp)+Number(tail?.charge_acp||0))*runs).toFixed(2)} ACP</button>
           </>}
             </>}
         </>}
@@ -224,7 +250,7 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     </div>
     {items&&(offset>0||items.length>6)&&<div><button className={button} disabled={!offset||busy} onClick={()=>page(offset-6)}>←</button><button className={button} disabled={items.length<7||busy} onClick={()=>page(offset+6)}>→</button></div>}
     {signed&&income?.sales&&<SalesPanel data={income.sales} lang={lang} />}
-    {signed&&<details className={panel}>
+    {signed&&<details id="workflow-market-schedules" className={panel}>
       <summary className="cursor-pointer font-semibold">{t.mine}</summary>
       <div className="mt-4 grid gap-4 md:grid-cols-3">
         <div className="grid content-start gap-3">
