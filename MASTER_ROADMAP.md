@@ -1,6 +1,6 @@
 ## Shared node model pool — 2026-12-25
 
-[~] Chat and model runs use consented nodes as one ANCAP system. If one node cannot host the model, measured spare RAM from other consented nodes is pooled and the work is split evenly. Ping is not preferred. Capacity is not invented. Consent, the health reserve, and free public chat stay in place. `1 EUR = 100 ACP`. Do not merge or deploy until asked.
+[~] Chat and model runs use consented nodes as one ANCAP system. If one node cannot host the model, measured spare RAM from other consented nodes is pooled and the work is split evenly. Connection and node selection prefer lower ping. Capacity is not invented. Consent, the health reserve, and free public chat stay in place. `1 EUR = 100 ACP`. Do not merge or deploy until asked.
 
 ## Windows installer agent start — 2026-12-25
 

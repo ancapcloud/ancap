@@ -1,6 +1,6 @@
 ## Shared node model pool — 2026-12-25
 
-[ ] After merge, deploy the API. No new migration. Confirm a local listing whose node lacks RAM can still answer when other consented nodes together have enough measured spare RAM, work is split evenly, routing does not prefer lower ping, public chat stays free, and missing measurements do not invent capacity. Do not merge or deploy until asked. Keep `1 EUR = 100 ACP`. Do not turn on `FF_EMBODIED_ADAPTER`.
+[ ] After merge, deploy the API. No new migration. Confirm a local listing whose node lacks RAM can still answer when other consented nodes together have enough measured spare RAM, work is split evenly, routing prefers lower ping, public chat stays free, and missing measurements do not invent capacity. Do not merge or deploy until asked. Keep `1 EUR = 100 ACP`. Do not turn on `FF_EMBODIED_ADAPTER`.
 
 ## Windows installer agent start — 2026-12-25
 

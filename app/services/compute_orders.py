@@ -225,7 +225,7 @@ async def match(
         key=lambda x: (
             priority(x),
             operation in LOCAL and device(x, operation) != "gpu",
-            int(getattr(x, "routing_load", 0) or 0),
+            x.benchmark["latency_ms"],
             x.metrics["cpu_percent"],
             str(x.id),
         ),

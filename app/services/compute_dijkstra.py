@@ -45,11 +45,10 @@ def failures_of(node, failed_jobs=0, failed_orders=0) -> int:
 
 
 def weight_of(node, failed_jobs=0, failed_orders=0) -> int:
-    # Ping is measured and may be stored, but it is not a routing preference.
-    # Latency between joined nodes is acceptable. Load and failures still count.
+    delay = delay_of(node)
     load = load_of(node)
     failures = failures_of(node, failed_jobs, failed_orders)
-    return load + failures * FAILURE_UNIT
+    return delay + load + failures * FAILURE_UNIT
 
 
 def dijkstra(graph: dict, source: str) -> tuple[dict, dict]:

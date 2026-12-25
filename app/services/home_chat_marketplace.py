@@ -49,8 +49,8 @@ PREFERRED_MODELS = ("qwen2.5:3b", "qwen2.5:1.5b")
 # Local compute workers and pc_provider.generate reject prompts longer than 2000.
 PROMPT_LIMIT = 2000
 REWARD_TYPE = "home_chat_marketplace_reward"
-# Local qwen workers can take ~11s. A pooled run may take longer because
-# latency between nodes is acceptable. Keep the visitor budget under 42s.
+# Local qwen workers can take ~11s. A pooled run may take longer.
+# Listing order still prefers lower latency. Keep the visitor budget under 42s.
 MARKETPLACE_INVOKE_TIMEOUT_SECONDS = 24
 MARKETPLACE_TOTAL_BUDGET_SECONDS = 30
 
@@ -243,6 +243,7 @@ async def _eligible_offers(session: AsyncSession) -> list[tuple[AIProviderListin
         key=lambda pair: (
             rank.get(pair[0].model, len(PREFERRED_MODELS)),
             Decimal(str(pair[0].price_eur)),
+            pair[0].latency_ms or 10**9,
             str(pair[0].id),
         )
     )

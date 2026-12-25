@@ -1,10 +1,10 @@
 """Run a model as one ANCAP system across consented nodes.
 
-When one node can host the model, the coordinator still picks by even load,
-not by ping. When no single node has enough measured resources, consented
-nodes contribute spare capacity together. Combined capacity is the sum of
-measured spare RAM only. Missing measurements count as zero. Nodes talk only
-to the coordinator. Public chat stays free.
+When one node can host the model, the coordinator picks the lower-ping host.
+When no single node has enough measured resources, consented nodes contribute
+spare capacity together. Combined capacity is the sum of measured spare RAM
+only. Missing measurements count as zero. Pooled work is split evenly. Nodes
+talk only to the coordinator. Public chat stays free.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from sqlalchemy import select
 from app.db.models import ComputeNode as Node
 from app.services.compute_clock import now
 from app.services.compute_consent import accepted_owner_ids
-from app.services.compute_dijkstra import load_of, mark_assigned
+from app.services.compute_dijkstra import delay_of, load_of, mark_assigned
 from app.services.compute_health_reserve import is_reserved, optional_allowed
 from app.services.compute_models import known
 from app.services.compute_owner import accepts_new_jobs, consume_job_slot
@@ -97,15 +97,15 @@ def even_shares(text: str, count: int) -> list[str]:
     return shares
 
 
-def even_key(node) -> tuple:
+def select_key(node) -> tuple:
     assigned = max(0, int(getattr(node, "routing_load", 0) or 0))
-    return (assigned, load_of(node), str(node.id))
+    return (delay_of(node), assigned, load_of(node), str(node.id))
 
 
-def pick_even(nodes):
+def pick_node(nodes):
     if not nodes:
         return None
-    return min(nodes, key=even_key)
+    return min(nodes, key=select_key)
 
 
 def share_prompt(prompt: str, share: str, index: int, total: int) -> str:
@@ -171,7 +171,7 @@ async def eligible_contributors(
         if not contributes(node, model):
             continue
         chosen.append(node)
-    chosen.sort(key=even_key)
+    chosen.sort(key=select_key)
     return chosen
 
 
@@ -179,19 +179,19 @@ def plan_from_nodes(nodes, model: str, operation: str = "qwen") -> dict | None:
     need = ram_need(model, operation)
     hosts = [node for node in nodes if can_host(node, model)]
     if hosts:
-        winner = pick_even(hosts)
+        winner = pick_node(hosts)
         return {
             "mode": "single",
             "model": model,
             "need_ram_mb": need,
             "combined_ram_mb": spare_ram_mb(winner),
             "nodes": [winner],
-            "prefer_ping": False,
+            "prefer_ping": True,
             "invented_capacity": False,
         }
     pool = []
     combined = 0
-    for node in nodes:
+    for node in sorted(nodes, key=select_key):
         if not contributes(node, model):
             continue
         pool.append(node)
@@ -208,7 +208,7 @@ def plan_from_nodes(nodes, model: str, operation: str = "qwen") -> dict | None:
         "need_ram_mb": need,
         "combined_ram_mb": combined,
         "nodes": pool,
-        "prefer_ping": False,
+        "prefer_ping": True,
         "invented_capacity": False,
     }
 
@@ -259,7 +259,7 @@ async def run_prompt(session, model: str, prompt: str, *, optional: bool = True)
     for node in nodes:
         consume_job_slot(node)
         mark_assigned(node)
-    host = pick_even([node for node in nodes if can_host(node, model)]) or nodes[0]
+    host = pick_node([node for node in nodes if can_host(node, model)]) or pick_node(nodes)
     host_workers = workers_for([host], model)
     if not host_workers:
         joined = " ".join(part.strip() for part in parts if part and part.strip())
