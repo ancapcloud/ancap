@@ -196,6 +196,8 @@ class Metrics(BaseModel):
     ram_used_mb: int = Field(ge=0)
     gpu_percent: float | None = Field(default=None, ge=0, le=100)
     gpu_count: int | None = Field(default=None, ge=0, le=1024)
+    vram_free_mb: int | None = Field(default=None, ge=0, le=10**11)
+    sample_cpu_us: int | None = Field(default=None, ge=1, le=60_000_000)
 
     @field_validator("models", mode="before")
     @classmethod
@@ -219,7 +221,7 @@ class Metrics(BaseModel):
     @model_validator(mode="after")
     def valid(self):
         if self.ram_used_mb > self.ram_total_mb or (
-            self.gpu_percent is not None and not self.gpu_count
+            (self.gpu_percent is not None or self.vram_free_mb is not None) and not self.gpu_count
         ):
             raise ValueError("Invalid resource usage")
         return self

@@ -24,6 +24,30 @@ import {
   type StoredPhoneNode,
 } from "@/lib/phone-node";
 
+import { classifyText, localStats, textModes } from "@/lib/local-text";
+
+function LocalText() {
+  const { i18n } = useTranslation();
+  const ru = i18n.language.startsWith("ru");
+  const [mode, setMode] = useState<keyof typeof textModes>("Eco");
+  const [input, setInput] = useState("");
+  const stats = localStats(input, mode);
+  const tags = classifyText(input,mode).map(key=>ru?{invoice:"Оплата",meeting:"Встреча",support:"Поддержка"}[key]:key);
+  return <View>
+    <Text style={styles.meta}>{ru ? "Локальный подсчёт слов. Без отправки текста и выплат." : "Local word count. No upload or rewards."}</Text>
+    {(["Eco", "Balanced", "Maximum"] as const).map(key =>
+      <Pressable key={key} accessibilityRole="radio" accessibilityState={{checked:key===mode}}
+        onPress={()=>setMode(key)} style={styles.button}>
+        <Text style={styles.buttonText}>{mode===key?"✓ ":""}{key} · {textModes[key]}</Text>
+      </Pressable>)}
+    <TextInput style={styles.input} multiline value={input} onChangeText={setInput}
+      maxLength={20000} autoCorrect={false} accessibilityLabel={ru?"Текст":"Text"} />
+    {tags.length>0&&<Text style={styles.meta}>{ru?"Темы по ключевым словам":"Keyword topics"} · {tags.join(", ")}</Text>}
+    <Text style={styles.meta}>{ru?"Слов":"Words"} {stats.words} · {ru?"Уникальных":"Unique"} {stats.unique}
+      {stats.truncated ? (ru?" · Учтена только часть текста":" · Partial text") : ""}</Text>
+  </View>;
+}
+
 export default function PhoneNodeScreen() {
   const { t } = useTranslation();
   const [email, setEmail] = useState("");
@@ -246,6 +270,7 @@ export default function PhoneNodeScreen() {
               <Text style={styles.meta}>
                 {paused ? t("phoneNode.paused") : online ? t("phoneNode.online") : t("phoneNode.offline")}
               </Text>
+              {consent && !paused && <LocalText />}
               <Text style={styles.meta}>{t("phoneNode.recorded")}: {earned} ACP</Text>
               <Pressable style={styles.button} onPress={() => void onPause()}>
                 <Text style={styles.buttonText}>{paused ? t("phoneNode.resume") : t("phoneNode.pause")}</Text>

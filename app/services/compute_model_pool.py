@@ -9,7 +9,9 @@ relays activations. Nodes talk only to ANCAP. Public chat stays free.
 
 from __future__ import annotations
 
+import os
 from datetime import timedelta
+from time import monotonic
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -28,6 +30,14 @@ MAX_POOL = 8
 QWEN_RAM_MB = 3072
 LOCAL_RAM_MB = 6144
 MAX_NEW_TOKENS = 12
+
+
+def token_budget():
+    try:
+        value = int(os.getenv("ANCAP_SHARD_TOKENS", str(MAX_NEW_TOKENS)))
+    except ValueError:
+        return MAX_NEW_TOKENS
+    return min(48, max(1, value))
 
 
 def ram_need(model: str | None, operation: str = "qwen") -> int:
@@ -102,7 +112,11 @@ def can_host(node, model: str | None) -> bool:
 
 def select_key(node) -> tuple:
     assigned = max(0, int(getattr(node, "routing_load", 0) or 0))
-    return (delay_of(node), assigned, load_of(node), str(node.id))
+    # Real ping stays primary. Prefer lower load and more headroom on ties.
+    metrics = getattr(node, "metrics", None) or {}
+    sample = _int(metrics.get("sample_cpu_us")) or 60_000_001
+    vram = _int(metrics.get("vram_free_mb")) or 0
+    return (delay_of(node), assigned, load_of(node), -vram, sample, -spare_ram_mb(node), str(node.id))
 
 
 def pick_node(nodes):
@@ -239,12 +253,15 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
     digest = planned.get("model_digest")
     if model != "ancap-tiny" and not valid_model_digest(digest):
         return None
-    max_tokens = int(planned.get("max_tokens") or MAX_NEW_TOKENS)
+    max_tokens = int(planned.get("max_tokens") or token_budget())
     activation = None
     token = None
     text = None
     done = False
     width = None
+    started = monotonic()
+    completed_steps = 0
+    first_step = None
     try:
         for phase in ("prefill", "decode"):
             steps = 1 if phase == "prefill" else max(0, max_tokens - 1)
@@ -267,7 +284,10 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                         model_digest=digest,
                         step=0 if phase == "prefill" else index_in_phase + 1,
                     )
-                    result = await send(shard["node"], job)
+                    try:
+                        result = await send(shard["node"], job)
+                    except (TimeoutError, ConnectionError):
+                        result = None
                     if not isinstance(result, dict) or not result or result.get("failed"):
                         if failed is not None:
                             failed.append(shard["node"])
@@ -284,6 +304,9 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                             if failed is not None:
                                 failed.append(shard["node"])
                             return None
+                        completed_steps += 1
+                        if first_step is None:
+                            first_step = monotonic() - started
                         piece = answer.strip()
                         if piece and piece not in ("shard", "done"):
                             text = piece if phase == "prefill" else answer
@@ -304,6 +327,9 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                         row_count, width = rows, cols
                 if phase == "prefill":
                     break
+        if text and exchange is None:
+            from app.services.compute_reporting import record_run
+            record_run(completed_steps, monotonic() - started, first_step)
         return text or None
     finally:
         for shard in shards:
@@ -330,35 +356,41 @@ async def run_prompt(session, model: str, prompt: str, *, optional: bool = True)
     planned = await plan(session, model, optional=optional)
     if not planned or not prompt:
         return None
-    nodes = planned["nodes"]
-    if planned["mode"] == "single":
-        workers = workers_for(nodes, model)
-        if not workers:
-            return None
-        text = await pc_provider.generate(workers[0], model, prompt)
+    for attempt in range(2):
+        nodes = planned["nodes"]
+        failed = []
+        if planned["mode"] == "single":
+            workers = workers_for(nodes, model)
+            if not workers:
+                return None
+            try:
+                text = await pc_provider.generate(workers[0], model, prompt)
+            except (TimeoutError, ConnectionError):
+                text = None
+            if not text:
+                failed.append(nodes[0])
+        else:
+            text = await run_sharded(planned, prompt, failed=failed)
         if text:
-            consume_job_slot(nodes[0])
-            mark_assigned(nodes[0])
-        return text
-    failed = []
-    text = await run_sharded(planned, prompt, failed=failed)
-    if not text and failed:
-        dropped = {str(getattr(node, "id", node)) for node in failed}
+            for node in nodes:
+                consume_job_slot(node)
+                mark_assigned(node)
+            return text
+        if attempt or not failed:
+            return None
+        # A retry starts a new run. Never carry partial text or KV across plans.
+        dropped = {str(node.id) for node in failed}
         remaining = [
-            node
-            for node in await eligible_contributors(session, model, optional=optional)
+            node for node in await eligible_contributors(session, model, optional=optional)
             if str(node.id) not in dropped
         ]
-        retry = plan_from_nodes(remaining, model)
-        if retry and retry["mode"] == "sharded":
-            planned = retry
-            nodes = planned["nodes"]
-            text = await run_sharded(planned, prompt)
-    if text:
-        for node in nodes:
-            consume_job_slot(node)
-            mark_assigned(node)
-    return text
+        digest = planned.get("model_digest")
+        if digest:
+            remaining = [node for node in remaining if reported_digest(node, model) == digest]
+        planned = plan_from_nodes(remaining, model)
+        if not planned:
+            return None
+    return None
 
 
 async def can_run(session, model: str, *, optional: bool = True) -> bool:

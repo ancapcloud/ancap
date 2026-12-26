@@ -566,3 +566,22 @@ async def provider_reply(
     if not payload:
         payload = body.text or "shard"
     return {"accepted": bool(await pc_provider.reply(node, job_id, payload))}
+
+
+@router.get("/network-public/report")
+async def compute_report(request: Request, session: DbSession, response: Response):
+    from app.services.compute_network import report
+
+    await enforce_rate_limit(
+        key=f"compute-report:{get_request_ip(request)}", limit=12, window_seconds=60,
+    )
+    response.headers["Cache-Control"] = "public, max-age=15"
+    return await report(session)
+
+
+@router.get("/network/reliability")
+async def reliability(session: DbSession, response: Response, user: str = Depends(require_auth)):
+    from app.services.compute_network import owner_reliability
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return await owner_reliability(session, user)
