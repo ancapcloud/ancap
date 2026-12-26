@@ -1,4 +1,5 @@
 """Collect public links via the local SearXNG instance, without sending credentials."""
+from news_url import article_key
 import json
 import subprocess
 import sys
@@ -34,7 +35,7 @@ def collect():
                 try:
                     url = hit["url"]
                     part = urlsplit(url)
-                    key = (part.hostname, part.path.rstrip("/"))
+                    key = article_key(part)
                     if (part.scheme != "https" or not part.hostname or part.username
                             or len(url) > 500 or key in seen or not url.isprintable()):
                         continue

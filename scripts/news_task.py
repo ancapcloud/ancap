@@ -1,4 +1,5 @@
 """ANCAP public-data worker. Never execute files from the editorial branch."""
+from news_url import article_key
 import json
 import os
 import subprocess
@@ -36,7 +37,7 @@ def rank(rows, cutoff):
             if (part.scheme != "https" or not part.hostname or part.username
                     or len(url) > 500 or any(c.isspace() for c in url)):
                 raise ValueError("Invalid source")
-            key = (part.hostname, part.path.rstrip("/"))
+            key = article_key(part)
             if key in seen:
                 raise ValueError("Repeated source")
             seen.add(key)
@@ -64,7 +65,7 @@ def fingerprints(row):
     links = set()
     for url in row["sources"]:
         p = urlsplit(url)
-        links.add((p.hostname.removeprefix("www."), p.path.rstrip("/")))
+        links.add(article_key(p))
     return title, links
 
 
@@ -158,3 +159,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

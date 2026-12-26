@@ -52,3 +52,14 @@ class TestNews(unittest.TestCase):
         self.assertTrue(task.repeated(dict(self.rows[0], sources=["https://another.example/abc"]), old))
         self.assertTrue(task.repeated(dict(self.rows[1], sources=["https://www.site0.example/0/?utm=x"]), old))
         self.assertFalse(task.repeated(self.rows[1], old))
+
+
+    def test_query_identity(self):
+        first = dict(self.rows[0], sources=["https://publisher.example/article?id=101"])
+        other = dict(self.rows[1], sources=["https://publisher.example/article?id=102"])
+        self.assertEqual(len(task.rank([first, other] + self.rows[2:], self.end)), 10)
+        self.assertFalse(task.repeated(other, [task.fingerprints(first)]))
+
+
+if __name__ == "__main__":
+    unittest.main()
