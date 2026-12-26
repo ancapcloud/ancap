@@ -7,6 +7,7 @@ Weights stay on this computer. Missing weights or a bad activation fail closed.
 
 from __future__ import annotations
 
+import codecs
 import hashlib
 import json
 import math
@@ -889,15 +890,29 @@ def _tokenize(meta, prompt):
     return ids[:128] or [int(bos or 1)]
 
 
-def _detokenize(meta, token):
+def _detokenize(meta, token, state, *, done):
+    """Append a byte-BPE token, keeping an incomplete UTF-8 suffix run-local."""
     tokens = meta.get("tokenizer.ggml.tokens") or []
     if not (0 <= token < len(tokens)):
-        return ""
-    raw = str(tokens[token])
-    try:
-        return bytes(BYTE_DECODER[char] for char in raw).decode("utf-8", "replace")
-    except KeyError:
-        return raw.replace("Ġ", " ").replace("▁", " ")
+        raise ValueError("invalid generated token")
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    decoder.setstate((state.get("pending_utf8", b""), 0))
+    if token == meta.get("tokenizer.ggml.eos_token_id"):
+        # EOS is a control token, not part of the answer.
+        piece = decoder.decode(b"", final=True)
+    else:
+        raw = str(tokens[token])
+        try:
+            encoded = bytes(BYTE_DECODER[char] for char in raw)
+        except KeyError:
+            # Preserve the existing literal fallback, but do not join a
+            # pending byte prefix across a non-byte token.
+            piece = decoder.decode(b"", final=True) + raw.replace("Ġ", " ").replace("▁", " ")
+        else:
+            piece = decoder.decode(encoded, final=done)
+    state["pending_utf8"] = decoder.getstate()[0]
+    state["text"] = state.get("text", "") + piece
+    return state["text"]
 
 
 def _validate_qwen_tensors(tensors, spec, start, end):
@@ -1067,11 +1082,9 @@ def _run_qwen(job, state):
             np, rows, tensors["output_norm.weight"], spec["eps"]
         )
         token = _next_token(np, hidden, tensors.get("output.weight", embed), spec["width"])
-        piece = _detokenize(meta, token)
-        text = (state.get("text") or "") + piece
-        state["text"] = text
         done = _qwen_generation_done(state, token, spec["eos"])
-        return {"text": text.strip() or piece or " ", "activation": None, "token": token, "done": done}
+        text = _detokenize(meta, token, state, done=done)
+        return {"text": text, "activation": None, "token": token, "done": done}
     packed = encode_activation(rows.tolist())
     return {"text": "shard", "activation": packed, "token": None}
 
