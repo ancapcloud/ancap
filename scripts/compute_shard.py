@@ -1021,6 +1021,13 @@ def _next_token(np, hidden, head, width):
     return int(np.argmax(vector @ table.T))
 
 
+def _qwen_generation_done(state, token, eos):
+    # Each successful terminal step emits exactly one token, including prefill.
+    # The first shard's prompt tokens are not an output budget, and a terminal
+    # shard usually has no local tokenizer state at all.
+    return token == eos or state["next_step"] + 1 >= state["limit"]
+
+
 def _run_qwen(job, state):
     import numpy as np
 
@@ -1044,10 +1051,8 @@ def _run_qwen(job, state):
     if start == 0:
         if phase == "prefill":
             tokens = _tokenize(meta, job.get("prompt") or "")
-            state["tokens"] = tokens
         else:
             tokens = [int(job["token"])]
-            state.setdefault("tokens", []).append(tokens[0])
         rows = _embed_rows(np, embed, tokens, spec["width"])
     else:
         decoded = decode_activation(job["activation"])
@@ -1065,9 +1070,7 @@ def _run_qwen(job, state):
         piece = _detokenize(meta, token)
         text = (state.get("text") or "") + piece
         state["text"] = text
-        done = token == spec["eos"] or len(state.get("tokens") or []) >= int(
-            job.get("max_tokens") or 12
-        )
+        done = _qwen_generation_done(state, token, spec["eos"])
         return {"text": text.strip() or piece or " ", "activation": None, "token": token, "done": done}
     packed = encode_activation(rows.tolist())
     return {"text": "shard", "activation": packed, "token": None}

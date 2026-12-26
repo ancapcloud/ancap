@@ -28,7 +28,10 @@ across layers (one row during decoding). A malformed final token reply is
 not accepted as generated text, and a failed hop discards partial text.
 Updated agents require ordered prefill/decode step numbers and stable run
 bindings, allow at most two active local shard runs and 48 generation steps
-per run, and bound incoming prefill to 128 rows (decode to one). Failed
+per run. Qwen stops at EOS or the agreed number of generated tokens,
+including the token emitted during prefill; prompt length and the position
+of the terminal shard do not change this output budget. Updated agents
+bound incoming prefill to 128 rows (decode to one). Failed
 computation discards its KV state; finish releases it and idle provider
 polls expire abandoned state after ten minutes without a successful step.
 The serialized worker retains at most one packed model/range cache,
