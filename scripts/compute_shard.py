@@ -434,30 +434,60 @@ def _parse_gguf(np, blob, keep=None):
     meta = {}
     for _ in range(n_kv):
         key, offset = read_str(offset)
+        if key in meta:
+            raise ValueError("duplicate GGUF metadata key")
         (kind,) = struct.unpack_from("<I", blob, offset)
         offset += 4
         meta[key], offset = read_value(offset, kind)
     infos = []
+    names = set()
     for _ in range(n_tensors):
         name, offset = read_str(offset)
+        if name in names:
+            raise ValueError("duplicate GGUF tensor name")
+        names.add(name)
         (n_dims,) = struct.unpack_from("<I", blob, offset)
         offset += 4
+        if not 1 <= n_dims <= 4:
+            raise ValueError("invalid GGUF tensor rank")
         dims = list(struct.unpack_from("<" + "Q" * n_dims, blob, offset))
+        if not all(dims):
+            raise ValueError("invalid GGUF tensor dimensions")
         offset += 8 * n_dims
         kind, data_off = struct.unpack_from("<IQ", blob, offset)
         offset += 12
         infos.append((name, dims, kind, data_off))
-    align = int(meta.get("general.alignment") or 32)
+    align = meta.get("general.alignment", 32)
+    if type(align) is not int or not 1 <= align <= 4096 or align & (align - 1):
+        raise ValueError("invalid GGUF alignment")
     data_start = (offset + align - 1) // align * align
-    tensors = {}
+    if data_start > len(blob):
+        raise ValueError("truncated GGUF data section")
+    data_size = len(blob) - data_start
+    offsets = sorted(info[3] for info in infos)
+    if len(set(offsets)) != len(offsets):
+        raise ValueError("duplicate GGUF tensor offset")
+    if any(pos % align or pos >= data_size for pos in offsets):
+        raise ValueError("invalid GGUF tensor offset")
+    # Establish the next declared boundary even for tensors not assigned
+    # to this node. Unassigned tensor types need not be supported locally.
+    boundaries = dict(zip(offsets, offsets[1:] + [data_size]))
+    selected = []
     for name, dims, kind, data_off in infos:
         if keep is not None and not keep(name):
             continue
-        start = data_start + data_off
-        count = 1
-        for dim in dims:
-            count *= int(dim)
-        raw = blob[start : start + _tensor_nbytes(count, kind)]
+        block = 256 if kind == 12 else 32 if kind in (2, 8) else 1
+        if dims[0] % block:
+            raise ValueError("invalid GGUF quantized row width")
+        count = math.prod(dims)
+        size = _tensor_nbytes(count, kind)
+        if size > boundaries[data_off] - data_off:
+            raise ValueError("truncated or overlapping GGUF tensor payload")
+        selected.append((name, dims, kind, data_start + data_off, size))
+    # Do not copy any assigned weight bytes until all selected spans pass.
+    tensors = {}
+    for name, dims, kind, start, size in selected:
+        raw = blob[start : start + size]
         tensors[name] = _load_tensor(np, raw, dims, kind)
     return meta, tensors
 

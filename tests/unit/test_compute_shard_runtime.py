@@ -435,3 +435,75 @@ def test_qwen_middle_and_terminal_ranges_require_correct_own_weights(tmp_path, m
     del tensors["output_norm.weight"]
     with pytest.raises(ValueError, match="missing shard tensor"):
         shard._load_qwen("qwen2.5:3b", 35, 36, path=blob)
+
+def _custom_gguf(path, entries, payload, alignment=32, duplicate_alignment=False):
+    """Small valid header with caller-controlled tensor descriptors and bytes."""
+    def string(value):
+        raw = value.encode("utf-8")
+        return struct.pack("<Q", len(raw)) + raw
+
+    body = bytearray(b"GGUF")
+    body += struct.pack("<IQQ", 3, len(entries), 2 if duplicate_alignment else 1)
+    for _ in range(2 if duplicate_alignment else 1):
+        body += string("general.alignment") + struct.pack("<II", 4, alignment)
+    for name, dims, kind, offset in entries:
+        body += string(name) + struct.pack("<I", len(dims))
+        body += struct.pack("<" + "Q" * len(dims), *dims)
+        body += struct.pack("<IQ", kind, offset)
+    while len(body) % 32:
+        body.append(0)
+    path.write_bytes(body + payload)
+
+
+def test_gguf_rejects_truncated_or_overlapping_packed_spans_before_copy(tmp_path, monkeypatch):
+    # Packed payload validation must run even without optional NumPy.
+    path = tmp_path / "weights.gguf"
+    calls = []
+    original = shard._load_tensor
+
+    def load(*args):
+        calls.append(True)
+        return original(*args)
+
+    monkeypatch.setattr(shard, "_load_tensor", load)
+    entries = [("a", [32, 2], 2, 0), ("b", [32, 2], 2, 64)]
+    _custom_gguf(path, entries, bytes(100))
+    _, tensors = shard._parse_gguf(None, path.read_bytes())
+    assert tensors["a"].shape == (2, 32) and len(tensors["b"].raw) == 36
+    calls.clear()
+    _custom_gguf(path, entries, bytes(99))
+    with pytest.raises(ValueError, match="truncated or overlapping"):
+        shard._parse_gguf(None, path.read_bytes())
+    assert calls == []
+    # The next offset is a boundary even for an unassigned unsupported type.
+    _custom_gguf(path, [entries[0], ("b", [32, 2], 99, 32)], bytes(100))
+    with pytest.raises(ValueError, match="truncated or overlapping"):
+        shard._parse_gguf(None, path.read_bytes(), keep=lambda name: name == "a")
+    assert calls == []
+    _custom_gguf(path, [entries[0], ("b", [32, 2], 99, 64)], bytes(100))
+    _, tensors = shard._parse_gguf(None, path.read_bytes(), keep=lambda name: name == "a")
+    assert list(tensors) == ["a"] and len(tensors["a"].raw) == 36
+
+
+def test_gguf_rejects_ambiguous_names_offsets_and_bad_dimensions(tmp_path):
+    path = tmp_path / "weights.gguf"
+    first = ("a", [32, 2], 2, 0)
+    for entries, error in (
+        ([first, ("a", [32, 2], 2, 64)], "duplicate GGUF tensor name"),
+        ([first, ("b", [32, 2], 2, 0)], "duplicate GGUF tensor offset"),
+        ([first, ("b", [32, 2], 2, 63)], "invalid GGUF tensor offset"),
+        ([first, ("b", [32, 2], 2, 128)], "invalid GGUF tensor offset"),
+        ([("a", [], 2, 0)], "invalid GGUF tensor rank"),
+        ([("a", [32, 0], 2, 0)], "invalid GGUF tensor dimensions"),
+        ([("a", [16, 2], 2, 0)], "invalid GGUF quantized row width"),
+    ):
+        _custom_gguf(path, entries, bytes(128))
+        with pytest.raises(ValueError, match=error):
+            shard._parse_gguf(None, path.read_bytes())
+    _custom_gguf(path, [first], bytes(128), duplicate_alignment=True)
+    with pytest.raises(ValueError, match="duplicate GGUF metadata key"):
+        shard._parse_gguf(None, path.read_bytes())
+    for align in (0, 3, 8192):
+        _custom_gguf(path, [first], bytes(128), alignment=align)
+        with pytest.raises(ValueError, match="invalid GGUF alignment"):
+            shard._parse_gguf(None, path.read_bytes())

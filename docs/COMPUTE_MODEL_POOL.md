@@ -45,7 +45,11 @@ required numerical/tokenizer metadata; missing values are not invented.
 The loaded assigned layer tensors must have the declared matrix/vector
 shapes (including feed-forward width and vocabulary size), without unpacking
 quantized matrices for this check. Output normalization is required; the
-output head may use the tied embedding weights if absent. A
+output head may use the tied embedding weights if absent. The GGUF reader
+rejects duplicate metadata/tensor names and invalid tensor offsets; all
+selected byte spans must fit between declared boundaries before any weight
+bytes are copied. Unassigned tensor payloads are not decoded or fully
+validated. A
 matching digest and these structural checks still do not establish numerical
 accuracy or real multi-device performance. A local
 arbitrary GGUF override is not a distributed identity. These checks are
