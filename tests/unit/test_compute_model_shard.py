@@ -4,7 +4,7 @@ import asyncio
 
 from app.services.compute_model_pool import run_sharded
 from app.services.compute_model_shard import decode_activation, encode_activation
-from scripts.compute_shard import TINY_LAYERS, run_job, run_tiny_full
+import scripts.compute_shard as runtime
 
 
 def test_activation_round_trip_keeps_values():
@@ -13,12 +13,19 @@ def test_activation_round_trip_keeps_values():
     assert restored == rows
 
 
-def test_split_tiny_model_matches_full_run():
+def test_split_tiny_model_matches_full_run(monkeypatch):
     prompt = "shard-check"
-    expected = run_tiny_full(prompt, steps=4)
+    monkeypatch.setattr(runtime, "RUNS", {})
+    expected = runtime.run_tiny_full(prompt, steps=4)
+    # Each physical node has its own KV state. Simulate separate stores.
+    stores = {"a": {}, "b": {}}
+    steps = []
 
-    async def exchange(_node, job):
-        return run_job(job)
+    async def exchange(node, job):
+        monkeypatch.setattr(runtime, "RUNS", stores[node])
+        if job["phase"] != "finish":
+            steps.append((node, job["step"]))
+        return runtime.run_job(job)
 
     planned = {
         "mode": "sharded",
@@ -26,21 +33,22 @@ def test_split_tiny_model_matches_full_run():
         "max_tokens": 4,
         "shards": [
             {"node": "a", "layer_start": 0, "layer_end": 2},
-            {"node": "b", "layer_start": 2, "layer_end": TINY_LAYERS},
+            {"node": "b", "layer_start": 2, "layer_end": runtime.TINY_LAYERS},
         ],
     }
     text = asyncio.run(run_sharded(planned, prompt, exchange=exchange))
     assert text
     assert text == expected
+    assert stores == {"a": {}, "b": {}}
+    assert steps == [(node, step) for step in range(len(steps) // 2) for node in ("a", "b")]
 
 
-def test_dropped_shard_does_not_invent_an_answer():
+def test_dropped_shard_does_not_invent_an_answer(monkeypatch):
+    monkeypatch.setattr(runtime, "RUNS", {})
     async def exchange(node, job):
-        if job["phase"] == "finish":
-            return {"text": "done"}
         if node == "b":
             return None
-        return run_job(job)
+        return runtime.run_job(job)
 
     planned = {
         "mode": "sharded",
@@ -52,6 +60,7 @@ def test_dropped_shard_does_not_invent_an_answer():
         ],
     }
     assert asyncio.run(run_sharded(planned, "hello", exchange=exchange)) is None
+    assert runtime.RUNS == {}
 
 
 def test_missing_activation_fails_closed():

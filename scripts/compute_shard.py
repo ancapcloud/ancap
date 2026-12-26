@@ -14,9 +14,12 @@ import mmap
 import os
 import re
 import struct
+import time
 from pathlib import Path
 
-from app.services.compute_model_shard import decode_activation, encode_activation, valid_model_digest
+from app.services.compute_model_shard import (
+    activation_shape, decode_activation, encode_activation, layer_count, valid_model_digest,
+)
 
 TINY_LAYERS = 4
 TINY_WIDTH = 8
@@ -24,6 +27,18 @@ TINY_HIDDEN = 16
 TINY_VOCAB = 32
 TINY_HEADS = 2
 RUNS: dict[str, dict] = {}
+SHARD_RUN_IDLE_SECONDS = 600
+MAX_ACTIVE_SHARD_RUNS = 2
+MAX_SHARD_STEPS = 48
+MAX_PREFILL_ROWS = 128
+
+
+def expire_runs():
+    """Called by the serialized provider worker, including idle polls."""
+    now = time.monotonic()
+    for key, state in list(RUNS.items()):
+        if now - state["last_activity"] >= SHARD_RUN_IDLE_SECONDS:
+            RUNS.pop(key, None)
 
 
 def _finite_rows(rows, width):
@@ -875,13 +890,14 @@ def run_tiny_full(prompt: str, steps: int = 4) -> str:
             "layer_start": 0,
             "layer_end": TINY_LAYERS,
             "phase": "prefill",
+            "step": 0,
             "prompt": prompt,
             "max_tokens": steps,
         }
     )
     text = result.get("text") or ""
     token = result.get("token")
-    for _ in range(max(0, steps - 1)):
+    for step in range(1, steps):
         if result.get("done"):
             break
         result = run_job(
@@ -892,6 +908,7 @@ def run_tiny_full(prompt: str, steps: int = 4) -> str:
                 "layer_start": 0,
                 "layer_end": TINY_LAYERS,
                 "phase": "decode",
+                "step": step,
                 "token": token,
                 "max_tokens": steps,
             }
@@ -912,22 +929,55 @@ def run_tiny_full(prompt: str, steps: int = 4) -> str:
 
 
 def run_job(job: dict) -> dict:
+    expire_runs()
     if not isinstance(job, dict) or job.get("ancap") != "shard":
         raise ValueError("invalid shard job")
-    run_id = str(job.get("run") or "")
-    model = str(job.get("model") or "")
-    if not run_id or not model:
+    run_id = job.get("run")
+    model = job.get("model")
+    if not isinstance(run_id, str) or not 1 <= len(run_id) <= 128 or not isinstance(model, str):
         raise ValueError("shard job missing run or model")
-    if job.get("phase") == "finish":
+    start, end = job.get("layer_start"), job.get("layer_end")
+    if type(start) is not int or type(end) is not int or not 0 <= start < end <= layer_count(model):
+        raise ValueError("invalid shard layer range")
+    phase = job.get("phase")
+    binding = (model, start, end, job.get("model_digest"))
+    state = RUNS.get(run_id)
+    if state is not None and state["binding"] != binding:
+        raise ValueError("shard run binding changed")
+    if phase == "finish":
         RUNS.pop(run_id, None)
         return {"text": "done", "activation": None, "token": None}
-    state = RUNS.setdefault(run_id, {})
-    if model == "ancap-tiny":
-        result = _run_tiny(job, state)
-    elif model in ("qwen2.5:3b", "qwen2.5:1.5b"):
-        if not ready(model):
-            raise ValueError("shard runtime unavailable")
-        result = _run_qwen(job, state)
-    else:
-        raise ValueError("unsupported shard model")
-    return result
+    try:
+        step = job.get("step")
+        limit = job.get("max_tokens")
+        if type(limit) is not int or not 1 <= limit <= MAX_SHARD_STEPS or type(step) is not int:
+            raise ValueError("invalid shard step limit")
+        if phase == "prefill":
+            if step != 0 or state is not None:
+                raise ValueError("duplicate or invalid shard prefill")
+            if len(RUNS) >= MAX_ACTIVE_SHARD_RUNS:
+                raise ValueError("shard run capacity exhausted")
+            state = {"binding": binding, "limit": limit, "next_step": 0, "last_activity": time.monotonic()}
+            RUNS[run_id] = state
+        elif phase != "decode" or state is None:
+            raise ValueError("shard decode without active prefill")
+        if step != state["next_step"] or limit != state["limit"] or step >= limit or state.get("done"):
+            raise ValueError("unexpected shard step")
+        if start > 0:
+            rows, _width = activation_shape(job.get("activation"))
+            if (phase == "decode" and rows != 1) or rows > MAX_PREFILL_ROWS:
+                raise ValueError("invalid shard activation row count")
+        if model == "ancap-tiny":
+            result = _run_tiny(job, state)
+        else:
+            if not ready(model):
+                raise ValueError("shard runtime unavailable")
+            result = _run_qwen(job, state)
+        state["next_step"] += 1
+        state["last_activity"] = time.monotonic()
+        state["done"] = result.get("done") is True
+        return result
+    except Exception:
+        # Never retain partially updated KV state after failed computation.
+        RUNS.pop(run_id, None)
+        raise

@@ -16,6 +16,7 @@ import httpx
 
 from app.services.compute_pilot import SAMPLE, word_counts
 from scripts.compute_models import discover, infer as local_infer, pull, pull_name
+from scripts.compute_shard import expire_runs as expire_shard_runs
 from scripts.compute_shard import ready as shard_ready
 from scripts.compute_shard import run_job as shard_run
 from scripts.compute_shard import shard_digest
@@ -295,6 +296,7 @@ def tick(client):
 
 
 def provider_tick(client):
+    expire_shard_runs()
     job = client.post("provider/claim").raise_for_status().json()
     if not job:
         return
