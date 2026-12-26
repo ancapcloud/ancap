@@ -313,17 +313,17 @@ def _needed_tensor(name: str, layer_start: int, layer_end: int, layers: int) -> 
     return False
 
 
+_QUANT_LAYOUT = {2: (32, 18), 8: (32, 34), 12: (256, 144), 14: (256, 210)}
+
+
 def _tensor_nbytes(count: int, kind: int) -> int:
     if kind == 0:
         return count * 4
     if kind == 1:
         return count * 2
-    if kind == 2:
-        return ((count + 31) // 32) * 18
-    if kind == 8:
-        return ((count + 31) // 32) * 34
-    if kind == 12:
-        return ((count + 255) // 256) * 144
+    if kind in _QUANT_LAYOUT:
+        block, size = _QUANT_LAYOUT[kind]
+        return ((count + block - 1) // block) * size
     raise ValueError("unsupported tensor type")
 
 
@@ -348,6 +348,8 @@ class PackedTensor:
             data = _dequant_q8_0(np, self.raw, 0, count)
         elif self.kind == 12:
             data = _dequant_q4_k(np, self.raw, 0, count)
+        elif self.kind == 14:
+            data = _dequant_q6_k(np, self.raw, 0, count)
         else:
             raise ValueError("unsupported tensor type")
         return data.reshape(self.shape)
@@ -358,20 +360,21 @@ class PackedTensor:
         if len(self.shape) != 2:
             raise ValueError("packed rows need a matrix")
         width = int(self.shape[-1])
-        block = 256 if self.kind == 12 else 32
+        block, size = _QUANT_LAYOUT[self.kind]
         if width % block:
             table = self.dequant()
             return table[start:end]
         elem_start = start * width
         count = (end - start) * width
-        size = 144 if self.kind == 12 else (18 if self.kind == 2 else 34)
         raw = self.raw[(elem_start // block) * size : ((elem_start + count) // block) * size]
         if self.kind == 2:
             data = _dequant_q4_0(np, raw, 0, count)
         elif self.kind == 8:
             data = _dequant_q8_0(np, raw, 0, count)
-        else:
+        elif self.kind == 12:
             data = _dequant_q4_k(np, raw, 0, count)
+        else:
+            data = _dequant_q6_k(np, raw, 0, count)
         return data.reshape(end - start, width)
 
 
@@ -488,7 +491,7 @@ def _parse_gguf(np, blob, keep=None):
     for name, dims, kind, data_off in infos:
         if keep is not None and not keep(name):
             continue
-        block = 256 if kind == 12 else 32 if kind in (2, 8) else 1
+        block = _QUANT_LAYOUT.get(kind, (1, 0))[0]
         if dims[0] % block:
             raise ValueError("invalid GGUF quantized row width")
         count = math.prod(dims)
@@ -594,6 +597,27 @@ def _dequant_q4_k(np, blob, offset, count):
         take = min(qk, count - pos)
         out[pos : pos + take] = decoded[:take]
         pos += take
+    return out
+
+
+def _dequant_q6_k(np, blob, offset, count):
+    """GGML Q6_K (256 weights, 210 bytes), decoded one superblock at a time."""
+    if count % 256:
+        raise ValueError("invalid Q6_K block count")
+    out = np.empty(count, dtype=np.float32)
+    for pos in range(0, count, 256):
+        cursor = offset + (pos // 256) * 210
+        low = np.frombuffer(blob, dtype=np.uint8, count=128, offset=cursor).reshape(2, 2, 32)
+        high = np.frombuffer(blob, dtype=np.uint8, count=64, offset=cursor + 128).reshape(2, 32)
+        scales = np.frombuffer(blob, dtype=np.int8, count=16, offset=cursor + 192)
+        factor = np.frombuffer(blob, dtype="<f2", count=1, offset=cursor + 208)[0].astype(np.float32)
+        # Each half-superblock stores four groups of 32 values. The upper
+        # two bits are interleaved by group, and each scale covers 16 values.
+        groups = np.concatenate((low & 15, low >> 4), axis=1)
+        shifts = np.array([0, 2, 4, 6], dtype=np.uint8).reshape(1, 4, 1)
+        upper = ((high[:, None, :] >> shifts) & 3) << 4
+        quant = (groups | upper).reshape(256).astype(np.int16) - 32
+        out[pos : pos + 256] = quant * (np.repeat(scales.astype(np.float32), 16) * factor)
     return out
 
 

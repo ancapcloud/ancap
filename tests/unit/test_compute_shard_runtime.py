@@ -507,3 +507,47 @@ def test_gguf_rejects_ambiguous_names_offsets_and_bad_dimensions(tmp_path):
         _custom_gguf(path, [first], bytes(128), alignment=align)
         with pytest.raises(ValueError, match="invalid GGUF alignment"):
             shard._parse_gguf(None, path.read_bytes())
+
+
+def _q6_fixture(seed):
+    # Independent scalar packing: arbitrary signed six-bit values and signed
+    # per-16 scales, no dependency on the implementation's vector layout.
+    quants = [((i * 13 + seed + i // 32) % 64) - 32 for i in range(256)]
+    scales = [((i * 3 + seed) % 17) - 8 for i in range(16)]
+    factor = 0.25 if seed == 5 else -0.5
+    low, high = bytearray(128), bytearray(64)
+    for i, quant in enumerate(quants):
+        half, within = divmod(i, 128)
+        group, lane = divmod(within, 32)
+        code = quant + 32
+        low[half * 64 + (group % 2) * 32 + lane] |= (code & 15) << (4 * (group // 2))
+        high[half * 32 + lane] |= (code >> 4) << (2 * group)
+    raw = bytes(low + high) + struct.pack("<16be", *scales, factor)
+    return raw, [q * scales[i // 16] * factor for i, q in enumerate(quants)]
+
+
+def test_q6_k_packed_span_and_row_width(tmp_path):
+    path = tmp_path / "weights.gguf"
+    payload = _q6_fixture(5)[0] + _q6_fixture(9)[0]
+    _custom_gguf(path, [("matrix", [256, 2], 14, 0)], payload)
+    _, tensors = shard._parse_gguf(None, path.read_bytes())
+    assert tensors["matrix"].shape == (2, 256)
+    assert tensors["matrix"].raw == payload
+    _custom_gguf(path, [("matrix", [256, 2], 14, 0)], payload[:-1])
+    with pytest.raises(ValueError, match="truncated or overlapping"):
+        shard._parse_gguf(None, path.read_bytes())
+    _custom_gguf(path, [("matrix", [128, 4], 14, 0)], payload)
+    with pytest.raises(ValueError, match="invalid GGUF quantized row width"):
+        shard._parse_gguf(None, path.read_bytes())
+
+
+def test_q6_k_dequant_and_independent_row_values():
+    np = _numpy()
+    a, expected_a = _q6_fixture(5)
+    b, expected_b = _q6_fixture(9)
+    tensor = shard.PackedTensor(a + b, [256, 2], 14)
+    expected = np.asarray([expected_a, expected_b], dtype=np.float32)
+    assert np.array_equal(tensor.dequant(), expected)
+    assert np.array_equal(tensor.rows(0, 1), expected[:1])
+    assert np.array_equal(tensor.rows(1, 2), expected[1:])
+    assert np.array_equal(tensor.rows(0, 2), expected)

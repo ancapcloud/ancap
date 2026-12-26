@@ -49,7 +49,10 @@ output head may use the tied embedding weights if absent. The GGUF reader
 rejects duplicate metadata/tensor names and invalid tensor offsets; all
 selected byte spans must fit between declared boundaries before any weight
 bytes are copied. Unassigned tensor payloads are not decoded or fully
-validated. A
+validated. Assigned [Q6_K (GGML type 14)](https://github.com/ggml-org/llama.cpp/blob/9835ebd03ce75497e8c6ab04397d1ef4a5c47ebe/ggml/src/ggml-common.h) tensors also retain packed weights
+and decode in 256-value blocks or matrix rows. This permits mixed Q4_K/Q6_K
+weight files if all other architecture and tensor checks pass; no particular
+installed model or multi-device output has been verified. A
 matching digest and these structural checks still do not establish numerical
 accuracy or real multi-device performance. A local
 arbitrary GGUF override is not a distributed identity. These checks are
