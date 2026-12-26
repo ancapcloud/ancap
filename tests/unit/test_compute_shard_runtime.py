@@ -671,3 +671,47 @@ def test_q6_k_batched_decode_matches_independent_scalar_values(monkeypatch):
     assert shard._dequant_q6_k(np, b"", 0, 0).size == 0
     with pytest.raises(ValueError, match="truncated"):
         shard._dequant_q6_k(np, blob[:-1], 7, len(expected))
+
+
+def _q32_fixture(seed, kind):
+    factor = -0.125 if seed % 2 else 0.25
+    if kind == 2:
+        values = [(i * 11 + seed) % 16 - 8 for i in range(32)]
+        packed = bytes((values[i] + 8) | ((values[i + 16] + 8) << 4)
+                       for i in range(16))
+    else:
+        values = [(i * 37 + seed * 17) % 256 - 128 for i in range(32)]
+        packed = struct.pack("<32b", *values)
+    return struct.pack("<e", factor) + packed, [factor * value for value in values]
+
+
+def test_q32_batch_ranges_are_bounded_and_prevalidated(monkeypatch):
+    monkeypatch.setattr(shard, "Q32_BATCH_BLOCKS", 2)
+    for kind, size in ((2, 18), (8, 34)):
+        assert list(shard._q32_batches(7 + 5 * size, 7, 129, kind)) == [(0, 2), (2, 2), (4, 1)]
+        assert list(shard._q32_batches(7, 7, 0, kind)) == []
+        with pytest.raises(ValueError, match="truncated"):
+            shard._q32_batches(7 + 5 * size - 1, 7, 129, kind)
+        for offset, count in ((-1, 32), (8, 0), (0, -32)):
+            with pytest.raises(ValueError, match="invalid Q4_0/Q8_0 range"):
+                shard._q32_batches(7, offset, count, kind)
+    with pytest.raises(ValueError, match="invalid Q4_0/Q8_0 kind"):
+        shard._q32_batches(0, 0, 0, 12)
+
+
+def test_q32_batched_decode_matches_independent_scalar_values(monkeypatch):
+    np = _numpy()
+    monkeypatch.setattr(shard, "Q32_BATCH_BLOCKS", 2)
+    for kind, decode in ((2, shard._dequant_q4_0), (8, shard._dequant_q8_0)):
+        raw, expected = zip(*[_q32_fixture(i, kind) for i in range(5)])
+        blob = b"prefix!" + b"".join(raw)
+        expected = np.asarray(expected, dtype=np.float32).reshape(-1)
+        result = decode(np, blob, 7, len(expected))
+        assert result.dtype == np.float32
+        assert np.array_equal(result, expected)
+        assert np.array_equal(decode(np, blob, 7, 129), expected[:129])
+        tensor = shard.PackedTensor(b"".join(raw), [32, 5], kind)
+        assert np.array_equal(tensor.rows(1, 5), expected.reshape(5, 32)[1:])
+        assert decode(np, b"", 0, 0).size == 0
+        with pytest.raises(ValueError, match="truncated"):
+            decode(np, blob[:-1], 7, len(expected))
