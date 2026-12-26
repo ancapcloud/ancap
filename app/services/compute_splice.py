@@ -341,6 +341,10 @@ async def _model(session, node, *, exclude_splice: bool = False):
         or not ready(node)
     ):
         return None
+    # Wait for a fresh heartbeat after previous background work before starting
+    # another splicing task.
+    if "background_baseline" in metrics:
+        return None
     consent = await compute_consent.current(session, str(node.owner_id))
     if not compute_consent.view(consent)["accepted"]:
         return None
@@ -605,6 +609,19 @@ async def claim(session, node, *, live: bool = True):
     attempt.status = "running"
     attempt.lease_id = str(uuid4())
     attempt.deadline = stamp + timedelta(minutes=3)
+    metrics = node.metrics or {}
+    # Customers can preempt this work, so admission uses the capacity measured
+    # before background inference started.
+    node.metrics = {
+        **metrics,
+        "background_baseline": {
+            "until": attempt.deadline.isoformat(),
+            **{
+                key: metrics.get(key)
+                for key in ("cpu_percent", "ram_used_mb", "gpu_percent")
+            },
+        },
+    }
     await session.flush()
     return True, {
         "kind": "local",

@@ -485,11 +485,15 @@ async def heartbeat(
     body: Metrics,
     node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
     x_ancap_preemptible: Annotated[str | None, Header()] = None,
+    x_ancap_background: Annotated[str | None, Header()] = None,
 ):
+    baseline = (node.metrics or {}).get("background_baseline")
     node.seen_at = queue.now()
     node.metrics = body.model_dump()
     if x_ancap_preemptible == "1":
         node.metrics = {**node.metrics, "preemptible": True}
+    if x_ancap_background == "1" and baseline:
+        node.metrics = {**node.metrics, "background_baseline": baseline}
 
 
 @router.post("/nodes/{node_id}/claim", response_model=Assignment | None)

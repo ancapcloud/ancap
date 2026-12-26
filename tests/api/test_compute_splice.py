@@ -801,3 +801,58 @@ def test_abandoned_queue_job_does_not_block_single_node(
     assert claimed.status_code == 200, claimed.text
     assert claimed.json()["id"] == job
     assert saved_run(client, admin, run)["attempts"][0]["status"] == "cancelled"
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_background_load_does_not_remove_customer_capacity(
+    client, admin, db_cursor, customer_jobs, paused
+):
+    current = node(client, db_cursor=db_cursor)
+    before = client.get("/v1/compute/health-reserve", headers=admin).json()
+    run = client.post(BASE + "/runs", headers=admin).json()
+    work = client.post(current["path"] + "/work", headers=current["headers"]).json()
+    assert work["text"] == splice_biology.PROMPT
+
+    db_cursor.execute("SELECT metrics FROM compute_nodes WHERE id=%s", (current["id"],))
+    metrics = db_cursor.fetchone()[0]
+    metrics.pop("preemptible", None)
+    metrics.pop("background_baseline", None)
+    metrics.update(cpu_percent=98, ram_used_mb=16300)
+    headers = {
+        **current["headers"],
+        "X-ANCAP-Preemptible": "1",
+        "X-ANCAP-Background": "1",
+    }
+    beat = client.post(current["path"] + "/heartbeat", headers=headers, json=metrics)
+    assert beat.status_code == 204, beat.text
+
+    during = client.get("/v1/compute/health-reserve", headers=admin).json()
+    assert during == before
+
+    if paused:
+        db_cursor.execute(
+            "UPDATE compute_nodes SET paused=true WHERE id=%s", (current["id"],)
+        )
+        db_cursor.connection.commit()
+
+    response = client.post(
+        "/v1/compute/jobs", headers=admin, json={"request_id": str(uuid4())}
+    )
+    assert response.status_code in (200, 201), response.text
+    job = response.json()
+    customer_jobs.append(("job", job["id"]))
+    claimed = client.post(current["path"] + "/claim", headers=current["headers"])
+    assert claimed.status_code == 200, claimed.text
+    if paused:
+        assert claimed.json() is None
+        return
+    assert claimed.json()["id"] == job["id"]
+    assert saved_run(client, admin, run)["attempts"][0]["status"] == "cancelled"
+
+    headers.pop("X-ANCAP-Background")
+    beat = client.post(current["path"] + "/heartbeat", headers=headers, json=metrics)
+    assert beat.status_code == 204, beat.text
+    db_cursor.execute("SELECT metrics FROM compute_nodes WHERE id=%s", (current["id"],))
+    stored = db_cursor.fetchone()[0]
+    assert "background_baseline" not in stored
+    assert stored["cpu_percent"] == 98

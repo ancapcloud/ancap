@@ -36,7 +36,9 @@ def ready(node):
 
 
 def device(node, operation="qwen", model=None):
-    metrics = node.metrics
+    from app.services.compute_owner import capacity_metrics
+
+    metrics = capacity_metrics(node) if node.metrics else node.metrics
     if operation == "local":
         wanted = model or (getattr(node, "benchmark", None) or {}).get("model")
         from app.services.compute_models import known
@@ -69,7 +71,9 @@ def price_for(node):
         return ceiling
     op = node.benchmark["operation"]
     gpu = op in LOCAL and device(node, op) == "gpu"
-    usage = node.metrics["gpu_percent" if gpu else "cpu_percent"]
+    from app.services.compute_owner import capacity_metrics
+
+    usage = capacity_metrics(node)["gpu_percent" if gpu else "cpu_percent"]
     fraction = min(Decimal(1), Decimal(str(usage)) / 80)
     return (Decimal(floor) + (ceiling - Decimal(floor)) * fraction).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP

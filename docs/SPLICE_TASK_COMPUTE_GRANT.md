@@ -27,6 +27,8 @@ The node must have active participation consent covering all six required clause
 
 Customer requests cancel the splicing attempt. The updated agent checks `GET /v1/compute/nodes/{node_id}/work/{key}/splice-status` every second and stops background inference when the attempt is cancelled or a chat or shard request arrives. Cancelled attempts store no answer and receive no payment. An administrator can start a new run after the node becomes idle. Customer routing prefers nodes that are not running the splicing task. A queued customer job from the last five minutes prevents the task from starting or continuing when no other idle node can take it; older queued jobs still cancel the splicing task when a node claims them.
 
+While background inference runs, customer admission and the health reserve use the load measured before that inference started. This keeps the node available to customers even when the background model raises CPU or memory use. Pausing the node, working hours, and owner limits still apply. A fresh heartbeat after background inference restores the current measurements.
+
 Deploy the API before updating compute agents. Only agents that advertise support for interrupting background inference receive this task.
 
 Nodes receive the questions through the existing local-model work channel. The prompt does not include the reference answer. Each submitted answer and its field-by-field comparison are stored. If no suitable node is online, the run is stored as `no_suitable_node` with no attempts. Expired attempts store no answer.

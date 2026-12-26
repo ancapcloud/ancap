@@ -41,6 +41,7 @@ def test_agent_interrupts_background_inference(monkeypatch, interrupt):
         except asyncio.CancelledError:
             cancelled.set()
             raise
+        return "answer"
 
     monkeypatch.setattr(compute_agent, "infer_async", infer)
     monkeypatch.setattr(compute_agent, "SPLICE_POLL_SECONDS", 0.01)

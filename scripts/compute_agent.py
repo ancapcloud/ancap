@@ -273,9 +273,11 @@ def load_model(client):
 
 
 _provider_lock = threading.Lock()
+_heartbeat_lock = threading.Lock()
 _provider_active = 0
 _provider_generation = 0
 _background_done = None
+_background_running = False
 SPLICE_POLL_SECONDS = 1
 PREEMPTIBLE_HEADERS = {"X-ANCAP-Preemptible": "1"}
 
@@ -306,6 +308,7 @@ def preemptible_infer(client, work):
                 task.cancel()
             state["answer"] = loop.run_until_complete(task)
         except asyncio.CancelledError:
+            # The caller discards the result of cancelled background inference.
             pass
         except Exception as exc:
             state["error"] = exc
@@ -321,6 +324,7 @@ def preemptible_infer(client, work):
             try:
                 loop.call_soon_threadsafe(task.cancel)
             except RuntimeError:
+                # The inference loop already closed after completing.
                 pass
         done.wait(timeout=2)
         return None, False
@@ -363,9 +367,10 @@ def preemptible_infer(client, work):
 
 
 def tick(client, *, retry_after_yield=True):
-    client.post(
-        "heartbeat", json=metrics(), headers=PREEMPTIBLE_HEADERS
-    ).raise_for_status()
+    with _heartbeat_lock:
+        client.post(
+            "heartbeat", json=metrics(), headers=PREEMPTIBLE_HEADERS
+        ).raise_for_status()
     if os.environ.get("ANCAP_ISOLATED") == "1":
         if load_model(client):
             client.post(
@@ -378,11 +383,28 @@ def tick(client, *, retry_after_yield=True):
                 if os.getenv("ANCAP_SERVER_CPU") == "1":
                     raise ValueError("CPU relay does not provide LLM inference")
                 if work.get("preemptible") is True:
-                    answer, completed = preemptible_infer(client, work)
+                    global _background_running
+                    _background_running = True
+                    try:
+                        answer, completed = preemptible_infer(client, work)
+                    finally:
+                        _background_running = False
                     if not completed:
                         if retry_after_yield:
-                            return tick(client, retry_after_yield=False)
+                            tick(client, retry_after_yield=False)
+                            return
                         return
+                    # Report actual load now that background inference has stopped.
+                    try:
+                        with _heartbeat_lock:
+                            client.post(
+                                "heartbeat",
+                                json=metrics(),
+                                headers=PREEMPTIBLE_HEADERS,
+                            ).raise_for_status()
+                    except httpx.HTTPError:
+                        # The next tick sends another heartbeat; keep the answer.
+                        pass
                 else:
                     answer = local_infer(
                         work.get("source") or "ollama",
@@ -541,9 +563,15 @@ def serve(client):
                     job = pool.submit(tick, client)
                     while not wait([job], timeout=30).done:
                         try:
-                            client.post(
-                                "heartbeat", json=metrics(), headers=PREEMPTIBLE_HEADERS
-                            ).raise_for_status()
+                            with _heartbeat_lock:
+                                background = _background_running
+                                sample = metrics()
+                                headers = dict(PREEMPTIBLE_HEADERS)
+                                if background or _background_running:
+                                    headers["X-ANCAP-Background"] = "1"
+                                client.post(
+                                    "heartbeat", json=sample, headers=headers
+                                ).raise_for_status()
                         except httpx.HTTPStatusError as exc:
                             if exc.response.status_code in (401, 403):
                                 return
