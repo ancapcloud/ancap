@@ -1,3 +1,7 @@
+## Paid digital and physical task network — 2026-12-26
+
+[~] First closed-pilot version prepared for review: translation, text labeling, photo documentation, and inventory checks, with escrow and a 5% compute fee. `FF_PAID_TASKS` defaults to false. Requires migration `136_paid_tasks` and the regular jobs tick. Not deployed. See `docs/PAID_TASKS.md`. Public chat and computer help stay free. `1 EUR = 100 ACP`. Do not merge or deploy until asked.
+
 ## Splicing task on a single idle node — 2026-12-26
 
 [~] Prepared for review: one idle, consented, benchmarked node with an updated agent can run the splicing task. Reserved nodes remain available to customers, and the task yields to customer requests. Not deployed. See `docs/SPLICE_TASK_COMPUTE_GRANT.md`.
