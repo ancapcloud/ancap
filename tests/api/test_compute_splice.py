@@ -15,11 +15,19 @@ from app.services.compute_splice import GRANT_ID
 from tests.compute_consent import grant_node_consent
 
 BASE = "/v1/compute/splice-task"
-CORRECT = {
-    "pre_mrna": "AUGGCUGUGAGUCCUUAGCAGUUAUGA",
+FIRST = {
     "intron": [7, 18],
     "mature_mrna": "AUGGCUCAGUUAUGA",
     "protein": "Met-Ala-Gln-Leu",
+}
+SECOND = {
+    "intron": [7, 21],
+    "mature_mrna": "AUGGCUUUAUGA",
+    "protein": "MAL",
+}
+CORRECT = {
+    "pre_mrna": "AUGGCUGUGAGUCCUUAGCAGUUAUGA",
+    "splicing": [FIRST, SECOND],
     "mutation_4_breaks_donor": False,
     "mutation_3_breaks_donor": True,
     "breaks_donor": 3,
@@ -161,19 +169,65 @@ def test_reference_biology():
     assert ref["mutations"]["3"]["if_intron_retained"]["protein"] == "Met-Ala-Met-Ser-Pro"
     assert [c["intron"] for c in ref["complete_candidates"]] == [[7, 18], [7, 21]]
     assert splice_biology.compare(json.dumps(CORRECT))["matches"]
-    alternative = {
-        **CORRECT,
-        "intron": [7, 21],
-        "mature_mrna": "AUGGCUUUAUGA",
-        "protein": "MAL",
-    }
-    assert splice_biology.compare(json.dumps(alternative))["matches"]
-    mixed = {**CORRECT, "intron": [7, 21]}
-    assert not splice_biology.compare(json.dumps(mixed))["matches"]
+    assert [
+        (p["intron"], p["mature_mrna"], p["protein"])
+        for p in ref["mutations"]["4"]["splicing"]
+    ] == [
+        ([7, 18], "AUGGCUCAGUUAUGA", "Met-Ala-Gln-Leu"),
+        ([7, 21], "AUGGCUUUAUGA", "Met-Ala-Leu"),
+    ]
+    assert splice_biology.compare(
+        json.dumps({**CORRECT, "splicing": [SECOND, FIRST]})
+    )["matched_introns"] == [[7, 18], [7, 21]]
     wrong = {**CORRECT, "mutation_4_breaks_donor": True, "breaks_donor": 4}
     assert not splice_biology.compare(json.dumps(wrong))["matches"]
     assert not splice_biology.compare("not json")["matches"]
     assert len(splice_biology.PROMPT) <= 2000
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {**CORRECT, "splicing": [FIRST]},
+        {**CORRECT, "splicing": [SECOND]},
+        {**CORRECT, "splicing": [FIRST, FIRST]},
+        {
+            **CORRECT,
+            "splicing": [
+                {**FIRST, "mature_mrna": SECOND["mature_mrna"]},
+                {**SECOND, "mature_mrna": FIRST["mature_mrna"]},
+            ],
+        },
+        {
+            **CORRECT,
+            "splicing": [{**FIRST, "protein": SECOND["protein"]}, SECOND],
+        },
+        {**CORRECT, "mature_mrna": SECOND["mature_mrna"]},
+        {
+            "pre_mrna": CORRECT["pre_mrna"],
+            **FIRST,
+            "mutation_4_breaks_donor": False,
+            "mutation_3_breaks_donor": True,
+            "breaks_donor": 3,
+        },
+    ],
+)
+def test_checker_rejects_incomplete_or_inconsistent_splicing(answer):
+    result = splice_biology.compare(json.dumps(answer))
+    assert result["matches"] is False
+    assert result["errors"]
+
+
+def test_checker_rejects_duplicate_json_keys():
+    encoded = json.dumps(CORRECT)
+    duplicate = encoded.replace(
+        '"mature_mrna": "AUGGCUUUAUGA"',
+        '"mature_mrna": "AUGGCUCAGUUAUGA", "mature_mrna": "AUGGCUUUAUGA"',
+    )
+    assert duplicate != encoded
+    result = splice_biology.compare(duplicate)
+    assert result["matches"] is False
+    assert result["parsed"] is False
 
 
 def test_splice_routes_require_admin(client):

@@ -31,13 +31,14 @@ PROMPT = (
     "Classroom biology task «Загадка укороченного белка». Coding DNA 5'→3': "
     "ATG-GCT-GTG-AGT-CCT-TAG-CAG-TTA-TGA. There is one eukaryotic intron; "
     "in RNA it starts with GU and ends with AG. "
-    "1) Transcribe the coding strand. 2) Find the intron boundaries on the unmutated "
-    "pre-mRNA (1-based, inclusive). 3) Translate the mature mRNA from AUG to the first "
-    "stop codon, preserving the reading frame. 4) Evaluate two separate mutations: "
+    "1) Transcribe the coding strand. 2) Find every possible intron on the unmutated "
+    "pre-mRNA (1-based, inclusive) that preserves the reading frame and yields a "
+    "complete protein. 3) For each, give the mature mRNA and translate it from AUG "
+    "to the first stop codon. 4) Evaluate two separate mutations: "
     "4th triplet AGT→AAT, and 3rd triplet GTG→ATG. Say which one breaks the GU donor "
     "site of the intron. Return only compact JSON with keys: "
-    "pre_mrna (RNA), intron ([start,end]), mature_mrna (RNA), "
-    "protein (three-letter amino acids joined by -), "
+    "pre_mrna (RNA), splicing (array of objects, each with intron [start,end], "
+    "mature_mrna (RNA), protein (three-letter amino acids joined by -)), "
     "mutation_4_breaks_donor (true/false), mutation_3_breaks_donor (true/false), "
     "breaks_donor (triplet number 3 or 4)."
 )
@@ -91,8 +92,8 @@ def reference() -> dict:
     pre = transcribe(CODING_DNA)
     all_candidates = candidates(pre)
     complete = [row for row in all_candidates if row["complete_orf"]]
-    # The first complete, in-frame GU...AG candidate is the primary reading.
-    # Other complete candidates remain valid under the stated GU...AG rule.
+    # Top-level fields show the first complete candidate for convenience.
+    # Every complete candidate is valid under the stated GU...AG rule.
     primary = complete[0]
     donor = primary["intron"][0] - 1
     mutations = {}
@@ -113,7 +114,22 @@ def reference() -> dict:
         else:
             start, end = primary["intron"]
             mature = mutated[: start - 1] + mutated[end:]
-            effect = {"mature_mrna": mature, **translate(mature)}
+            patterns = []
+            for candidate in complete:
+                first, last = candidate["intron"]
+                spliced = mutated[: first - 1] + mutated[last:]
+                patterns.append(
+                    {
+                        "intron": candidate["intron"],
+                        "mature_mrna": spliced,
+                        **translate(spliced),
+                    }
+                )
+            effect = {
+                "mature_mrna": mature,
+                **translate(mature),
+                "splicing": patterns,
+            }
         mutations[key] = {
             "change": change,
             "position": position + 1,
@@ -167,44 +183,95 @@ def _protein(value):
     return "-".join(p[:1].upper() + p[1:].lower() for p in parts)
 
 
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON key")
+        result[key] = value
+    return result
+
+
 def compare(answer: str) -> dict:
-    """Compare a recorded node answer with each complete reference candidate."""
+    """Require every complete splicing pattern, each with its own mature mRNA."""
     text = answer.strip()
     fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, flags=re.S | re.I)
     if fenced:
         text = fenced.group(1)
     try:
-        data = json.loads(text)
+        data = json.loads(text, object_pairs_hook=_unique_object)
     except (ValueError, TypeError):
         data = None
     if not isinstance(data, dict):
-        return {"matches": False, "parsed": False, "fields": {}, "matched_intron": None}
+        return {
+            "matches": False,
+            "parsed": False,
+            "fields": {},
+            "matched_introns": [],
+            "errors": ["Expected one JSON object without duplicate keys."],
+        }
 
     ref = reference()
-    best = None
-    intron = data.get("intron")
-    valid_intron = (
-        isinstance(intron, list)
-        and len(intron) == 2
-        and all(type(x) is int for x in intron)
-    )
-    for candidate in ref["complete_candidates"]:
-        fields = {
-            "pre_mrna": _rna(data.get("pre_mrna")) == ref["pre_mrna"],
-            "intron": valid_intron and intron == candidate["intron"],
-            "mature_mrna": _rna(data.get("mature_mrna")) == candidate["mature_mrna"],
-            "protein": _protein(data.get("protein")) == candidate["protein"],
-            "mutation_4_breaks_donor": data.get("mutation_4_breaks_donor") is False,
-            "mutation_3_breaks_donor": data.get("mutation_3_breaks_donor") is True,
-            "breaks_donor": type(data.get("breaks_donor")) is int
-            and data.get("breaks_donor") == 3,
-        }
-        result = {
-            "matches": all(fields.values()),
-            "parsed": True,
-            "fields": fields,
-            "matched_intron": candidate["intron"] if all(fields.values()) else None,
-        }
-        if best is None or sum(fields.values()) > sum(best["fields"].values()):
-            best = result
-    return best
+    expected = {tuple(c["intron"]): c for c in ref["complete_candidates"]}
+    top_keys = {
+        "pre_mrna",
+        "splicing",
+        "mutation_4_breaks_donor",
+        "mutation_3_breaks_donor",
+        "breaks_donor",
+    }
+    pattern_keys = {"intron", "mature_mrna", "protein"}
+    errors = []
+    matched = []
+    splicing = data.get("splicing")
+    if set(data) != top_keys:
+        errors.append("Answer fields must match the requested JSON fields.")
+    if not isinstance(splicing, list):
+        errors.append("splicing must list every complete splicing pattern.")
+    else:
+        for pattern in splicing:
+            if not isinstance(pattern, dict) or set(pattern) != pattern_keys:
+                errors.append("Each splicing pattern must contain intron, mature_mrna, and protein.")
+                continue
+            intron = pattern["intron"]
+            if not (
+                isinstance(intron, list)
+                and len(intron) == 2
+                and all(type(x) is int for x in intron)
+                and tuple(intron) in expected
+            ):
+                errors.append("Unknown or incomplete intron.")
+                continue
+            key = tuple(intron)
+            candidate = expected[key]
+            if key in matched:
+                errors.append(f"Duplicate intron {intron}.")
+                continue
+            if (
+                _rna(pattern["mature_mrna"]) != candidate["mature_mrna"]
+                or _protein(pattern["protein"]) != candidate["protein"]
+            ):
+                errors.append(
+                    f"Mature mRNA or protein does not match intron {intron}."
+                )
+                continue
+            matched.append(key)
+        missing = [list(key) for key in expected if key not in matched]
+        if missing:
+            errors.append(f"Missing correct splicing patterns for introns {missing}.")
+
+    fields = {
+        "pre_mrna": _rna(data.get("pre_mrna")) == ref["pre_mrna"],
+        "splicing": not errors and len(matched) == len(expected),
+        "mutation_4_breaks_donor": data.get("mutation_4_breaks_donor") is False,
+        "mutation_3_breaks_donor": data.get("mutation_3_breaks_donor") is True,
+        "breaks_donor": type(data.get("breaks_donor")) is int
+        and data.get("breaks_donor") == 3,
+    }
+    return {
+        "matches": all(fields.values()),
+        "parsed": True,
+        "fields": fields,
+        "matched_introns": [list(key) for key in sorted(matched)],
+        "errors": errors,
+    }
