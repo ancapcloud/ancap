@@ -1,9 +1,12 @@
 "use client";
 
+import {trackEvent} from "@/lib/analytics";
+import Link from "next/link";
+import {intent} from "./intent";
 import {useState} from "react";
 import {apiFetch} from "@/lib/api";
 
-type Quote={charge_acp:string;latency_ms:number;device:string;completed:number;refunded:number;free_ram_mb:number};
+type Quote={price_eur:string;charge_acp:string;latency_ms:number;device:string;completed:number;refunded:number;free_ram_mb:number};
 
 export function Offer({name,count,price,ru}:{name:string;count:number;price:string;ru:boolean}){
   const [policy,setPolicy]=useState("balanced");
@@ -24,11 +27,12 @@ export function Offer({name,count,price,ru}:{name:string;count:number;price:stri
     if(local)params.set("model",name.slice(6));
     try{
       const data=await apiFetch("/compute/match?"+params.toString(),{cache:"no-store"});
-      if(data)setQuote(data);
+      if(data){setQuote(data);trackEvent("network_quote_ready");}
       else setMessage(ru?"Нет подходящих узлов":"No matching nodes");
     }catch{setMessage(ru?"Не удалось получить предложение":"Quote unavailable");}
     finally{setBusy(false);}
   }
+  const selection=intent(name,limit,policy);
   const field="rounded-lg border border-[var(--border)] bg-[var(--card)] p-2";
   return <section className="space-y-2 rounded-xl border border-[var(--border)] p-4">
     <h3 className="break-all">{name} · {count} · {ru?"от":"from"} €{price}</h3>
@@ -46,8 +50,13 @@ export function Offer({name,count,price,ru}:{name:string;count:number;price:stri
       </button>
     </div>
     <p role="status">{message}{quote&&<>
-      {quote.charge_acp} ACP · {quote.device} · {quote.latency_ms} ms · {quote.free_ram_mb} MB ·
+      €{quote.price_eur} · {quote.charge_acp} ACP · {quote.device} · {quote.latency_ms} ms · {quote.free_ram_mb} MB ·
       {ru?" Выполнено ":" Completed "}{quote.completed} · {ru?"Возвраты ":"Refunds "}{quote.refunded}
     </>}</p>
+    {quote && selection && <Link className="inline-block rounded-xl bg-emerald-400 px-4 py-2 font-semibold text-slate-950"
+      onClick={()=>trackEvent("network_checkout_open")}
+      href={"/ai/models?"+new URLSearchParams(selection).toString()+"#compute-order"}>
+      {ru?"Перейти к заказу и проверить цену":"Continue to order and recheck price"}
+    </Link>}
   </section>;
 }

@@ -80,6 +80,7 @@ export default function NetworkPage(){
     <nav className="flex flex-wrap gap-5 underline">
       <Link href="/network">ANCAP Compute</Link>
       <Link href="/compute/grants">{t("Гранты","Grants")}</Link>
+      <Link href="/earn-calculator">{t("Расчёт затрат","Cost calculator")}</Link>
       <Link href="/connect-earn">{t("Подключить устройство","Join")}</Link>
       <Link href="/ai/models">{t("Маркетплейс","Marketplace")}</Link>
     </nav>
@@ -87,6 +88,8 @@ export default function NetworkPage(){
     {failed?<p role="alert">{t("Обновить данные не удалось. Проверьте время снимка.","Refresh failed. Check snapshot time.")}</p>:!data?<p role="status">…</p>:null}
     {data&&c&&o&&g&&<>
       <p>{new Date(data.as_of).toLocaleString(lang)} · {t("Онлайн за 90 с. Ресурсы свободных проверенных узлов.","Online within 90s. Capacity of idle benchmarked nodes.")}</p>
+      <p>{t("Свободно узлов","Idle nodes")} · {c.idle} / {c.online}</p>
+      <progress className="w-full accent-emerald-500" aria-label={t("Свободные узлы","Idle nodes")} max={Math.max(1,c.online)} value={c.idle}/>
       <Metrics rows={[[t("Онлайн","Online"),c.online],[t("Свободны","Idle"),c.idle],["CPU threads",c.cpu_threads],["GPU",c.gpus],
         [t("Телефоны онлайн","Phones online"),c.phones],
         ["VRAM · "+c.vram_reporting_nodes+" "+t("узл.","nodes"),c.vram_mb==null?"—":c.vram_mb+" MB"],["RAM",c.free_ram_mb+" MB"],[t("Проверено тестов без выплат","Verified unpaid samples"),data.verified_samples]]}/>
@@ -102,6 +105,6 @@ export default function NetworkPage(){
       <p>{t("На свободных узлах","Reported by idle nodes")} · {c.models.join(", ")||"—"}</p>
       {data.catalog.map(m=><p key={m.model}>{m.model} · {m.layers} {t("слоёв","layers")} · {t("Оценка RAM","RAM estimate")} {m.ram_mb} MB</p>)}
     </>}
-    {isAuthenticated&&<MyCompute />}
+    {isAuthenticated?<MyCompute />:<Link className="inline-block rounded-xl bg-emerald-400 px-4 py-2 font-semibold text-slate-950" href="/login?next=%2Fnetwork">{t("Войти для подбора узла","Sign in to find a node")}</Link>}
   </main>;
 }

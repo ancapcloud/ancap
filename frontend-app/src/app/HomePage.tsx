@@ -19,6 +19,7 @@ import {
   SolutionAreas,
   WorkflowFooter,
 } from "@/components/WorkflowPresentation";
+import { StartLinks } from "@/components/StartLinks";
 import { positioningByLang } from "@/locales/positioning";
 
 export function HomePage() {
@@ -37,9 +38,10 @@ export function HomePage() {
 
       <main className={`${s.main} ${h.homeMain}`}>
         <HomeFirstRun afterHero={<>
+          <StartLinks />
+          <HomeChatDialog />
           <MarketBanner compact />
           <CreatorAiConnect key={lang} />
-          <HomeChatDialog />
         </>} />
 
         <HomeNetworkPower />
