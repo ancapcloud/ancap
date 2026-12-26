@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import time
 from datetime import UTC, datetime, timedelta
@@ -519,6 +520,17 @@ async def _run_all_jobs(session: DbSession) -> dict:
     from app.services.compute_orders import sweep as sweep_compute
 
     await sweep_compute(session, live=coordinator_available())
+    from app.services import paid_tasks as paid_tasks_service
+
+    paid_tasks_result = {"disabled": True}
+    if paid_tasks_service.get_settings().ff_paid_tasks and not ledger_violations:
+        try:
+            async with session.begin_nested():
+                await paid_tasks_service.lock(session, "paid_tasks_mutation")
+                paid_tasks_result = await paid_tasks_service.sweep(session)
+        except Exception:
+            logging.getLogger(__name__).exception("Paid tasks tick failed")
+            paid_tasks_result = {"failed": True}
     from app.services.compute_learning import tick as learning_tick
 
     compute_learning = await learning_tick(session)
@@ -589,6 +601,7 @@ async def _run_all_jobs(session: DbSession) -> dict:
         "graph_enforcement": graph_enforcement,
         "staking_rewards": staking_rewards,
         "ai_orders": ai_order_results,
+        "paid_tasks": paid_tasks_result,
         "ledger_invariant_violations": [{"currency": c, "sum": str(s)} for c, s in ledger_violations],
         "bridge_rail": bridge_rail,
         "racp_redeem": racp_redeem,

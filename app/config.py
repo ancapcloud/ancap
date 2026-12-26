@@ -538,6 +538,8 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     ff_ai_paid_calls: bool = False
     ff_compute_orders: bool = False
+    ff_paid_tasks: bool = False
+    paid_tasks_ai_daily_calls: int = Field(default=200, ge=0)
     ff_compute_coordinator: bool = True
     openai_api_key: str = ""
     # Homepage dialog. Marketplace models are preferred; OpenRouter free models

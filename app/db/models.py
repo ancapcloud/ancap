@@ -4873,3 +4873,83 @@ class ComputeSpliceAttempt(Base):
             name="ck_compute_splice_attempt_payment",
         ),
     )
+
+
+class PaidTaskParticipant(Base):
+    __tablename__ = "paid_task_participants"
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), primary_key=True)
+    admitted_by = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class PaidTaskWorker(Base):
+    __tablename__ = "paid_task_workers"
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), primary_key=True)
+    categories = Column(JSONB, nullable=False)
+    languages = Column(JSONB, nullable=False)
+    city = Column(String(80), nullable=False, default="")
+    min_payout_acp = Column(Numeric(36, 18), nullable=False)
+    worker_type = Column(String(16), nullable=False)
+    available = Column(Boolean, nullable=False)
+    consent = Column(Boolean, nullable=False)
+    adult_declared = Column(Boolean, nullable=False)
+    adult_verified = Column(Boolean, nullable=False, default=False)
+    updated_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class PaidTask(Base):
+    __tablename__ = "paid_tasks"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
+    buyer_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False, index=True)
+    request_id = Column(UUID(as_uuid=False), nullable=False)
+    fingerprint = Column(String(64), nullable=False)
+    category = Column(String(24), nullable=False)
+    status = Column(String(24), nullable=False, index=True)
+    content = Column(Text, nullable=False)
+    price_eur = Column(Numeric(10, 2), nullable=False)
+    gross_acp = Column(Numeric(36, 18), nullable=False)
+    fee_acp = Column(Numeric(36, 18), nullable=False)
+    payout_acp = Column(Numeric(36, 18), nullable=False)
+    worker_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=True, index=True)
+    assignment_id = Column(UUID(as_uuid=False), nullable=True)
+    tried_workers = Column(JSONB, nullable=False, default=list)
+    revisions = Column(Integer, nullable=False, default=0)
+    deadline = Column(DateTime(timezone=True), nullable=False)
+    due_at = Column(DateTime(timezone=True), nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    closed_at = Column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (
+        UniqueConstraint("buyer_id", "request_id", name="uq_paid_tasks_buyer_request"),
+        CheckConstraint(
+            "gross_acp > 0 AND fee_acp >= 0 AND payout_acp > 0 AND gross_acp = fee_acp + payout_acp",
+            name="ck_paid_tasks_amounts",
+        ),
+        CheckConstraint(
+            "worker_id IS NULL OR worker_id <> buyer_id", name="ck_paid_tasks_distinct_parties"
+        ),
+    )
+
+
+class PaidTaskEvent(Base):
+    __tablename__ = "paid_task_events"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
+    task_id = Column(UUID(as_uuid=False), ForeignKey("paid_tasks.id"), nullable=False, index=True)
+    actor_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=True)
+    action = Column(String(40), nullable=False)
+    detail = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class PaidTaskPhoto(Base):
+    __tablename__ = "paid_task_photos"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
+    task_id = Column(UUID(as_uuid=False), ForeignKey("paid_tasks.id"), nullable=False, index=True)
+    worker_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    assignment_id = Column(UUID(as_uuid=False), nullable=False)
+    content = Column(Text, nullable=True)
+    content_type = Column(String(32), nullable=False)
+    sha256 = Column(String(64), nullable=False, unique=True)
+    original_sha256 = Column(String(64), nullable=False, unique=True)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
