@@ -566,20 +566,49 @@ def _q4_k_scale_min(scales, index):
 
 
 def _qwen_spec(meta, model):
-    arch = str(meta.get("general.architecture") or "qwen2")
-    prefix = arch + "."
+    # The coordinator partitions a fixed layer count for these two model tags.
+    # A matching file digest alone does not establish a supported architecture.
+    if model not in ("qwen2.5:3b", "qwen2.5:1.5b") or meta.get("general.architecture") != "qwen2":
+        raise ValueError("unsupported shard model architecture")
+
+    def integer(name):
+        value = meta.get("qwen2." + name)
+        if type(value) is not int or value <= 0:
+            raise ValueError("missing or invalid shard model dimensions")
+        return value
+
+    layers = integer("block_count")
+    width = integer("embedding_length")
+    heads = integer("attention.head_count")
+    kv_heads = integer("attention.head_count_kv")
+    if layers != layer_count(model):
+        raise ValueError("shard model layer count mismatch")
+    if (
+        width > 4096 or heads > 64 or kv_heads > heads
+        or width % heads or heads % kv_heads or (width // heads) % 2
+    ):
+        raise ValueError("unsupported shard attention dimensions")
+
+    def number(name, minimum, maximum):
+        value = meta.get("qwen2." + name)
+        if type(value) not in (int, float) or not minimum < value <= maximum:
+            raise ValueError("missing or invalid shard model numerical settings")
+        return float(value)
+
+    eps = number("attention.layer_norm_rms_epsilon", 0, 1)
+    theta = number("rope.freq_base", 0, 1_000_000_000)
+    tokens = meta.get("tokenizer.ggml.tokens")
+    eos = meta.get("tokenizer.ggml.eos_token_id")
+    bos = meta.get("tokenizer.ggml.bos_token_id", -1)
+    if (
+        not isinstance(tokens, list) or not 1 <= len(tokens) <= 262144
+        or type(eos) is not int or not 0 <= eos < len(tokens)
+        or type(bos) is not int or not -1 <= bos < len(tokens)
+    ):
+        raise ValueError("missing or invalid shard tokenizer metadata")
     return {
-        "layers": int(
-            meta.get(prefix + "block_count")
-            or (36 if model == "qwen2.5:3b" else 28)
-        ),
-        "width": int(meta.get(prefix + "embedding_length") or 2048),
-        "heads": int(meta.get(prefix + "attention.head_count") or 16),
-        "kv_heads": int(meta.get(prefix + "attention.head_count_kv") or 2),
-        "eps": float(meta.get(prefix + "attention.layer_norm_rms_epsilon") or 1e-6),
-        "theta": float(meta.get(prefix + "rope.freq_base") or 1_000_000.0),
-        "eos": int(meta.get("tokenizer.ggml.eos_token_id") or 151645),
-        "bos": int(meta.get("tokenizer.ggml.bos_token_id") or 151643),
+        "layers": layers, "width": width, "heads": heads, "kv_heads": kv_heads,
+        "eps": eps, "theta": theta, "eos": eos, "bos": bos,
     }
 
 
@@ -766,8 +795,10 @@ def _load_qwen(model, layer_start=0, layer_end=None, *, path=None):
         raise ValueError("model weights missing")
     meta, _unused = _read_gguf(path, keep=lambda _name: False)
     spec = _qwen_spec(meta, model)
-    end = spec["layers"] if layer_end is None else int(layer_end)
-    start = int(layer_start)
+    end = spec["layers"] if layer_end is None else layer_end
+    start = layer_start
+    if type(start) is not int or type(end) is not int or not 0 <= start < end <= spec["layers"]:
+        raise ValueError("invalid shard layer range for model")
     _meta, tensors = _read_gguf(
         path,
         keep=lambda name: _needed_tensor(name, start, end, spec["layers"]),

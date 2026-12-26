@@ -38,7 +38,12 @@ assignments or fresh runs may therefore reload weights. These are cache
 lifetime/count limits, not a byte-accurate bound on peak process memory.
 Each trained shard job pins the reported digest. An updated node checks its
 local Ollama manifest, hashes the selected GGUF before loading (cached by
-stable file identity), and rejects a changed model within a run. A local
+stable file identity), and rejects a changed model within a run. Before
+loading layer tensors it also checks the actual Qwen2 GGUF architecture,
+layer count against the coordinator plan, bounded attention geometry and
+required numerical/tokenizer metadata; missing values are not invented. A
+matching digest and these structural checks still do not establish numerical
+accuracy or real multi-device performance. A local
 arbitrary GGUF override is not a distributed identity. These checks are
 not remote attestation or proof of a truthful node, model accuracy, or
 physical multi-device performance. The first hash of a large file can be

@@ -289,3 +289,75 @@ def test_packed_cache_released_after_finish_expiry_limit_or_failure(tmp_path, mo
     shard.run_job(job("e"))
     shard.run_job(job("e", phase="finish"))
     assert shard.RUNS == {} and shard.QWEN_CACHE == {}
+
+
+def _qwen_metadata(**changes):
+    return {
+        "general.architecture": "qwen2", "qwen2.block_count": 36,
+        "qwen2.embedding_length": 2048, "qwen2.attention.head_count": 16,
+        "qwen2.attention.head_count_kv": 2, "qwen2.attention.layer_norm_rms_epsilon": 1e-6,
+        "qwen2.rope.freq_base": 1_000_000.0, "tokenizer.ggml.tokens": ["a", "b", "eos"],
+        "tokenizer.ggml.eos_token_id": 2, **changes,
+    }
+
+
+def test_qwen_model_metadata_must_match_supported_layer_plan():
+    meta = _qwen_metadata()
+    spec = shard._qwen_spec(meta, "qwen2.5:3b")
+    assert (spec["layers"], spec["width"], spec["heads"], spec["kv_heads"]) == (36, 2048, 16, 2)
+    assert spec["bos"] == -1 and spec["eos"] == 2
+    smaller = _qwen_metadata(**{"qwen2.block_count": 28, "qwen2.embedding_length": 1536,
+                                "qwen2.attention.head_count": 12})
+    assert shard._qwen_spec(smaller, "qwen2.5:1.5b")["layers"] == 28
+    with pytest.raises(ValueError, match="layer count"):
+        shard._qwen_spec(smaller, "qwen2.5:3b")
+    with pytest.raises(ValueError, match="architecture"):
+        shard._qwen_spec(meta, "unknown:3b")
+    for key in ("general.architecture", "qwen2.block_count", "qwen2.embedding_length",
+                "qwen2.attention.head_count", "qwen2.attention.head_count_kv",
+                "qwen2.attention.layer_norm_rms_epsilon", "qwen2.rope.freq_base",
+                "tokenizer.ggml.tokens", "tokenizer.ggml.eos_token_id"):
+        with pytest.raises(ValueError):
+            shard._qwen_spec({k: v for k, v in meta.items() if k != key}, "qwen2.5:3b")
+
+
+def test_qwen_rejects_bad_geometry_settings_and_token_ids():
+    for changes in (
+        {"general.architecture": "llama"}, {"qwen2.block_count": "36"},
+        {"qwen2.embedding_length": True}, {"qwen2.embedding_length": 8192},
+        {"qwen2.embedding_length": 2047}, {"qwen2.embedding_length": 16},
+        {"qwen2.attention.head_count": 0}, {"qwen2.attention.head_count": 3},
+        {"qwen2.attention.head_count_kv": 3}, {"qwen2.attention.head_count_kv": 32},
+        {"qwen2.rope.freq_base": float("inf")}, {"qwen2.rope.freq_base": -1},
+        {"qwen2.attention.layer_norm_rms_epsilon": float("nan")},
+        {"tokenizer.ggml.eos_token_id": True}, {"tokenizer.ggml.eos_token_id": 3},
+        {"tokenizer.ggml.bos_token_id": -2}, {"tokenizer.ggml.bos_token_id": 3},
+        {"tokenizer.ggml.tokens": "not a vocabulary"},
+    ):
+        with pytest.raises(ValueError):
+            shard._qwen_spec(_qwen_metadata(**changes), "qwen2.5:3b")
+
+
+def test_invalid_metadata_or_range_fails_before_weight_loading(tmp_path, monkeypatch):
+    blob = tmp_path / "model.gguf"
+    calls = []
+    meta = _qwen_metadata(**{"qwen2.block_count": 28})
+
+    def read(path, keep):
+        assert path == blob
+        calls.append(keep("blk.0.attn_norm.weight"))
+        return meta, {}
+
+    monkeypatch.setattr(shard, "_read_gguf", read)
+    with pytest.raises(ValueError, match="layer count"):
+        shard._load_qwen("qwen2.5:3b", 0, 1, path=blob)
+    assert calls == [False]
+    meta = _qwen_metadata()
+    for start, end in ((0, 37), (1, 1), (-1, 1), (False, 1)):
+        calls.clear()
+        with pytest.raises(ValueError, match="layer range"):
+            shard._load_qwen("qwen2.5:3b", start, end, path=blob)
+        assert calls == [False]
+    calls.clear()
+    assert shard._load_qwen("qwen2.5:3b", 0, 1, path=blob)[2]["layers"] == 36
+    assert calls == [False, True]
