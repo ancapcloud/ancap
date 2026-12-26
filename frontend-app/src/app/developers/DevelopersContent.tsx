@@ -1,5 +1,6 @@
 "use client";
 
+import {ChatPlayground} from "./ChatPlayground";
 import Link from "next/link";
 import { Navigation } from "@/components/Navigation";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -45,6 +46,7 @@ export function DevelopersContent() {
             </a>
           </div>
         </section>
+        <ChatPlayground/>
 
         <section className="mb-8 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {PRODUCT_KEYS.map(([slug, endpoint, price, descKey]) => (
