@@ -74,3 +74,11 @@ class RolloutTests(unittest.TestCase):
                 self.assertEqual(report.recent_runs()["steps_per_second"], 2)
             with patch.object(report, "monotonic", return_value=1301):
                 self.assertIsNone(report.recent_runs()["steps_per_second"])
+
+    def test_only_measured_pressure_triggers_extra_eviction(self):
+        from scripts import compute_shard as runtime
+        with patch.dict("sys.modules", {"psutil": None}):
+            self.assertFalse(runtime._memory_pressure())
+        probe = SimpleNamespace(virtual_memory=lambda: SimpleNamespace(available=1024))
+        with patch.dict("sys.modules", {"psutil": probe}):
+            self.assertTrue(runtime._memory_pressure())

@@ -33,19 +33,21 @@ MAX_SHARD_STEPS = 48
 MAX_PREFILL_ROWS = 128
 
 
+def _memory_pressure():
+    try:
+        import psutil
+        return psutil.virtual_memory().available < 256 * 1024**2
+    except (ImportError, OSError):
+        # Without measurements keep the existing one-range and idle limits.
+        return False
+
+
 def expire_runs():
     """Called by the serialized provider worker, including idle polls."""
     now = time.monotonic()
-    if QWEN_CACHE:
-        try:
-            import psutil
-            if psutil.virtual_memory().available < 256 * 1024**2:
-                # The next step can reload verified weights. Preserve sequence and KV.
-                QWEN_CACHE.clear()
-        except (ImportError, OSError):
-            # On systems without a memory probe, evict reloadable weights.
-            # Sequence state remains separate and follows the normal expiry path.
-            QWEN_CACHE.clear()
+    if QWEN_CACHE and _memory_pressure():
+        # The next step can reload verified weights. Preserve sequence and KV.
+        QWEN_CACHE.clear()
     for key, state in list(RUNS.items()):
         if now - state["last_activity"] >= SHARD_RUN_IDLE_SECONDS:
             RUNS.pop(key, None)
