@@ -151,6 +151,10 @@ def main():
             continue
         if not reserve_slot(state, "moltbook"):
             break
+        if os.environ.get("ANCAP_NEWS_PLATFORM") == "linux":
+            from news_linux import moltbook
+            moltbook(row, receipt)
+            break
         subprocess.run(["powershell.exe", "-NoProfile", "-File",
                         str(ROOT / "scripts" / "news-moltbook.ps1"), str(receipt)],
                        input=json.dumps(row).encode("ascii"), check=True)

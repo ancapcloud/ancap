@@ -1,0 +1,12 @@
+[Unit]
+Description=ANCAP news collector and publisher
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/ancap-news
+EnvironmentFile=%h/.config/ancap-news.env
+Environment=ANCAP_NEWS_PLATFORM=linux GIT_TERMINAL_PROMPT=0
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=9min
+ExecStart=/usr/bin/python3 scripts/news_linux.py
