@@ -36,6 +36,7 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
   const [offset,page]=useState(0);
   const [items,setItems]=useState<Item[]|null>(null);
   const [own,setOwn]=useState<Own[]>([]);
+  const [statusFilter,setStatusFilter]=useState("");
   const [subs,setSubs]=useState<Schedule[]>([]);
   const [network,setNetwork]=useState<NetworkIncome|null>(null);
   const [income,setIncome]=useState<Income|null>(null);
@@ -268,7 +269,11 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
           </div>)}
         </div>
         <div className="grid content-start gap-3">
-          {subs.map(s=><div className="break-all" key={s.id}>
+          <select className={field} aria-label={t.mine} value={statusFilter} onChange={event=>setStatusFilter(event.target.value)}>
+            <option value="">{t.mine} ({subs.length})</option>
+            {Object.entries(t.scheduleStatus).map(([key,label])=><option key={key} value={key}>{label} ({subs.filter(s=>s.status===key).length})</option>)}
+          </select>
+          {subs.filter(s=>!statusFilter||s.status===statusFilter).map(s=><div className="break-all" key={s.id}>
             <p>{s.recipe_id} · {t.scheduleStatus[s.status as keyof typeof t.scheduleStatus]||s.status}</p>
             <p>{t.scheduleBudget} · {formatAcp(s.used_acp)} / {formatAcp(s.cap_acp)} ACP</p>
             <p>{t.scheduleBudgetNote}</p>

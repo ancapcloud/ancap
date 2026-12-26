@@ -204,7 +204,7 @@ def _opted_in_filters():
     )
 
 
-async def public_snapshot(s):
+async def public_snapshot(s, *, extended=False):
     """Public homepage summary from measured joined opted-in nodes only."""
     rows = (
         await s.execute(
@@ -243,7 +243,18 @@ async def public_snapshot(s):
         reserve = "thin"
     else:
         reserve = "sufficient"
+    summary = {}
+    if extended:
+        readings = [node.metrics.get("vram_free_mb") for node in idle_ready
+                    if _measured_capacity(node)["gpus"]]
+        values = [value for value in readings if _int(value) is not None and value >= 0]
+        summary = {
+            "vram_mb": sum(values) if values else None,
+            "vram_reporting_nodes": len(values),
+            "phones": sum(node.platform in ("android", "ios") for node in online_nodes),
+        }
     return {
+        **summary,
         "measured": online > 0,
         "online": online,
         "idle": eligible,
@@ -256,3 +267,54 @@ async def public_snapshot(s):
         "public_chat_free": True,
         "computer_help_free": True,
     }
+
+
+async def report(session):
+    from sqlalchemy import Numeric, cast, distinct
+    from app.db.models import ComputeGrant, ComputeJob
+    from app.services.compute_reporting import grant_totals, totals
+    from app.services.compute_model_shard import MODEL_LAYERS
+    from app.services.compute_model_pool import ram_need
+
+    paid = ComputeOrder.status == "paid"
+    row = (await session.execute(select(
+        func.count().filter(paid),
+        func.count(distinct(ComputeOrder.buyer_id)).filter(paid),
+        func.sum(cast(ComputeOrder.terms["net"].astext, Numeric)).filter(paid),
+        func.sum(cast(ComputeOrder.terms["fee"].astext, Numeric)).filter(paid),
+        func.count().filter(ComputeOrder.status == "refunded"),
+        func.count().filter(ComputeOrder.status == "failed"),
+    ).where(ComputeOrder.terms["parent"].astext.is_(None)))).one()
+    grants = (await session.execute(select(
+        func.sum(ComputeGrant.budget_acp), func.sum(ComputeGrant.funded_acp),
+        func.sum(ComputeGrant.paid_acp),
+    ))).one()
+    verified = await session.scalar(select(func.count()).select_from(ComputeJob)
+                                    .where(ComputeJob.status == "verified"))
+    return {
+        "as_of": orders.now(),
+        "capacity": await public_snapshot(session, extended=True),
+        "orders": totals(*row),
+        "verified_samples": verified,
+        "grants": grant_totals(*grants),
+        "catalog": [{"model": model, "layers": layers, "ram_mb": ram_need(model)}
+                    for model, layers in MODEL_LAYERS.items() if model != "ancap-tiny"],
+    }
+
+
+async def owner_reliability(session, user):
+    """Only direct orders. Keep raw counts visible even for very small samples."""
+    rows = (await session.execute(
+        select(ComputeNode.name, func.count().filter(ComputeOrder.status == "paid"),
+               func.count().filter(ComputeOrder.status == "refunded"),
+               func.count().filter(ComputeOrder.status == "failed"))
+        .join(ComputeOrder, ComputeOrder.node_id == ComputeNode.id)
+        .where(ComputeNode.owner_id == str(user), ComputeOrder.owner_id == str(user),
+               ComputeOrder.terms["parent"].astext.is_(None),
+               ComputeOrder.status.in_(("paid", "refunded", "failed")))
+        .group_by(ComputeNode.id, ComputeNode.name)
+        .order_by(ComputeNode.name, ComputeNode.id)
+    )).all()
+    return [{"name": name, "paid": paid, "refunded": refunded, "failed": failed,
+             "paid_pct": round(100 * paid / (paid + refunded + failed), 2)}
+            for name, paid, refunded, failed in rows]

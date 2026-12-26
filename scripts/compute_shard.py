@@ -36,6 +36,14 @@ MAX_PREFILL_ROWS = 128
 def expire_runs():
     """Called by the serialized provider worker, including idle polls."""
     now = time.monotonic()
+    if QWEN_CACHE:
+        try:
+            import psutil
+            if psutil.virtual_memory().available < 256 * 1024**2:
+                # The next step can reload verified weights. Preserve sequence and KV.
+                QWEN_CACHE.clear()
+        except (ImportError, OSError):
+            pass
     for key, state in list(RUNS.items()):
         if now - state["last_activity"] >= SHARD_RUN_IDLE_SECONDS:
             RUNS.pop(key, None)

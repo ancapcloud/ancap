@@ -275,6 +275,9 @@ export function NodeConsent({
         />
         <span>{t.modelDownload}</span>
       </label>
+      <a className="block text-sm underline" href="/network">
+        {lang==="ru"?"Сеть и модели · объём загрузки и место на диске зависят от версии весов":"Network and models · download and disk sizes vary by weight version"}
+      </a>
       <div className="flex flex-wrap gap-2">
         <button
           type="button"

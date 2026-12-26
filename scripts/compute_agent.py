@@ -4,6 +4,7 @@ The node does not copy itself, scan the local network, or change the owner
 system. Run with python -m scripts.compute_agent.
 """
 
+from functools import lru_cache
 import json
 import os
 import subprocess
@@ -77,6 +78,25 @@ def infer(text, device, operation="qwen"):
         return data["response"].strip()
 
 
+@lru_cache(maxsize=1)
+def sample_cpu_us():
+    # Fixed local workload, once per agent process. Never used as proof of payment.
+    start = time.perf_counter_ns()
+    for _ in range(64):
+        word_counts(SAMPLE)
+    return min(60_000_000, max(1, (time.perf_counter_ns() - start) // 1000))
+
+
+def gpu_readings(values):
+    rows = [[int(part) for part in line.split(",")] for line in values]
+    if not rows or any(len(row) not in (1, 2) or not 0 <= row[0] <= 100 for row in rows):
+        return {}
+    result = dict(gpu_count=len(rows), gpu_percent=sum(row[0] for row in rows) / len(rows))
+    if all(len(row) == 2 and 0 <= row[1] <= 10**7 for row in rows):
+        result["vram_free_mb"] = sum(row[1] for row in rows)
+    return result
+
+
 def metrics():
     if os.getenv("ANCAP_SERVER_CPU") == "1":
         from scripts.compute_server_cpu import metrics as server_metrics
@@ -98,6 +118,7 @@ def metrics():
         and os.environ.get("ANCAP_AI_TRIAL") == "1",
         "cpu_percent": psutil.cpu_percent(interval=0.25),
         "cpu_count": psutil.cpu_count() or 1,
+        "sample_cpu_us": sample_cpu_us(),
         "ram_total_mb": memory.total // 1048576,
         "ram_used_mb": (memory.total - memory.available) // 1048576,
     }
@@ -105,7 +126,7 @@ def metrics():
         values = subprocess.check_output(
             [
                 "nvidia-smi",
-                "--query-gpu=utilization.gpu",
+                "--query-gpu=utilization.gpu,memory.free",
                 "--format=csv,noheader,nounits",
             ],
             timeout=3,
@@ -113,10 +134,7 @@ def metrics():
             stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ).splitlines()
-        if values:
-            data.update(
-                gpu_count=len(values), gpu_percent=sum(map(int, values)) / len(values)
-            )
+        data.update(gpu_readings(values))
     except (OSError, ValueError, subprocess.SubprocessError):
         # GPU probes are optional; missing nvidia-smi must not stop heartbeats.
         pass
