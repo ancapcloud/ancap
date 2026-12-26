@@ -1,5 +1,6 @@
 "use client";
 
+import {trackEvent} from "@/lib/analytics";
 import Link from "next/link";
 import { catalogPriceLabel } from "@/lib/workflowStore";
 import { Navigation } from "@/components/Navigation";
@@ -39,6 +40,15 @@ const TIERS = [
   ["pricing.tierEnterprise", "pricing.tierEnterprisePrice", "pricing.tierEnterpriseText"],
 ] as const;
 
+const destinations={
+  "pricing.tierFree":"/tools/free-ai-chat",
+  "pricing.tierPro":"/ai/studio",
+  "pricing.tierCreator":"/dashboard/seller",
+  "pricing.tierMerchant":"/payment-scanner",
+  "pricing.tierDeveloper":"/developers",
+  "pricing.tierEnterprise":"mailto:support@ancap.cloud?subject=ANCAP%20Enterprise&body=Company%3A%20%0AUse%20case%3A%20%0AMonthly%20volume%3A%20"
+};
+
 function PriceFace({ item }: { item: { price: Money; usd_sticker?: Money | null; eur_sticker?: Money | null; price_acp?: Money | null } }) {
   return <div className="text-3xl font-black text-emerald-300">{catalogPriceLabel(item)}</div>;
 }
@@ -50,7 +60,7 @@ export function PricingView({
   bundles: PricingBundle[];
   workflows: PricingWorkflow[];
 }) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
@@ -83,10 +93,17 @@ export function PricingView({
               <div className="text-sm font-semibold text-white/90">{t(titleKey)}</div>
               <div className="mt-2 text-lg font-bold text-emerald-300">{t(priceKey)}</div>
               <p className="mt-2 text-sm leading-6 text-white/62">{t(textKey)}</p>
+              <a className="mt-4 inline-block text-emerald-300 underline" href={destinations[titleKey]}
+                onClick={()=>trackEvent("pricing_plan_click",{plan:titleKey})}>
+                {titleKey==="pricing.tierEnterprise"?(lang==="ru"?"Запросить предложение":"Request a quote"):(lang==="ru"?"Перейти":"Explore")} →
+              </a>
             </div>
           ))}
         </section>
 
+        <Link className="mb-8 inline-block underline" href="/ai/models#workflow-market-schedules">
+          {lang==="ru"?"Подписки на процессы · требуется вход":"Workflow subscriptions · sign-in required"}
+        </Link>
         <section className="mb-10 grid gap-5 lg:grid-cols-3">
           {bundles.map((bundle) => (
             <article key={bundle.slug} className="rounded-3xl border border-emerald-400/20 bg-emerald-400/[0.06] p-6">
