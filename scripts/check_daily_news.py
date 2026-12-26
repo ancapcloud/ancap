@@ -1,0 +1,43 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+import news_task as task
+
+
+class TestNews(unittest.TestCase):
+    def setUp(self):
+        self.end = datetime.fromisoformat("2026-12-26T07:00:00+00:00")
+        self.rows = [dict(title=f"Event{i} company{i} reports milestone{i}",
+                          topic="ai" if i % 2 else "crypto", summary="Example. " * 10,
+                          published=self.end.isoformat(),
+                          sources=[f"https://site{j}.example/{i}" for j in range(i+1)])
+                     for i in range(10)]
+
+    def test_order_and_duplicates(self):
+        self.assertEqual(task.rank(self.rows, self.end)[:3], self.rows[::-1][:3])
+        self.rows[0] = self.rows[1]
+        with self.assertRaises(ValueError):
+            task.rank(self.rows, self.end)
+
+    def test_delivery(self):
+        with tempfile.TemporaryDirectory() as folder:
+            day = "2026-12-26"
+            state = Path(folder) / day
+            state.mkdir()
+            (state / "edition.json").write_text(json.dumps(self.rows))
+            def send(args, **kw):
+                Path(args[-1]).write_text("ok")
+            with patch.object(sys, "argv", ["task", day, self.end.isoformat(), folder]), \
+                    patch.dict(os.environ, TELEGRAM_BOT_TOKEN="test"), \
+                    patch.object(task, "load_env"), patch("time.sleep"), \
+                    patch.object(task, "telegram", return_value="1") as tg, \
+                    patch("subprocess.run", side_effect=send) as mb:
+                for _ in range(5):
+                    task.main()
+                self.assertEqual((tg.call_count, mb.call_count), (10, 3))
