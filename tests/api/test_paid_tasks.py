@@ -22,7 +22,7 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def png(color=1):
+def png(color=1, unique=b"\x02\x03"):
     def chunk(kind, data):
         return (
             struct.pack(">I", len(data))
@@ -33,9 +33,9 @@ def png(color=1):
 
     return (
         b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", len(unique) // 3 + 1, 1, 8, 2, 0, 0, 0))
         + chunk(b"tEXt", b"Location\x00private metadata")
-        + chunk(b"IDAT", zlib.compress(bytes([0, color, 2, 3])))
+        + chunk(b"IDAT", zlib.compress(bytes([0, color, 2, 3]) + (unique if len(unique) > 2 else b"")))
         + chunk(b"IEND", b"")
     )
 
@@ -44,6 +44,7 @@ class Env:
     def __init__(self, client, monkeypatch):
         self.c = client
         self.mp = monkeypatch
+        self.image_suffix = uuid4().bytes[:15]
         self.mode = "pass"
         self.calls = []
         self.users = {}
@@ -264,7 +265,7 @@ class Env:
             who,
             {
                 "assignment_id": t["assignment_id"],
-                "data_base64": base64.b64encode(png(color)).decode(),
+                "data_base64": base64.b64encode(png(color, self.image_suffix)).decode(),
                 "privacy_confirmed": True,
             },
         )
