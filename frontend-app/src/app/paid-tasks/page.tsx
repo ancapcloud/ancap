@@ -741,8 +741,19 @@ async function preparePhoto(file: File): Promise<string> {
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const data = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
-    if (!data || data.length > 2_800_000) throw new Error("Photo must be at most 2 MB");
+    // Keep the encoded request below the public proxy's 1 MB request limit.
+    for (const quality of [0.85, 0.7, 0.55, 0.4]) {
+      const data = canvas.toDataURL("image/jpeg", quality).split(",")[1];
+      if (data && data.length <= 900_000) return data;
+    }
+    const smaller = document.createElement("canvas");
+    smaller.width = Math.max(1, Math.round(canvas.width / 2));
+    smaller.height = Math.max(1, Math.round(canvas.height / 2));
+    const smallContext = smaller.getContext("2d");
+    if (!smallContext) throw new Error("Image processing unavailable");
+    smallContext.drawImage(canvas, 0, 0, smaller.width, smaller.height);
+    const data = smaller.toDataURL("image/jpeg", 0.6).split(",")[1];
+    if (!data || data.length > 900_000) throw new Error("Photo is too large");
     return data;
   } finally {
     bitmap.close();

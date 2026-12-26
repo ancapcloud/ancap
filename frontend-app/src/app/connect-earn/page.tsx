@@ -110,9 +110,10 @@ export default function ConnectEarnPage() {
         <p className="mt-3 text-sm leading-7 text-white/72">{text.depends}</p>
         {paidTasksEnabled && (
           <p className="mt-4">
-            <Link href="/paid-tasks" className="underline">
+            {/* Load a new document so the paid-tasks page receives its location permission policy. */}
+            <a href="/paid-tasks" className="underline">
               {lang === "ru" ? "Платные цифровые и физические задания" : "Paid digital and physical tasks"}
-            </Link>
+            </a>
           </p>
         )}
 

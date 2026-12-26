@@ -35,7 +35,16 @@ const nextConfig: NextConfig = {
   // Avoid one slow SSR page (e.g. tokenomics RPC) killing the whole Docker build.
   staticPageGenerationTimeout: 180,
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      {
+        source: "/paid-tasks",
+        headers: [{
+          key: "Permissions-Policy",
+          value: 'camera=(), microphone=(self), geolocation=(self), payment=(self "https://embed.hel.io" "https://buy.moonpay.com")',
+        }],
+      },
+    ];
   },
   async redirects() {
     return [
