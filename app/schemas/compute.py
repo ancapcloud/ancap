@@ -34,6 +34,7 @@ class NodeConsentAccept(BaseModel):
     checked_model_classes: bool = Field(strict=True)
     pause_and_ceiling: bool = Field(strict=True)
     reassembly_opted_in: bool = Field(strict=True)
+    model_download: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def all_clauses_accepted(self):
@@ -58,6 +59,7 @@ class NodeConsentView(BaseModel):
     checked_model_classes: bool = False
     pause_and_ceiling: bool = False
     reassembly_opted_in: bool = False
+    model_download: bool = False
 
 
 class LocalModel(BaseModel):
@@ -87,6 +89,7 @@ class ModelLoadView(BaseModel):
     detail: str | None = None
     checks_passed: bool = False
     owner_consented: bool = False
+    model_download: bool = False
     check_id: UUID | None = None
     model_class: str | None = None
     silent_download: bool = False

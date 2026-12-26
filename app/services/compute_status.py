@@ -76,9 +76,24 @@ def price_for(node):
     )
 
 
+def splice_active(node_id):
+    from app.db.models import ComputeSpliceAttempt
+
+    return (
+        select(ComputeSpliceAttempt.id)
+        .where(
+            ComputeSpliceAttempt.node_id == node_id,
+            ComputeSpliceAttempt.status.in_(("queued", "running")),
+            ComputeSpliceAttempt.deadline > compute_clock.now(),
+        )
+        .exists()
+    )
+
+
 def idle():
     return (
-        ~active(Node.id)
+        ~splice_active(Node.id)
+        & ~active(Node.id)
         & ~select(Order.id)
         .where(Order.node_id == Node.id, Order.status.in_(ACTIVE))
         .exists()

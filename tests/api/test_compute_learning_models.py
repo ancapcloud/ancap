@@ -93,6 +93,8 @@ def test_owner_must_opt_in_before_download_and_can_refuse(client):
         json={"source": "ollama", "model": "qwen2.5:1.5b", "accepted": True},
     )
     assert accepted.status_code == 200, accepted.text
+    assert client.post(path + "/models/claim", headers=agent).json() is None
+    grant_node_consent(client, seller, model_download=True)
     claimed = client.post(path + "/models/claim", headers=agent)
     assert claimed.json()["model"] == "qwen2.5:1.5b"
     assert claimed.json()["owner_consented"] is True

@@ -36,6 +36,8 @@ const copy = {
       pause_and_ceiling: "I can pause the node and set a ceiling.",
       reassembly_opted_in: "Reassembly uses only nodes whose owners still consented.",
     },
+    modelDownload: "Optional: I allow ANCAP to download checked models to my nodes. Without this permission, no models are downloaded.",
+    updateDownload: "Update model download permission",
     forbidden: "These terms do not authorize infection, hidden agents, or taking power without this consent.",
   },
   ru: {
@@ -54,6 +56,8 @@ const copy = {
       pause_and_ceiling: "Я могу поставить паузу и потолок.",
       reassembly_opted_in: "Сборка заново использует только узлы, чьи владельцы всё ещё согласились.",
     },
+    modelDownload: "Необязательно: я разрешаю ANCAP скачивать проверенные модели на мои узлы. Без этого разрешения модели не скачиваются.",
+    updateDownload: "Обновить разрешение на скачивание моделей",
     forbidden: "Эти условия не разрешают заражение, скрытых агентов и захват мощности без этого согласия.",
   },
   uk: {
@@ -72,6 +76,8 @@ const copy = {
       pause_and_ceiling: "Я можу поставити паузу та стелю.",
       reassembly_opted_in: "Повторне збирання використовує лише вузли, власники яких досі погодилися.",
     },
+    modelDownload: "Необов’язково: я дозволяю ANCAP завантажувати перевірені моделі на мої вузли. Без цього дозволу моделі не завантажуються.",
+    updateDownload: "Оновити дозвіл на завантаження моделей",
     forbidden: "Ці умови не дозволяють зараження, прихованих агентів і захоплення потужності без цієї згоди.",
   },
   de: {
@@ -90,6 +96,8 @@ const copy = {
       pause_and_ceiling: "Ich kann den Knoten pausieren und eine Obergrenze setzen.",
       reassembly_opted_in: "Der Neuaufbau nutzt nur Knoten, deren Eigentümer weiterhin zugestimmt haben.",
     },
+    modelDownload: "Optional: Ich erlaube ANCAP, geprüfte Modelle auf meine Knoten herunterzuladen. Ohne diese Erlaubnis werden keine Modelle heruntergeladen.",
+    updateDownload: "Erlaubnis zum Herunterladen von Modellen aktualisieren",
     forbidden: "Diese Bedingungen erlauben keine Infektion, keine versteckten Agenten und keine Übernahme von Leistung ohne diese Zustimmung.",
   },
   "zh-Hant": {
@@ -108,11 +116,13 @@ const copy = {
       pause_and_ceiling: "我可以暫停節點並設定上限。",
       reassembly_opted_in: "重新組裝只使用擁有者仍同意的節點。",
     },
+    modelDownload: "選填：我允許 ANCAP 將已檢查的模型下載到我的節點。沒有此許可，不會下載任何模型。",
+    updateDownload: "更新模型下載許可",
     forbidden: "這些條款不授權感染、隱藏代理程式，或在未經此同意下取用算力。",
   },
 } as const;
 
-type ConsentState = { accepted?: boolean };
+type ConsentState = { accepted?: boolean; model_download?: boolean };
 
 export function NodeConsent({
   onAccepted,
@@ -131,6 +141,8 @@ export function NodeConsent({
     reassembly_opted_in: false,
   });
   const [accepted, setAccepted] = useState(false);
+  const [modelDownload, setModelDownload] = useState(false);
+  const [savedModelDownload, setSavedModelDownload] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const onAcceptedRef = useRef(onAccepted);
@@ -149,6 +161,19 @@ export function NodeConsent({
         if (controller.signal.aborted) return;
         const next = payload?.accepted === true;
         setAccepted(next);
+        const download = next && payload?.model_download === true;
+        setModelDownload(download);
+        setSavedModelDownload(download);
+        if (next) {
+          setChecked({
+            unified_system: true,
+            spare_capacity: true,
+            acp_completed_work: true,
+            checked_model_classes: true,
+            pause_and_ceiling: true,
+            reassembly_opted_in: true,
+          });
+        }
         onAcceptedRef.current?.(next);
       })
       .catch(() => {
@@ -175,10 +200,14 @@ export function NodeConsent({
           checked_model_classes: true,
           pause_and_ceiling: true,
           reassembly_opted_in: true,
+          model_download: modelDownload,
         }),
       });
       const next = payload?.accepted === true;
       setAccepted(next);
+      const download = next && payload?.model_download === true;
+      setModelDownload(download);
+      setSavedModelDownload(download);
       onAccepted?.(next);
     } catch {
       setError(true);
@@ -194,6 +223,16 @@ export function NodeConsent({
     try {
       await apiFetch("/compute/node-consent/withdraw", { method: "POST", body: "{}" });
       setAccepted(false);
+      setModelDownload(false);
+      setSavedModelDownload(false);
+      setChecked({
+        unified_system: false,
+        spare_capacity: false,
+        acp_completed_work: false,
+        checked_model_classes: false,
+        pause_and_ceiling: false,
+        reassembly_opted_in: false,
+      });
       onAccepted?.(false);
     } catch {
       setError(true);
@@ -225,14 +264,30 @@ export function NodeConsent({
           <span>{t.clauses[clause]}</span>
         </label>
       ))}
+      <label className="flex items-start gap-2">
+        <input
+          type="checkbox"
+          name="model_download"
+          className="mt-1"
+          checked={modelDownload}
+          disabled={busy}
+          onChange={(event) => setModelDownload(event.target.checked)}
+        />
+        <span>{t.modelDownload}</span>
+      </label>
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
           className="rounded-xl border border-[var(--border)] px-3 py-2 text-sm font-semibold disabled:opacity-50"
-          disabled={!isAuthenticated || !allChecked || busy || accepted}
+          disabled={
+            !isAuthenticated ||
+            !allChecked ||
+            busy ||
+            (accepted && modelDownload === savedModelDownload)
+          }
           onClick={() => void record()}
         >
-          {t.accept}
+          {accepted ? t.updateDownload : t.accept}
         </button>
         {accepted ? (
           <button

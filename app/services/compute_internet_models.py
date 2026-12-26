@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.db.models import ComputeModelCheck, ComputeModelClassConsent, ComputeNode
 from app.services.compute_clock import now
-from app.services.compute_consent import require_active
+from app.services.compute_consent import model_download_allowed, require_active
 from app.services.compute_models import (
     advertised,
     aliases,
@@ -399,6 +399,18 @@ async def decide(session, owner_id: str, node: ComputeNode, body) -> dict:
         )
     else:
         _save_loads(node, loads)
+    if (
+        body.accepted
+        and found is not None
+        and found.get("status") == "queued"
+        and not await model_download_allowed(session, owner_id)
+    ):
+        found["detail"] = "Model download consent checkbox required"
+        saved = _loads(node)
+        for item in saved:
+            if item.get("id") == found.get("id"):
+                item["detail"] = found["detail"]
+        _save_loads(node, saved)
     await session.flush()
     return {
         "accepted": bool(row.accepted),
