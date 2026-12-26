@@ -103,6 +103,6 @@ export default function NetworkPage(){
       <p>{t("На свободных узлах","Reported by idle nodes")} · {c.models.join(", ")||"—"}</p>
       {data.catalog.map(m=><p key={m.model}>{m.model} · {m.layers} {t("слоёв","layers")} · {t("Оценка RAM","RAM estimate")} {m.ram_mb} MB</p>)}
     </>}
-    {isAuthenticated&&<MyCompute />}
+    {isAuthenticated?<MyCompute />:<Link className="inline-block rounded-xl bg-emerald-400 px-4 py-2 font-semibold text-slate-950" href="/login?next=%2Fnetwork">{t("Войти для подбора узла","Sign in to find a node")}</Link>}
   </main>;
 }

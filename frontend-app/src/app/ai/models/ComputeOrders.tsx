@@ -1,4 +1,5 @@
 "use client";
+import {trackEvent} from "@/lib/analytics";
 import {intent} from "../../network/intent";
 import {models} from "./ComputeTools";
 
@@ -47,6 +48,7 @@ function OrderPanel({preset}:{preset:ReturnType<typeof intent>}){
     }).catch(()=>{if(active)setMessage(aiMarket[lang].error)});
     return ()=>{active=false};
   },[local,lang]);
+  const [loaded,setLoaded]=useState(false);
   const [history,setHistory]=useState<{enabled:boolean;items:Order[]}>({enabled:false,items:[]});
   const [match,setMatch]=useState<Match|null>(null);
   const [busy,setBusy]=useState(false);
@@ -57,7 +59,7 @@ function OrderPanel({preset}:{preset:ReturnType<typeof intent>}){
     async function refresh(){
       try{
         const data=await apiFetch("/compute/orders",{cache:"no-store",signal:controller.signal});
-        if (!controller.signal.aborted && Array.isArray(data?.items))setHistory(data);
+        if (!controller.signal.aborted && Array.isArray(data?.items)){setHistory(data);setLoaded(true);}
       } catch { if(!controller.signal.aborted)setMessage(aiMarket[lang].error); }
     }
     void refresh();
@@ -67,6 +69,7 @@ function OrderPanel({preset}:{preset:ReturnType<typeof intent>}){
   useEffect(()=>{
     if(preset && history.enabled)document.getElementById("compute-order")?.scrollIntoView();
   },[preset,history.enabled]);
+  if(!loaded && !message)return preset?<p role="status">{lang==="ru"?"Загрузка…":"Loading…"}</p>:null;
   if(!history.enabled && !history.items.length && !message)return preset?<p role="status">{lang==="ru"?"Оформление пока недоступно":"Checkout currently unavailable"}</p>:null;
   return <section id="compute-order" className="scroll-mt-24 mt-4 grid gap-3 rounded-xl bg-[var(--card)] p-4">
     <h3 className="font-semibold">{operation==="local"?(model||models.local):local?models[operation]:operation==="count"?t[0]:tools[kinds.indexOf(operation)]}</h3>
@@ -81,7 +84,7 @@ function OrderPanel({preset}:{preset:ReturnType<typeof intent>}){
       setBusy(true);setMessage("");setMatch(null);
       try{
         const next=await apiFetch("/compute/match?max_eur="+encodeURIComponent(String(max))+"&operation="+operation+"&policy="+policy+"&"+resources+(operation==="local"?"&model="+encodeURIComponent(wanted):""),{cache:"no-store"});
-        if(next)setMatch(next);else setMessage(t[3]);
+        if(next){setMatch(next);trackEvent("compute_quote_ready",{from_network:!!preset});}else setMessage(t[3]);
       }catch{setMessage(aiMarket[lang].error);}
       finally{setBusy(false);}
     }}>
@@ -103,6 +106,7 @@ function OrderPanel({preset}:{preset:ReturnType<typeof intent>}){
       setBusy(true);setMessage("");
       try{
         await apiFetch("/compute/orders",{method:"POST",body:JSON.stringify({request_id:crypto.randomUUID(),operation,model:operation==="local"?match.model||model:undefined,workflow_id:local&&source?source:undefined,node_id:match.node_id,public_text:text,consent_public:true,confirmed_acp:match.charge_acp})});
+        trackEvent("compute_order_created",{from_network:!!preset});
       }catch{setMessage(aiMarket[lang].error+" "+p.retry);}
       finally{setBusy(false);setMatch(null);reload(n=>n+1);}
     }}>

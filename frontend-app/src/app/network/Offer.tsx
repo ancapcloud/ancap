@@ -1,5 +1,6 @@
 "use client";
 
+import {trackEvent} from "@/lib/analytics";
 import Link from "next/link";
 import {intent} from "./intent";
 import {useState} from "react";
@@ -26,7 +27,7 @@ export function Offer({name,count,price,ru}:{name:string;count:number;price:stri
     if(local)params.set("model",name.slice(6));
     try{
       const data=await apiFetch("/compute/match?"+params.toString(),{cache:"no-store"});
-      if(data)setQuote(data);
+      if(data){setQuote(data);trackEvent("network_quote_ready");}
       else setMessage(ru?"Нет подходящих узлов":"No matching nodes");
     }catch{setMessage(ru?"Не удалось получить предложение":"Quote unavailable");}
     finally{setBusy(false);}
@@ -53,6 +54,7 @@ export function Offer({name,count,price,ru}:{name:string;count:number;price:stri
       {ru?" Выполнено ":" Completed "}{quote.completed} · {ru?"Возвраты ":"Refunds "}{quote.refunded}
     </>}</p>
     {quote && selection && <Link className="inline-block rounded-xl bg-emerald-400 px-4 py-2 font-semibold text-slate-950"
+      onClick={()=>trackEvent("network_checkout_open")}
       href={"/ai/models?"+new URLSearchParams(selection).toString()+"#compute-order"}>
       {ru?"Перейти к заказу и проверить цену":"Continue to order and recheck price"}
     </Link>}
