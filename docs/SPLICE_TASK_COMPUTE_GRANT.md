@@ -15,7 +15,7 @@ ANCAP records a budget of 100,000 ACP (1,000 EUR at 1 EUR = 100 ACP) for solving
 Platform administrator endpoints:
 
 - `GET /v1/compute/splice-task`: grant, reference solution, and recent runs.
-- `POST /v1/compute/splice-task/runs`: assign the questions to every consented, online, idle computer node with a suitable installed model.
+- `POST /v1/compute/splice-task/runs`: assign the questions to consented, online, idle, benchmarked computer nodes with a suitable installed model, outside the health reserve. At least one unreserved node remains available for customer work. Nodes with an active chat or shard request are skipped.
 - `POST /v1/compute/splice-task/fund`: transfer existing platform funds to the grant.
 - `POST /v1/compute/splice-task/attempts/{attempt_id}/settle`: pay one verified answer.
 

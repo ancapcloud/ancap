@@ -122,6 +122,20 @@ def _decode_job(raw):
     return {"kind": "prompt", "prompt": raw}
 
 
+async def busy(node) -> bool:
+    """Whether a chat or shard request holds either provider slot for this node."""
+    keys = [
+        Worker(node.id, node.owner_id, model).key for model in (MODEL, CPU_MODEL)
+    ]
+    try:
+        async with broker() as r:
+            return bool(await r.exists(*keys))
+    except (RedisError, TimeoutError):
+        # Do not start optional work when provider activity cannot be checked.
+        log.warning("pc_provider activity check failed node=%s", node.id)
+        return True
+
+
 async def take(node):
     key = agent_key(node)
     async with broker() as r:

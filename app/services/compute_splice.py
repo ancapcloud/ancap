@@ -19,11 +19,17 @@ from app.db.models import (
     LedgerEventTypeEnum,
 )
 from app.schemas.compute import Inference
-from app.services import compute_consent, ledger, splice_biology
+from app.services import (
+    compute_consent,
+    compute_health_reserve as health_reserve,
+    ledger,
+    pc_provider,
+    splice_biology,
+)
 from app.services.ai_spendable import spendable
 from app.services.compute_clock import now
 from app.services.compute_owner import accepts_new_jobs, consume_job_slot
-from app.services.compute_status import ACTIVE, device
+from app.services.compute_status import ACTIVE, device, ready
 from app.services.compute_trial_state import active as trial_active
 
 GRANT_ID = str(
@@ -223,6 +229,8 @@ async def _busy(session, node, *, exclude_splice: bool = False) -> bool:
         for row in (node.benchmark or {}).get("loads") or []
     ):
         return True
+    if await pc_provider.busy(node):
+        return True
     if not exclude_splice and await session.scalar(
         select(ComputeSpliceAttempt.id)
         .where(
@@ -322,6 +330,16 @@ async def expire(session) -> None:
 async def start(session) -> dict:
     from app.services.compute_reassembly import coordinator_available
 
+    # Node work locks nodes before the grant; use the same order here.
+    nodes = list(
+        await session.scalars(
+            select(ComputeNode)
+            .where(ComputeNode.enabled)
+            .order_by(ComputeNode.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
     grant = await get_grant(session, lock=True)
     await expire(session)
     existing = await session.scalar(
@@ -347,15 +365,18 @@ async def start(session) -> dict:
     await session.flush()
     chosen = []
     if coordinator_available():
-        nodes = list(
-            await session.scalars(
-                select(ComputeNode).where(ComputeNode.enabled).order_by(ComputeNode.id)
-            )
-        )
-        for node in nodes:
-            selected = await _model(session, node)
-            if selected:
-                chosen.append((node, selected))
+        reserve = await health_reserve.refresh(session)
+        if reserve["status"] == "sufficient" and reserve["remainder"] > 0:
+            remainder = reserve["remainder_ids"]
+            for node in nodes:
+                if str(node.id) not in remainder:
+                    continue
+                selected = await _model(session, node)
+                if selected:
+                    chosen.append((node, selected))
+            # Leave at least one unreserved node available for customer work.
+            if chosen and len(chosen) == len(remainder):
+                chosen.pop()
     for node, selected in chosen:
         session.add(
             ComputeSpliceAttempt(
@@ -373,7 +394,8 @@ async def start(session) -> dict:
     if not chosen:
         run.status = "no_suitable_node"
         run.detail = (
-            "No consented idle node with an installed suitable model is online."
+            "No consented idle node with an installed suitable model is available "
+            "outside the health reserve and customer capacity."
             if coordinator_available()
             else "Compute coordinator is unavailable."
         )
@@ -472,6 +494,20 @@ async def claim(session, node, *, live: bool = True):
         return False, None
     if not live:
         return True, None
+    reserve = await health_reserve.refresh(session)
+    if (
+        reserve["status"] != "sufficient"
+        or reserve["remainder"] <= 0
+        or health_reserve.is_reserved(node)
+        or not ready(node)
+        or await pc_provider.busy(node)
+    ):
+        # Release the node so customer work keeps priority.
+        attempt.status = "cancelled"
+        attempt.completed_at = now()
+        await _refresh_run(session, run)
+        await health_reserve.refresh(session)
+        return False, None
     if await _busy(session, node, exclude_splice=True):
         # Existing customer work takes priority; this attempt remains queued
         # until its deadline.

@@ -1,12 +1,16 @@
 import json
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
+
+import redis
 
 import pytest
 
 from app.api.deps import require_platform_admin
+from app.config import get_settings
 from app.main import app
-from app.services import splice_biology
+from app.services import pc_provider, splice_biology
 from app.services.compute_splice import GRANT_ID
 from tests.compute_consent import grant_node_consent
 
@@ -39,7 +43,7 @@ def user(client, consent=True):
     return headers
 
 
-def node(client, *, models=True, cpu=5):
+def node(client, *, models=True, cpu=5, db_cursor=None):
     owner = user(client)
     registered = client.post(
         "/v1/compute/nodes", json={"name": "splice-pc"}, headers=owner
@@ -68,7 +72,39 @@ def node(client, *, models=True, cpu=5):
         result["path"] + "/heartbeat", headers=result["headers"], json=metrics
     )
     assert beat.status_code == 204, beat.text
+    if db_cursor is not None:
+        proof = {
+            "cores": 4,
+            "ram": 16384,
+            "gpus": None,
+            "latency_ms": 1,
+            "until": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
+        }
+        db_cursor.execute(
+            "UPDATE compute_nodes SET benchmark=%s::jsonb WHERE id=%s "
+            "RETURNING owner_id",
+            (json.dumps(proof), result["id"]),
+        )
+        result["owner_id"] = str(db_cursor.fetchone()[0])
+        db_cursor.connection.commit()
     return result
+
+
+@pytest.fixture
+def fleet(client, admin, db_cursor):
+    """Five reserved nodes and one spare node without a model for customer work."""
+    reserved = [node(client, db_cursor=db_cursor) for _ in range(5)]
+    spare = node(client, models=False, db_cursor=db_cursor)
+    db_cursor.execute("UPDATE compute_nodes SET reserve_purpose=NULL")
+    for reserved_node, purpose in zip(
+        reserved, ("health", "queue", "fallback", "reroute", "burst")
+    ):
+        db_cursor.execute(
+            "UPDATE compute_nodes SET reserve_purpose=%s WHERE id=%s",
+            (purpose, reserved_node["id"]),
+        )
+    db_cursor.connection.commit()
+    return {"reserved": reserved, "spare": spare}
 
 
 @pytest.fixture
@@ -152,16 +188,16 @@ def test_splice_routes_require_admin(client):
         assert response.status_code in (403, 503), response.text
 
 
-def test_grant_and_no_suitable_node_are_recorded(client, admin, db_cursor):
-    node(client, models=False)
-    node(client, cpu=95)
-    offline = node(client)
+def test_grant_and_no_suitable_node_are_recorded(client, admin, db_cursor, fleet):
+    node(client, models=False, db_cursor=db_cursor)
+    node(client, cpu=95, db_cursor=db_cursor)
+    offline = node(client, db_cursor=db_cursor)
     db_cursor.execute(
         "UPDATE compute_nodes SET seen_at = NOW() - INTERVAL '10 minutes' WHERE id=%s",
         (offline["id"],),
     )
     db_cursor.connection.commit()
-    withdrawn = node(client)
+    withdrawn = node(client, db_cursor=db_cursor)
     assert (
         client.post(
             "/v1/compute/node-consent/withdraw", headers=withdrawn["owner"]
@@ -192,9 +228,9 @@ def test_grant_and_no_suitable_node_are_recorded(client, admin, db_cursor):
     assert db_cursor.fetchone()[0] == before
 
 
-def test_nodes_receive_questions_and_answers_are_compared(client, admin, db_cursor):
-    first = node(client)
-    second = node(client)
+def test_nodes_receive_questions_and_answers_are_compared(client, admin, db_cursor, fleet):
+    first = node(client, db_cursor=db_cursor)
+    second = node(client, db_cursor=db_cursor)
     response = client.post(BASE + "/runs", headers=admin)
     assert response.status_code == 201, response.text
     run = response.json()
@@ -278,9 +314,9 @@ def test_nodes_receive_questions_and_answers_are_compared(client, admin, db_curs
     assert client.post(BASE + "/fund", headers=admin).status_code == 402
 
 
-def test_expired_and_withdrawn_attempts_record_no_answer(client, admin, db_cursor):
-    expired = node(client)
-    withdrawn = node(client)
+def test_expired_and_withdrawn_attempts_record_no_answer(client, admin, db_cursor, fleet):
+    expired = node(client, db_cursor=db_cursor)
+    withdrawn = node(client, db_cursor=db_cursor)
     run = client.post(BASE + "/runs", headers=admin).json()
     db_cursor.execute(
         "UPDATE compute_splice_attempts SET deadline=NOW() - INTERVAL '1 second' "
@@ -312,8 +348,8 @@ def test_expired_and_withdrawn_attempts_record_no_answer(client, admin, db_curso
     assert saved["status"] == "no_answer"
 
 
-def test_funded_grant_pays_only_verified_answer_once(client, admin, db_cursor):
-    current = node(client)
+def test_funded_grant_pays_only_verified_answer_once(client, admin, db_cursor, fleet):
+    current = node(client, db_cursor=db_cursor)
     run = client.post(BASE + "/runs", headers=admin).json()
     work = client.post(current["path"] + "/work", headers=current["headers"]).json()
     response = client.post(
@@ -367,3 +403,79 @@ def test_funded_grant_pays_only_verified_answer_once(client, admin, db_cursor):
     )
     assert db_cursor.fetchone()[0] == 2
     assert run["id"]
+
+
+def test_run_preserves_health_reserve_and_customer_capacity(
+    client, admin, db_cursor, fleet
+):
+    first = node(client, db_cursor=db_cursor)
+    second = node(client, db_cursor=db_cursor)
+    db_cursor.execute(
+        "UPDATE compute_nodes SET seen_at=NULL WHERE id=%s",
+        (fleet["spare"]["id"],),
+    )
+    db_cursor.connection.commit()
+
+    run = client.post(BASE + "/runs", headers=admin).json()
+    assigned = {a["node_id"] for a in run["attempts"]}
+    assert len(assigned) == 1
+    assert assigned < {first["id"], second["id"]}
+    remaining = first if second["id"] in assigned else second
+    assert remaining["id"] not in assigned
+
+    reserve = client.get("/v1/compute/health-reserve", headers=admin)
+    assert reserve.status_code == 200, reserve.text
+    assert reserve.json()["status"] == "sufficient"
+    assert reserve.json()["reserved"] == 5
+    assert reserve.json()["remainder"] == 1
+
+    worker = next(n for n in (first, second) if n["id"] in assigned)
+    db_cursor.execute(
+        "UPDATE compute_nodes SET seen_at=NULL WHERE id=%s",
+        (fleet["reserved"][0]["id"],),
+    )
+    db_cursor.connection.commit()
+    work = client.post(worker["path"] + "/work", headers=worker["headers"])
+    assert work.status_code == 200, work.text
+    assert not work.json() or work.json().get("text") != splice_biology.PROMPT
+    saved = client.get(BASE, headers=admin).json()["runs"]
+    saved_run = next(r for r in saved if r["id"] == run["id"])
+    assert saved_run["attempts"][0]["status"] == "cancelled"
+
+
+def test_thin_reserve_records_no_suitable_node(client, admin, db_cursor):
+    node(client, db_cursor=db_cursor)
+    node(client, db_cursor=db_cursor)
+    run = client.post(BASE + "/runs", headers=admin).json()
+    assert run["status"] == "no_suitable_node"
+    assert run["attempts"] == []
+
+
+@pytest.mark.parametrize("model", [pc_provider.MODEL, pc_provider.CPU_MODEL])
+def test_provider_requests_exclude_busy_nodes(
+    client, admin, db_cursor, fleet, model
+):
+    busy = node(client, db_cursor=db_cursor)
+    later = node(client, db_cursor=db_cursor)
+    broker = redis.Redis.from_url(get_settings().redis_url, decode_responses=True)
+
+    def key(n):
+        return pc_provider.Worker(n["id"], n["owner_id"], model).key
+
+    try:
+        broker.set(key(busy), str(uuid4()), ex=60)
+        run = client.post(BASE + "/runs", headers=admin).json()
+        assert [a["node_id"] for a in run["attempts"]] == [later["id"]]
+
+        # A customer request can arrive after the grant task was queued.
+        broker.set(key(later), str(uuid4()), ex=60)
+        work = client.post(later["path"] + "/work", headers=later["headers"])
+        assert work.status_code == 200, work.text
+        assert not work.json() or work.json().get("text") != splice_biology.PROMPT
+        saved = client.get(BASE, headers=admin).json()["runs"]
+        saved_run = next(r for r in saved if r["id"] == run["id"])
+        assert saved_run["attempts"][0]["status"] == "cancelled"
+        assert saved_run["attempts"][0]["answer"] is None
+    finally:
+        broker.delete(key(busy), key(later))
+        broker.close()
