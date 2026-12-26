@@ -423,7 +423,7 @@ function CreateTask({ t, lang, run, onCreated }: { t: Tr; lang: "ru" | "en"; run
       <form onSubmit={(e) => { e.preventDefault(); void create(); }}>
         <label className={s.field}>
           {t("Описание задания", "Task description")}
-          <textarea required maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />
+          <textarea aria-label={t("Описание задания", "Task description")} required maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
         <button type="button" disabled={!description.trim()} onClick={() => void suggest()}>
           {t("Подготовить черновик с ИИ", "Prepare a draft with AI")}
@@ -432,7 +432,7 @@ function CreateTask({ t, lang, run, onCreated }: { t: Tr; lang: "ru" | "en"; run
         <div className={s.grid}>
           <label className={s.field}>
             {t("Категория", "Category")}
-            <select value={category} onChange={(e) => setCategory(e.target.value as Category)}>
+            <select aria-label={t("Категория", "Category")} value={category} onChange={(e) => setCategory(e.target.value as Category)}>
               {categories.map((c) => <option key={c} value={c}>{categoryName(c, t)}</option>)}
             </select>
           </label>
@@ -456,11 +456,11 @@ function CreateTask({ t, lang, run, onCreated }: { t: Tr; lang: "ru" | "en"; run
             </div>
             <label className={s.field}>
               {t("Исходный текст", "Source text")}
-              <textarea required maxLength={4000} value={source} onChange={(e) => setSource(e.target.value)} />
+              <textarea aria-label={t("Исходный текст", "Source text")} required maxLength={4000} value={source} onChange={(e) => setSource(e.target.value)} />
             </label>
             <label className={s.field}>
               {t("Словарь терминов, необязательно: термин = перевод, по одному в строке", "Optional glossary: term = translation, one per line")}
-              <textarea value={glossary} onChange={(e) => setGlossary(e.target.value)} />
+              <textarea aria-label={t("Словарь терминов, необязательно: термин = перевод, по одному в строке", "Optional glossary: term = translation, one per line")} value={glossary} onChange={(e) => setGlossary(e.target.value)} />
             </label>
           </>
         )}
@@ -469,15 +469,15 @@ function CreateTask({ t, lang, run, onCreated }: { t: Tr; lang: "ru" | "en"; run
           <>
             <label className={s.field}>
               {t("Фрагменты текста, по одному в строке", "Text fragments, one per line")}
-              <textarea required value={items} onChange={(e) => setItems(e.target.value)} />
+              <textarea aria-label={t("Фрагменты текста, по одному в строке", "Text fragments, one per line")} required value={items} onChange={(e) => setItems(e.target.value)} />
             </label>
             <label className={s.field}>
               {t("Допустимые метки, по одной в строке", "Allowed labels, one per line")}
-              <textarea required value={labels} onChange={(e) => setLabels(e.target.value)} />
+              <textarea aria-label={t("Допустимые метки, по одной в строке", "Allowed labels, one per line")} required value={labels} onChange={(e) => setLabels(e.target.value)} />
             </label>
             <label className={s.field}>
               {t("Скрытые контрольные ответы, необязательно: 1 = метка", "Optional hidden control answers: 1 = label")}
-              <textarea value={controls} onChange={(e) => setControls(e.target.value)} />
+              <textarea aria-label={t("Скрытые контрольные ответы, необязательно: 1 = метка", "Optional hidden control answers: 1 = label")} value={controls} onChange={(e) => setControls(e.target.value)} />
             </label>
           </>
         )}
@@ -497,12 +497,12 @@ function CreateTask({ t, lang, run, onCreated }: { t: Tr; lang: "ru" | "en"; run
             </div>
             <label className={s.field}>
               {t("Условия и известные риски", "Conditions and known risks")}
-              <textarea required maxLength={2000} value={risks} onChange={(e) => setRisks(e.target.value)} />
+              <textarea aria-label={t("Условия и известные риски", "Conditions and known risks")} required maxLength={2000} value={risks} onChange={(e) => setRisks(e.target.value)} />
             </label>
             {category === "inventory" && (
               <label className={s.field}>
                 {t("Предметы для подсчёта, по одному в строке", "Items to count, one per line")}
-                <textarea required value={items} onChange={(e) => setItems(e.target.value)} />
+                <textarea aria-label={t("Предметы для подсчёта, по одному в строке", "Items to count, one per line")} required value={items} onChange={(e) => setItems(e.target.value)} />
               </label>
             )}
             <Safety t={t} />
@@ -511,7 +511,7 @@ function CreateTask({ t, lang, run, onCreated }: { t: Tr; lang: "ru" | "en"; run
 
         <label className={s.field}>
           {t("Критерии приёмки, по одному в строке", "Acceptance criteria, one per line")}
-          <textarea required value={criteria} onChange={(e) => setCriteria(e.target.value)} />
+          <textarea aria-label={t("Критерии приёмки, по одному в строке", "Acceptance criteria, one per line")} required value={criteria} onChange={(e) => setCriteria(e.target.value)} />
         </label>
         <div className={s.grid}>
           <label className={s.field}>
@@ -612,14 +612,14 @@ function WorkerForm({ t, run, setNotice }: { t: Tr; run: Run; setNotice: (v: str
           </label>
           <label className={s.field}>
             {t("Способ выполнения", "How you perform work")}
-            <select value={p.worker_type} onChange={(e) => update({ worker_type: e.target.value as "human" | "agent" })}>
+            <select aria-label={t("Способ выполнения", "How you perform work")} value={p.worker_type} onChange={(e) => update({ worker_type: e.target.value as "human" | "agent" })}>
               <option value="human">{t("Лично", "Personally")}</option>
               <option value="agent">{t("Мой ИИ-агент, результат отправляю я", "My AI agent; I submit the result")}</option>
             </select>
           </label>
           <label className={s.field}>
             {t("Город для физической работы", "City for physical work")}
-            <select value={p.city} onChange={(e) => update({ city: e.target.value })}>
+            <select aria-label={t("Город для физической работы", "City for physical work")} value={p.city} onChange={(e) => update({ city: e.target.value })}>
               <option value="">{t("Не указан", "Not specified")}</option>
               <option value="Köln">Köln</option>
             </select>
@@ -954,13 +954,13 @@ function TaskDetail({ task, t, run, changed, close }: {
           {task.category === "translation" && (
             <label className={s.field}>
               {t("Перевод", "Translation")}
-              <textarea required maxLength={8000} value={translation} onChange={(e) => setTranslation(e.target.value)} />
+              <textarea aria-label={t("Перевод", "Translation")} required maxLength={8000} value={translation} onChange={(e) => setTranslation(e.target.value)} />
             </label>
           )}
           {task.category === "labeling" && (terms.items ?? []).map((item, i) => (
             <label className={s.field} key={i}>
               {i + 1}. {item}
-              <select required value={labels[i] ?? ""} onChange={(e) => setLabels(labels.map((v, j) => j === i ? e.target.value : v))}>
+              <select aria-label={`${i + 1}. ${item}`} required value={labels[i] ?? ""} onChange={(e) => setLabels(labels.map((v, j) => j === i ? e.target.value : v))}>
                 <option value="">{t("Выберите метку", "Choose a label")}</option>
                 {(terms.labels ?? []).map((label) => <option key={label} value={label}>{label}</option>)}
               </select>
@@ -1002,7 +1002,7 @@ function TaskDetail({ task, t, run, changed, close }: {
               )}
               <label className={s.field}>
                 {t("Отчёт о выполнении", "Completion report")}
-                <textarea required maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+                <textarea aria-label={t("Отчёт о выполнении", "Completion report")} required maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} />
               </label>
               <label className={s.check}>
                 <input type="checkbox" required checked={checked} onChange={(e) => setChecked(e.target.checked)} />
@@ -1034,7 +1034,7 @@ function TaskDetail({ task, t, run, changed, close }: {
           <h3>{t("Действия", "Actions")}</h3>
           <label className={s.field}>
             {t("Причина, комментарий или решение", "Reason, comment, or decision")}
-            <textarea maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
+            <textarea aria-label={t("Причина, комментарий или решение", "Reason, comment, or decision")} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
           </label>
           <div className={s.actions}>
             {buyer && ["review", "manual_review"].includes(task.status) && (
