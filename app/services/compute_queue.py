@@ -224,6 +224,10 @@ async def claim(s, node):
         return None
     if await s.scalar(select(active(node.id))):
         return None
+    from app.services.compute_status import splice_active
+
+    if await s.scalar(select(splice_active(node.id))):
+        return None
     if await s.scalar(
         select(ComputeOrder.id).where(
             ComputeOrder.node_id == node.id,

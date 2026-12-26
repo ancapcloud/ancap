@@ -98,7 +98,9 @@ def pull_name(source, model):
     return model
 
 
-def pull(source, model):
+def pull(source, model, *, model_download=False):
+    if model_download is not True:
+        raise ValueError("Recorded model download consent required")
     if source == "openai":
         names = {row["id"] for row in _openai_models()}
         if model not in names:

@@ -26,4 +26,20 @@ describe("node consent before join", () => {
     expect(terms).toContain("These Terms do not authorize infection");
     expect(terms).toContain("ACP is paid only for completed useful work");
   });
+  it("records a separate, initially unchecked model download permission", () => {
+    expect(consent).toContain("const [modelDownload, setModelDownload] = useState(false)");
+    expect(consent).toContain('name="model_download"');
+    expect(consent).toContain("checked={modelDownload}");
+    expect(consent).toContain("model_download: modelDownload");
+    for (const clause of [
+      "unified_system",
+      "spare_capacity",
+      "acp_completed_work",
+      "checked_model_classes",
+      "pause_and_ceiling",
+      "reassembly_opted_in",
+    ]) {
+      expect(consent).toContain(`"${clause}"`);
+    }
+  });
 });

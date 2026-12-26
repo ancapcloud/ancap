@@ -4127,6 +4127,7 @@ class ComputeNodeConsent(Base):
     checked_model_classes = Column(Boolean, nullable=False)
     pause_and_ceiling = Column(Boolean, nullable=False)
     reassembly_opted_in = Column(Boolean, nullable=False)
+    model_download = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     accepted_at = Column(DateTime(timezone=True), nullable=False)
     withdrawn_at = Column(DateTime(timezone=True))
 
@@ -4803,3 +4804,72 @@ class ComputerHelpReport(Base):
     os_name = Column(String(16), nullable=True)
     payload = Column(JSONB, nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow, index=True)
+
+
+class ComputeGrant(Base):
+    """Project budget for one compute task. Recording it creates no ledger balance."""
+
+    __tablename__ = "compute_grants"
+    id = Column(UUID(as_uuid=False), primary_key=True)
+    task_id = Column(String(64), nullable=False, unique=True)
+    sponsor = Column(String(64), nullable=False)
+    purpose = Column(Text, nullable=False)
+    budget_acp = Column(Numeric(36, 18), nullable=False)
+    funded_acp = Column(Numeric(36, 18), nullable=False, default=0)
+    paid_acp = Column(Numeric(36, 18), nullable=False, default=0)
+    public_chat_free = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        CheckConstraint(
+            "budget_acp > 0 AND funded_acp >= 0 AND funded_acp <= budget_acp "
+            "AND paid_acp >= 0 AND paid_acp <= funded_acp",
+            name="ck_compute_grants_amounts",
+        ),
+        CheckConstraint("public_chat_free", name="ck_compute_grants_free_chat"),
+    )
+
+
+class ComputeSpliceRun(Base):
+    __tablename__ = "compute_splice_runs"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    grant_id = Column(
+        UUID(as_uuid=False), ForeignKey("compute_grants.id"), nullable=False, index=True
+    )
+    status = Column(String(24), nullable=False)
+    prompt = Column(Text, nullable=False)
+    reference = Column(JSONB, nullable=False)
+    detail = Column(Text)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class ComputeSpliceAttempt(Base):
+    __tablename__ = "compute_splice_attempts"
+    id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
+    run_id = Column(
+        UUID(as_uuid=False),
+        ForeignKey("compute_splice_runs.id"),
+        nullable=False,
+        index=True,
+    )
+    node_id = Column(
+        UUID(as_uuid=False), ForeignKey("compute_nodes.id"), nullable=False, index=True
+    )
+    owner_id = Column(UUID(as_uuid=False), ForeignKey("users.id"), nullable=False)
+    model = Column(String(128), nullable=False)
+    source = Column(String(32), nullable=False)
+    device = Column(String(8), nullable=False)
+    status = Column(String(16), nullable=False)
+    lease_id = Column(UUID(as_uuid=False))
+    deadline = Column(DateTime(timezone=True), nullable=False)
+    answer = Column(Text)
+    comparison = Column(JSONB)
+    paid_acp = Column(Numeric(36, 18), nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    completed_at = Column(DateTime(timezone=True))
+    __table_args__ = (
+        UniqueConstraint("run_id", "node_id", name="uq_compute_splice_attempt_run_node"),
+        CheckConstraint(
+            "paid_acp >= 0 AND (paid_acp = 0 OR status = 'verified')",
+            name="ck_compute_splice_attempt_payment",
+        ),
+    )

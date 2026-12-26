@@ -456,7 +456,7 @@ def _custom_gguf(path, entries, payload, alignment=32, duplicate_alignment=False
 
 
 def test_gguf_rejects_truncated_or_overlapping_packed_spans_before_copy(tmp_path, monkeypatch):
-    _numpy()
+    # Packed payload validation must run even without optional NumPy.
     path = tmp_path / "weights.gguf"
     calls = []
     original = shard._load_tensor
@@ -468,25 +468,24 @@ def test_gguf_rejects_truncated_or_overlapping_packed_spans_before_copy(tmp_path
     monkeypatch.setattr(shard, "_load_tensor", load)
     entries = [("a", [32, 2], 2, 0), ("b", [32, 2], 2, 64)]
     _custom_gguf(path, entries, bytes(100))
-    _, tensors = shard._read_gguf(path)
+    _, tensors = shard._parse_gguf(None, path.read_bytes())
     assert tensors["a"].shape == (2, 32) and len(tensors["b"].raw) == 36
     calls.clear()
     _custom_gguf(path, entries, bytes(99))
     with pytest.raises(ValueError, match="truncated or overlapping"):
-        shard._read_gguf(path)
+        shard._parse_gguf(None, path.read_bytes())
     assert calls == []
     # The next offset is a boundary even for an unassigned unsupported type.
     _custom_gguf(path, [entries[0], ("b", [32, 2], 99, 32)], bytes(100))
     with pytest.raises(ValueError, match="truncated or overlapping"):
-        shard._read_gguf(path, keep=lambda name: name == "a")
+        shard._parse_gguf(None, path.read_bytes(), keep=lambda name: name == "a")
     assert calls == []
     _custom_gguf(path, [entries[0], ("b", [32, 2], 99, 64)], bytes(100))
-    _, tensors = shard._read_gguf(path, keep=lambda name: name == "a")
+    _, tensors = shard._parse_gguf(None, path.read_bytes(), keep=lambda name: name == "a")
     assert list(tensors) == ["a"] and len(tensors["a"].raw) == 36
 
 
 def test_gguf_rejects_ambiguous_names_offsets_and_bad_dimensions(tmp_path):
-    _numpy()
     path = tmp_path / "weights.gguf"
     first = ("a", [32, 2], 2, 0)
     for entries, error in (
@@ -500,11 +499,11 @@ def test_gguf_rejects_ambiguous_names_offsets_and_bad_dimensions(tmp_path):
     ):
         _custom_gguf(path, entries, bytes(128))
         with pytest.raises(ValueError, match=error):
-            shard._read_gguf(path)
+            shard._parse_gguf(None, path.read_bytes())
     _custom_gguf(path, [first], bytes(128), duplicate_alignment=True)
     with pytest.raises(ValueError, match="duplicate GGUF metadata key"):
-        shard._read_gguf(path)
+        shard._parse_gguf(None, path.read_bytes())
     for align in (0, 3, 8192):
         _custom_gguf(path, [first], bytes(128), alignment=align)
         with pytest.raises(ValueError, match="invalid GGUF alignment"):
-            shard._read_gguf(path)
+            shard._parse_gguf(None, path.read_bytes())
