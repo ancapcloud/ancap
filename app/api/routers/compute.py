@@ -454,6 +454,17 @@ async def work(
     return await orders.work(session, node, live=live)
 
 
+@router.get("/nodes/{node_id}/work/{key}/splice-status")
+async def splice_status(
+    key: UUID,
+    session: CommittedDbSession,
+    node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
+):
+    from app.services import compute_splice
+
+    return await compute_splice.lease_status(session, node, key)
+
+
 @router.post("/nodes/{node_id}/work/{key}")
 async def prove(
     key: UUID,
@@ -471,10 +482,18 @@ async def prove(
 
 @router.post("/nodes/{node_id}/heartbeat", status_code=204)
 async def heartbeat(
-    body: Metrics, node: Annotated[ComputeNode, Depends(require_compute_node_auth)]
+    body: Metrics,
+    node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
+    x_ancap_preemptible: Annotated[str | None, Header()] = None,
+    x_ancap_background: Annotated[str | None, Header()] = None,
 ):
+    baseline = (node.metrics or {}).get("background_baseline")
     node.seen_at = queue.now()
     node.metrics = body.model_dump()
+    if x_ancap_preemptible == "1":
+        node.metrics = {**node.metrics, "preemptible": True}
+    if x_ancap_background == "1" and baseline:
+        node.metrics = {**node.metrics, "background_baseline": baseline}
 
 
 @router.post("/nodes/{node_id}/claim", response_model=Assignment | None)
@@ -524,12 +543,12 @@ async def provider_claim(
         return None
     if not await health_reserve.may_take_optional(session, node):
         return None
-    from app.services.compute_status import splice_active
-
-    if await session.scalar(select(splice_active(node.id))):
-        return None
     if any((node.metrics or {}).get(k) for k in ("qwen", "qwen_cpu")):
         job = await pc_provider.take(node)
+        if job:
+            from app.services import compute_splice
+
+            await compute_splice.yield_node(session, node.id)
         if job and job.get("kind") != "shard":
             consume_job_slot(node)
         return job

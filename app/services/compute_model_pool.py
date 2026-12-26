@@ -53,7 +53,9 @@ def _int(value):
 
 
 def spare_ram_mb(node) -> int:
-    metrics = getattr(node, "metrics", None) or {}
+    from app.services.compute_owner import capacity_metrics
+
+    metrics = capacity_metrics(node)
     total = _int(metrics.get("ram_total_mb"))
     used = _int(metrics.get("ram_used_mb"))
     if total is None or used is None or total <= 0 or used < 0 or used > total:
@@ -91,7 +93,9 @@ def shard_ready(node, model: str | None) -> bool:
 def can_host(node, model: str | None) -> bool:
     if not reports_model(node, model):
         return False
-    metrics = getattr(node, "metrics", None) or {}
+    from app.services.compute_owner import capacity_metrics
+
+    metrics = capacity_metrics(node)
     total = _int(metrics.get("ram_total_mb"))
     used = _int(metrics.get("ram_used_mb"))
     cpu = metrics.get("cpu_percent")

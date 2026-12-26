@@ -158,6 +158,9 @@ async def advance(s, order, bundle, text):
                 },
             )
         )
+        from app.services.compute_splice import yield_node
+
+        await yield_node(s, node.id)
         compute.consume(node)
         return True, None
     return False, None

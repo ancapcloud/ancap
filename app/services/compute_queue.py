@@ -224,10 +224,6 @@ async def claim(s, node):
         return None
     if await s.scalar(select(active(node.id))):
         return None
-    from app.services.compute_status import splice_active
-
-    if await s.scalar(select(splice_active(node.id))):
-        return None
     if await s.scalar(
         select(ComputeOrder.id).where(
             ComputeOrder.node_id == node.id,
@@ -266,6 +262,9 @@ async def claim(s, node):
             break
     if not job:
         return None
+    from app.services.compute_splice import yield_node
+
+    await yield_node(s, node.id)
     job.node_id = node.id
     job.lease_id = str(uuid4())
     job.lease_until = stamp + timedelta(seconds=60)
