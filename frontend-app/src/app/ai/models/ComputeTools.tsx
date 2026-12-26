@@ -14,11 +14,11 @@ const words={
 export function useTools(){return words[useLanguage().lang];}
 export const kinds=["count","stats","lengths","qwen"];
 export const models:Record<string,string>={qwen:"Qwen 2.5 3B",coder:"Qwen 2.5 Coder 7B",local:"Local model"};
-export function Operation({disabled,onChange,extended=true,qwen=true,coder=true,local=false}:{coder?:boolean;qwen?:boolean;local?:boolean;disabled?:boolean;onChange?:(value:string)=>void;extended?:boolean}){
+export function Operation({initial,disabled,onChange,extended=true,qwen=true,coder=true,local=false}:{initial?:string;coder?:boolean;qwen?:boolean;local?:boolean;disabled?:boolean;onChange?:(value:string)=>void;extended?:boolean}){
   const t=useTools();
   const {lang}=useLanguage();
   const label=(value:string)=>value==="local"?(lang==="ru"?"Любая локальная модель":lang==="de"?"Beliebiges lokales Modell":lang==="uk"?"Будь-яка локальна модель":lang==="zh-Hant"?"任意本機模型":"Any local model"):models[value]||t[kinds.indexOf(value)];
-  return <label>{t[13]} <select name="operation" className="rounded-lg border bg-[var(--bg)] p-2" disabled={disabled} onChange={e=>onChange?.(e.target.value)}>
+  return <label>{t[13]} <select defaultValue={initial} name="operation" className="rounded-lg border bg-[var(--bg)] p-2" disabled={disabled} onChange={e=>onChange?.(e.target.value)}>
     {[...kinds.slice(0,extended?3:1),...Object.keys(models).filter(key=>extended&&(key==="local"?local:key==="qwen"?qwen:coder))].map(value=><option key={value} value={value}>{label(value)}</option>)}
   </select></label>;
 }

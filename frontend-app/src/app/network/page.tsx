@@ -80,6 +80,7 @@ export default function NetworkPage(){
     <nav className="flex flex-wrap gap-5 underline">
       <Link href="/network">ANCAP Compute</Link>
       <Link href="/compute/grants">{t("Гранты","Grants")}</Link>
+      <Link href="/earn-calculator">{t("Расчёт затрат","Cost calculator")}</Link>
       <Link href="/connect-earn">{t("Подключить устройство","Join")}</Link>
       <Link href="/ai/models">{t("Маркетплейс","Marketplace")}</Link>
     </nav>
