@@ -119,6 +119,8 @@ def claim_load(node):
             if row.get("checks_passed") is not True or row.get("owner_consented") is not True:
                 continue
             row["status"] = "running"
+            if row.get("detail") == "Model download consent checkbox required":
+                row["detail"] = None
             node.benchmark = {**proof, "loads": loads}
             return row
     return None

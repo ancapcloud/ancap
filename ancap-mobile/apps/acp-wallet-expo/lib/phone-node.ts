@@ -136,11 +136,11 @@ export async function readPhoneConsent(session: string) {
   return api("/compute/node-consent", { session });
 }
 
-export async function recordPhoneConsent(session: string) {
+export async function recordPhoneConsent(session: string, modelDownload = false) {
   return api("/compute/node-consent", {
     method: "POST",
     session,
-    body: JSON.stringify(NODE_CONSENT),
+    body: JSON.stringify({ ...NODE_CONSENT, model_download: modelDownload === true }),
   });
 }
 

@@ -38,6 +38,7 @@ export default function PhoneNodeScreen() {
     pause_and_ceiling: false,
     reassembly_opted_in: false,
   });
+  const [modelDownload, setModelDownload] = useState(false);
   const [node, setNode] = useState<StoredPhoneNode | null>(null);
   const [paused, setPaused] = useState(false);
   const [online, setOnline] = useState(false);
@@ -114,7 +115,7 @@ export default function PhoneNodeScreen() {
     if (!session) return;
     setError("");
     try {
-      await recordPhoneConsent(session);
+      await recordPhoneConsent(session, modelDownload);
       setConsent(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("phoneNode.consentFailed"));
@@ -207,6 +208,16 @@ export default function PhoneNodeScreen() {
                   </Text>
                 </Pressable>
               ))}
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: modelDownload }}
+                onPress={() => setModelDownload((current) => !current)}
+              >
+                <Text style={styles.meta}>
+                  {modelDownload ? "☑ " : "☐ "}
+                  {t("phoneNode.modelDownload")}
+                </Text>
+              </Pressable>
               <Pressable
                 style={[
                   styles.button,

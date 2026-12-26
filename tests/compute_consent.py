@@ -11,8 +11,11 @@ NODE_CONSENT = {
 }
 
 
-def grant_node_consent(client, headers=None):
-    kwargs = {"json": NODE_CONSENT}
+def grant_node_consent(client, headers=None, *, model_download=False):
+    payload = dict(NODE_CONSENT)
+    if model_download:
+        payload["model_download"] = True
+    kwargs = {"json": payload}
     if headers is not None:
         kwargs["headers"] = headers
     response = client.post("/v1/compute/node-consent", **kwargs)

@@ -1,3 +1,7 @@
+## Model download consent and splicing compute grant — 2026-12-26
+
+[~] Apply migration `135_splice_compute_grant` after `134_phone_node_platform` before deploying the API, frontend, and updated compute agent. Model downloads require the separate recorded download consent checkbox; the six existing required consent clauses remain. The 100,000 ACP ANCAP splicing grant is an initially unfunded budget. See `docs/SPLICE_TASK_COMPUTE_GRANT.md`. Public chat stays free. `1 EUR = 100 ACP`. Do not merge or deploy until asked.
+
 ## Connect-earn agent API base — 2026-12-25
 
 [~] Connect-earn Windows and Unix installers write `ANCAP_API` as the origin without a trailing `/v1`. Join and download URLs still include `/v1`. The compute agent does not add `/v1` twice when `ANCAP_API` already ends in `/v1`. Computer-help bases without `/v1` keep working. Consent stays required. Public chat stays free. `1 EUR = 100 ACP`. Do not merge or deploy until asked.

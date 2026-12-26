@@ -32,7 +32,12 @@ def view(row: ComputeNodeConsent | None) -> dict:
     }
     for clause in NODE_CONSENT_CLAUSES:
         payload[clause] = bool(row and getattr(row, clause) and accepted)
+    payload["model_download"] = bool(accepted and row.model_download is True)
     return payload
+
+
+async def model_download_allowed(session, owner_id: str) -> bool:
+    return view(await current(session, owner_id))["model_download"]
 
 
 async def current(session, owner_id: str) -> ComputeNodeConsent | None:
@@ -55,8 +60,16 @@ async def accepted_owner_ids(session) -> set[str]:
 
 async def accept(session, owner_id: str, body: NodeConsentAccept) -> dict:
     stamp = now()
-    row = await current(session, owner_id)
-    values = {clause: True for clause in NODE_CONSENT_CLAUSES}
+    row = await session.scalar(
+        select(ComputeNodeConsent)
+        .where(ComputeNodeConsent.owner_id == str(owner_id))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    values = {
+        **{clause: True for clause in NODE_CONSENT_CLAUSES},
+        "model_download": body.model_download is True,
+    }
     if row is None:
         row = ComputeNodeConsent(
             owner_id=str(owner_id),
@@ -77,10 +90,16 @@ async def accept(session, owner_id: str, body: NodeConsentAccept) -> dict:
 
 
 async def withdraw(session, owner_id: str) -> dict:
-    row = await current(session, owner_id)
+    row = await session.scalar(
+        select(ComputeNodeConsent)
+        .where(ComputeNodeConsent.owner_id == str(owner_id))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if row is None or row.withdrawn_at is not None:
         raise HTTPException(409, "No active node consent to withdraw")
     row.withdrawn_at = now()
+    row.model_download = False
     from app.services.compute_owner import pause_owner_nodes
 
     await pause_owner_nodes(session, owner_id)

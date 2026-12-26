@@ -79,8 +79,12 @@ def test_any_local_model_load_and_match(client, monkeypatch):
         },
     )
     assert accepted.status_code == 200, accepted.text
+    # Approval of one model does not replace the download consent checkbox.
+    assert client.post(path + "/models/claim", headers=node_headers).json() is None
+    grant_node_consent(client, seller, model_download=True)
     claimed = client.post(path + "/models/claim", headers=node_headers)
     assert claimed.json()["id"] == load["id"]
+    assert claimed.json()["model_download"] is True
     ready = client.post(
         path + "/models/" + load["id"],
         headers=node_headers,

@@ -1,3 +1,7 @@
+## Model download consent and splicing compute grant — 2026-12-26
+
+[ ] Apply migration `135_splice_compute_grant` after `134_phone_node_platform` before deploying the API, frontend, and updated compute agent. Model downloads require the separate recorded download consent checkbox; the six existing required consent clauses remain. The 100,000 ACP ANCAP splicing grant is an initially unfunded budget. See `docs/SPLICE_TASK_COMPUTE_GRANT.md`. Public chat stays free. `1 EUR = 100 ACP`. Do not merge or deploy until asked.
+
 ## Connect-earn agent API base — 2026-12-25
 
 [ ] After merge, deploy the API and the updated compute-agent bundle. No new migration. Confirm a new connect-earn install writes `ANCAP_API` without `/v1`, a machine that still has `ANCAP_API` ending in `/v1` heartbeats `POST /v1/compute/nodes/{id}/heartbeat` after the updated agent starts, and the doubled `/v1/v1/` path is not used. Do not merge or deploy until asked. Keep `1 EUR = 100 ACP`. Do not turn on `FF_EMBODIED_ADAPTER`.

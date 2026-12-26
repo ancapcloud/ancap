@@ -415,17 +415,28 @@ async def read_order(
 
 @router.post("/nodes/{node_id}/models/claim", response_model=ModelLoadView | None)
 async def claim_model(
+    session: CommittedDbSession,
     node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
-    return models.claim_load(node)
+    if not await compute_consent.model_download_allowed(session, str(node.owner_id)):
+        return None
+    load = models.claim_load(node)
+    if load is None:
+        return None
+    return {**load, "model_download": True}
 
 
 @router.post("/nodes/{node_id}/models/{load_id}", response_model=ModelLoadView)
 async def finish_model(
     load_id: UUID,
     body: ModelLoadResult,
+    session: CommittedDbSession,
     node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
+    if body.status == "ready" and not await compute_consent.model_download_allowed(
+        session, str(node.owner_id)
+    ):
+        raise HTTPException(403, "Recorded model download consent required")
     return models.finish_load(node, load_id, body.status, body.detail)
 
 
@@ -435,6 +446,11 @@ async def work(
     node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
     live = await reassembly.before_assign(session)
+    from app.services import compute_splice
+
+    handled, assigned = await compute_splice.claim(session, node, live=live)
+    if handled:
+        return assigned
     return await orders.work(session, node, live=live)
 
 
@@ -445,6 +461,11 @@ async def prove(
     session: CommittedDbSession,
     node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
 ):
+    from app.services import compute_splice
+
+    spliced = await compute_splice.submit(session, node, key, body)
+    if spliced is not None:
+        return spliced
     return await orders.prove(session, node, key, body)
 
 
@@ -502,6 +523,10 @@ async def provider_claim(
     if not accepts_new_jobs(node):
         return None
     if not await health_reserve.may_take_optional(session, node):
+        return None
+    from app.services.compute_status import splice_active
+
+    if await session.scalar(select(splice_active(node.id))):
         return None
     if any((node.metrics or {}).get(k) for k in ("qwen", "qwen_cpu")):
         job = await pc_provider.take(node)
