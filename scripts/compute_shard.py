@@ -31,6 +31,8 @@ SHARD_RUN_IDLE_SECONDS = 600
 MAX_ACTIVE_SHARD_RUNS = 2
 MAX_SHARD_STEPS = 48
 MAX_PREFILL_ROWS = 128
+# Bound the temporary decoded float32 weight tile, not total process memory.
+PACKED_TILE_BYTES = 8 * 1024**2
 
 
 def _memory_pressure():
@@ -361,9 +363,10 @@ class PackedTensor:
             raise ValueError("packed rows need a matrix")
         width = int(self.shape[-1])
         block, size = _QUANT_LAYOUT[self.kind]
-        if width % block:
-            table = self.dequant()
-            return table[start:end]
+        if width <= 0 or width % block:
+            raise ValueError("invalid packed matrix width")
+        if not 0 <= start <= end <= self.shape[0]:
+            raise ValueError("invalid packed row range")
         elem_start = start * width
         count = (end - start) * width
         raw = self.raw[(elem_start // block) * size : ((elem_start + count) // block) * size]
@@ -695,12 +698,27 @@ def _matrix(np, weight, inn, out):
     raise ValueError("unexpected weight shape")
 
 
+def _packed_ranges(weight, inn, out):
+    if tuple(weight.shape) != (out, inn) or inn <= 0 or out <= 0:
+        raise ValueError("unexpected packed weight shape")
+    block, _size = _QUANT_LAYOUT[weight.kind]
+    if inn % block or inn * 4 > PACKED_TILE_BYTES:
+        raise ValueError("invalid packed matrix width")
+    tile = min(2048, PACKED_TILE_BYTES // (inn * 4))
+    return ((start, min(out, start + tile)) for start in range(0, out, tile))
+
+
 def _np_linear(np, rows, weight, bias=None, out_features=None):
-    weight = _as_f32(np, weight)
     inn = rows.shape[-1]
     out = int(out_features or (weight.shape[0] if weight.shape[-1] == inn else weight.shape[-1]))
-    aligned = _matrix(np, weight, inn, out)
-    result = rows @ aligned.T
+    if isinstance(weight, PackedTensor):
+        ranges = _packed_ranges(weight, inn, out)
+        result = np.empty((rows.shape[0], out), dtype=np.result_type(rows.dtype, np.float32))
+        for start, end in ranges:
+            result[:, start:end] = rows @ weight.rows(start, end).T
+    else:
+        aligned = _matrix(np, weight, inn, out)
+        result = rows @ aligned.T
     if bias is not None:
         result = result + _as_f32(np, bias)
     return result
@@ -960,12 +978,12 @@ def _embed_rows(np, embed, tokens, width):
 
 def _next_token(np, hidden, head, width):
     vector = hidden[-1]
-    if isinstance(head, PackedTensor) and head.shape[-1] == width:
+    if isinstance(head, PackedTensor):
         best = 0
         best_score = None
         vocab = int(head.shape[0])
-        for start in range(0, vocab, 2048):
-            scores = head.rows(start, min(vocab, start + 2048)) @ vector
+        for start, end in _packed_ranges(head, width, vocab):
+            scores = head.rows(start, end) @ vector
             local = int(np.argmax(scores))
             score = float(scores[local])
             if best_score is None or score > best_score:

@@ -551,3 +551,50 @@ def test_q6_k_dequant_and_independent_row_values():
     assert np.array_equal(tensor.rows(0, 1), expected[:1])
     assert np.array_equal(tensor.rows(1, 2), expected[1:])
     assert np.array_equal(tensor.rows(0, 2), expected)
+
+
+def test_packed_ranges_respect_float_tile_bound(monkeypatch):
+    # No optional NumPy needed: verify exact coverage, limit and rejection.
+    monkeypatch.setattr(shard, "PACKED_TILE_BYTES", 256 * 4 * 3)
+    weight = shard.PackedTensor(b"", [256, 8], 14)
+    assert list(shard._packed_ranges(weight, 256, 8)) == [(0, 3), (3, 6), (6, 8)]
+    with pytest.raises(ValueError, match="unexpected packed weight shape"):
+        list(shard._packed_ranges(weight, 128, 8))
+    with pytest.raises(ValueError, match="invalid packed matrix width"):
+        list(shard._packed_ranges(shard.PackedTensor(b"", [128, 8], 14), 128, 8))
+    monkeypatch.setattr(shard, "PACKED_TILE_BYTES", 512)
+    with pytest.raises(ValueError, match="invalid packed matrix width"):
+        list(shard._packed_ranges(weight, 256, 8))
+
+
+def test_packed_linear_and_head_decode_only_bounded_rows(monkeypatch):
+    np = _numpy()
+    raw, expected = zip(*[_q6_fixture(seed) for seed in range(5, 10)])
+    weight = shard.PackedTensor(b"".join(raw), [256, 5], 14)
+    dense = np.asarray(expected, dtype=np.float32)
+    rows = (np.arange(512, dtype=np.float32).reshape(2, 256) % 13) / 8
+    bias = np.asarray([1, 2, 3, 4, 5], dtype=np.float32)
+    monkeypatch.setattr(shard, "PACKED_TILE_BYTES", 256 * 4 * 2)
+    calls = []
+    actual_rows = shard.PackedTensor.rows
+
+    def track(self, start, end):
+        calls.append((start, end))
+        return actual_rows(self, start, end)
+
+    def no_full_decode(self):
+        raise AssertionError("matrix must not decode in full")
+
+    monkeypatch.setattr(shard.PackedTensor, "rows", track)
+    monkeypatch.setattr(shard.PackedTensor, "dequant", no_full_decode)
+    result = shard._np_linear(np, rows, weight, bias, 5)
+    np.testing.assert_allclose(result, rows @ dense.T + bias, rtol=1e-5, atol=1e-5)
+    assert calls == [(0, 2), (2, 4), (4, 5)]
+    calls.clear()
+    assert shard._next_token(np, rows, weight, 256) == int(np.argmax(dense @ rows[-1]))
+    assert calls == [(0, 2), (2, 4), (4, 5)]
+    # Invalid row ranges fail instead of slicing or decoding a different range.
+    with pytest.raises(ValueError, match="invalid packed row range"):
+        weight.rows(-1, 1)
+    with pytest.raises(ValueError, match="invalid packed row range"):
+        weight.rows(4, 6)
