@@ -715,3 +715,85 @@ def test_q32_batched_decode_matches_independent_scalar_values(monkeypatch):
         assert decode(np, b"", 0, 0).size == 0
         with pytest.raises(ValueError, match="truncated"):
             decode(np, blob[:-1], 7, len(expected))
+
+
+def test_qwen_output_limit_counts_generated_steps_not_prompt_tokens():
+    for prompt_tokens in ([], [0] * 128):
+        state = {"next_step": 0, "limit": 3, "tokens": prompt_tokens}
+        assert not shard._qwen_generation_done(state, 1, 2)
+        assert shard._qwen_generation_done(state, 2, 2)
+        state["next_step"] = 1
+        assert not shard._qwen_generation_done(state, 1, 2)
+        state["next_step"] = 2
+        assert shard._qwen_generation_done(state, 1, 2)
+    assert shard._qwen_generation_done({"next_step": 0, "limit": 1}, 1, 2)
+
+
+def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
+    np = _numpy()
+    meta = _qwen_metadata(**{
+        "qwen2.embedding_length": 4,
+        "qwen2.attention.head_count": 2,
+        "qwen2.attention.head_count_kv": 1,
+        "qwen2.feed_forward_length": 8,
+    })
+    model = "qwen2.5:3b"
+    spec = shard._qwen_spec(meta, model)
+    tensors = {}
+    for name, info in _qwen_tensor_shapes(meta, 0, 36).items():
+        if len(info.shape) == 1:
+            tensors[name] = np.ones(info.shape, dtype=np.float32)
+        else:
+            # Positive, nonzero weights with genuine attention/FFN and KV state.
+            values = np.arange(np.prod(info.shape), dtype=np.float32)
+            tensors[name] = ((values % 7 + 1) * 0.001).reshape(info.shape)
+    tensors["token_embd.weight"] = np.asarray([[1, 2, 3, 4], [2, 3, 4, 5], [1, 1, 1, 1]], dtype=np.float32)
+    tensors["output.weight"] = np.asarray([[0, 0, 0, 0], [1, 1, 1, 1], [-1, -1, -1, -1]], dtype=np.float32)
+    monkeypatch.setattr(shard, "ready", lambda _model: True)
+    monkeypatch.setattr(shard, "verified_blob", lambda *_args: (tmp_path / "synthetic.gguf", ("synthetic",)))
+    monkeypatch.setattr(shard, "QWEN_CACHE", {})
+
+    def state(_model, start, end, **_kwargs):
+        return meta, {name: value for name, value in tensors.items()
+                      if shard._needed_tensor(name, start, end, spec["layers"])}, spec
+
+    monkeypatch.setattr(shard, "_qwen_state", state)
+
+    def generate(ranges, limit):
+        stores = [{} for _ in ranges]
+        replies = []
+        token = None
+        for step in range(limit):
+            activation = None
+            for index, (start, end) in enumerate(ranges):
+                monkeypatch.setattr(shard, "RUNS", stores[index])
+                result = shard.run_job({
+                    "ancap": "shard", "run": "synthetic-qwen", "model": model,
+                    "model_digest": "sha256:" + "a" * 64,
+                    "layer_start": start, "layer_end": end,
+                    "phase": "prefill" if step == 0 else "decode",
+                    "step": step, "max_tokens": limit, "prompt": "aaaaaa",
+                    "token": token, "activation": activation,
+                })
+                activation = result.get("activation")
+            token = result["token"]
+            replies.append((token, result["text"], result["done"]))
+            if result["done"]:
+                break
+        for index, (start, end) in enumerate(ranges):
+            monkeypatch.setattr(shard, "RUNS", stores[index])
+            shard.run_job({
+                "ancap": "shard", "run": "synthetic-qwen", "model": model,
+                "model_digest": "sha256:" + "a" * 64,
+                "layer_start": start, "layer_end": end, "phase": "finish",
+            })
+        assert all(not store for store in stores)
+        return replies
+
+    expected = [(1, "b", False), (1, "bb", False), (1, "bbb", True)]
+    assert generate([(0, 36)], 3) == expected
+    assert generate([(0, 18), (18, 36)], 3) == expected
+    assert generate([(0, 18), (18, 36)], 1) == [(1, "b", True)]
+    tensors["output.weight"][[1, 2]] = tensors["output.weight"][[2, 1]]
+    assert generate([(0, 36)], 3) == [(2, "eos", True)]
+    assert generate([(0, 18), (18, 36)], 3) == [(2, "eos", True)]
