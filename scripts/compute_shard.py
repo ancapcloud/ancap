@@ -612,24 +612,43 @@ def _dequant_q4_k(np, blob, offset, count):
     return out
 
 
-def _dequant_q6_k(np, blob, offset, count):
-    """GGML Q6_K (256 weights, 210 bytes), decoded one superblock at a time."""
+Q6_K_BATCH_BLOCKS = 256
+
+
+def _q6_k_batches(blob_size, offset, count):
+    if offset < 0 or count < 0 or offset > blob_size:
+        raise ValueError("invalid Q6_K range")
     if count % 256:
         raise ValueError("invalid Q6_K block count")
+    blocks = count // 256
+    if offset + blocks * 210 > blob_size:
+        raise ValueError("truncated Q6_K weights")
+    return (
+        (start, min(Q6_K_BATCH_BLOCKS, blocks - start))
+        for start in range(0, blocks, Q6_K_BATCH_BLOCKS)
+    )
+
+
+def _dequant_q6_k(np, blob, offset, count):
+    """GGML Q6_K (256 weights, 210 bytes), decoded in bounded batches."""
+    batches = _q6_k_batches(len(blob), offset, count)
     out = np.empty(count, dtype=np.float32)
-    for pos in range(0, count, 256):
-        cursor = offset + (pos // 256) * 210
-        low = np.frombuffer(blob, dtype=np.uint8, count=128, offset=cursor).reshape(2, 2, 32)
-        high = np.frombuffer(blob, dtype=np.uint8, count=64, offset=cursor + 128).reshape(2, 32)
-        scales = np.frombuffer(blob, dtype=np.int8, count=16, offset=cursor + 192)
-        factor = np.frombuffer(blob, dtype="<f2", count=1, offset=cursor + 208)[0].astype(np.float32)
+    shifts = np.array([0, 2, 4, 6], dtype=np.uint8).reshape(1, 1, 4, 1)
+    for start, nblocks in batches:
+        raw = np.frombuffer(
+            blob, dtype=np.uint8, count=nblocks * 210, offset=offset + start * 210
+        ).reshape(nblocks, 210)
+        low = raw[:, :128].reshape(nblocks, 2, 2, 32)
+        high = raw[:, 128:192].reshape(nblocks, 2, 32)
+        scales = raw[:, 192:208].view(np.int8).astype(np.float32)
+        factors = raw[:, 208:210].copy().view("<f2").astype(np.float32)
         # Each half-superblock stores four groups of 32 values. The upper
         # two bits are interleaved by group, and each scale covers 16 values.
-        groups = np.concatenate((low & 15, low >> 4), axis=1)
-        shifts = np.array([0, 2, 4, 6], dtype=np.uint8).reshape(1, 4, 1)
-        upper = ((high[:, None, :] >> shifts) & 3) << 4
-        quant = (groups | upper).reshape(256).astype(np.int16) - 32
-        out[pos : pos + 256] = quant * (np.repeat(scales.astype(np.float32), 16) * factor)
+        groups = np.concatenate((low & 15, low >> 4), axis=2)
+        upper = ((high[:, :, None, :] >> shifts) & 3) << 4
+        quant = (groups | upper).reshape(nblocks, 16, 16).astype(np.int16) - 32
+        decoded = quant * (scales * factors)[:, :, None]
+        out[start * 256 : (start + nblocks) * 256] = decoded.reshape(-1)
     return out
 
 

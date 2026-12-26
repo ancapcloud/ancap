@@ -642,3 +642,32 @@ def test_q4_k_batched_decode_matches_independent_scalar_values(monkeypatch):
     assert shard._dequant_q4_k(np, b"", 0, 0).size == 0
     with pytest.raises(ValueError, match="truncated"):
         shard._dequant_q4_k(np, blob[:-1], 7, len(expected))
+
+
+def test_q6_k_batch_ranges_are_bounded_and_prevalidated(monkeypatch):
+    monkeypatch.setattr(shard, "Q6_K_BATCH_BLOCKS", 2)
+    assert list(shard._q6_k_batches(7 + 5 * 210, 7, 5 * 256)) == [(0, 2), (2, 2), (4, 1)]
+    assert list(shard._q6_k_batches(7, 7, 0)) == []
+    with pytest.raises(ValueError, match="truncated"):
+        shard._q6_k_batches(7 + 5 * 210 - 1, 7, 5 * 256)
+    with pytest.raises(ValueError, match="invalid Q6_K block count"):
+        shard._q6_k_batches(1000, 0, 257)
+    for offset, count in ((-1, 256), (8, 0), (0, -256)):
+        with pytest.raises(ValueError, match="invalid Q6_K range"):
+            shard._q6_k_batches(7, offset, count)
+
+
+def test_q6_k_batched_decode_matches_independent_scalar_values(monkeypatch):
+    np = _numpy()
+    raw, expected = zip(*[_q6_fixture(i) for i in range(5, 10)])
+    blob = b"prefix!" + b"".join(raw)
+    expected = np.asarray(expected, dtype=np.float32).reshape(-1)
+    monkeypatch.setattr(shard, "Q6_K_BATCH_BLOCKS", 2)
+    result = shard._dequant_q6_k(np, blob, 7, len(expected))
+    assert result.dtype == np.float32
+    assert np.array_equal(result, expected)
+    tensor = shard.PackedTensor(b"".join(raw), [256, 5], 14)
+    assert np.array_equal(tensor.rows(1, 5), expected.reshape(5, 256)[1:])
+    assert shard._dequant_q6_k(np, b"", 0, 0).size == 0
+    with pytest.raises(ValueError, match="truncated"):
+        shard._dequant_q6_k(np, blob[:-1], 7, len(expected))
