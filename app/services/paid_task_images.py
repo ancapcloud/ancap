@@ -46,7 +46,7 @@ def _png(data: bytes) -> bytes:
                 _bad()
             return bytes(out)
         pos = end
-    _bad()
+    raise HTTPException(422, "Upload a valid JPEG or PNG photo")
 
 
 def _jpeg(data: bytes) -> bytes:
@@ -102,7 +102,7 @@ def _jpeg(data: bytes) -> bytes:
                     return bytes(out)
                 pos -= 1
                 break
-    _bad()
+    raise HTTPException(422, "Upload a valid JPEG or PNG photo")
 
 
 def sanitize(data: bytes) -> tuple[bytes, str]:
@@ -112,4 +112,4 @@ def sanitize(data: bytes) -> tuple[bytes, str]:
         return _png(data), "image/png"
     if data.startswith(b"\xff\xd8"):
         return _jpeg(data), "image/jpeg"
-    _bad()
+    raise HTTPException(422, "Upload a valid JPEG or PNG photo")

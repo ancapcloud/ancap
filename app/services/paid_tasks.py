@@ -338,7 +338,7 @@ async def role(s, t: Task, user: str) -> str:
     if t.status in OPERATOR and await is_platform_admin_user(s, user):
         if user not in (t.tried_workers or []):
             return "operator"
-    fail(404, "Task not found")
+    raise HTTPException(404, "Task not found")
 
 
 async def linked(s, user: str) -> set[str]:
