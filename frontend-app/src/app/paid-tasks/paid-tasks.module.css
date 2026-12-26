@@ -11,7 +11,7 @@
 .muted { color: rgb(255 255 255 / 72%); font-size: 14px; }
 .card {
   border: 1px solid rgb(255 255 255 / 12%);
-  background: rgb(255 255 255 / 3%);
+  background: #0b1220;
   border-radius: 16px;
   padding: 20px;
   margin-top: 20px;
@@ -67,7 +67,7 @@
 .photos img { width: 220px; max-width: 100%; height: auto; border-radius: 10px; }
 .details { display: grid; grid-template-columns: minmax(120px, 180px) 1fr; gap: 8px 16px; font-size: 14px; }
 .details dt { color: rgb(255 255 255 / 65%); }
-.details dd { margin: 0; white-space: pre-wrap; }
+.details dd { margin: 0 0 4px; white-space: pre-wrap; }
 .main ul, .main ol { padding-left: 22px; line-height: 1.6; }
 @media (max-width: 640px) {
   .main { padding: 20px 12px 48px; }
