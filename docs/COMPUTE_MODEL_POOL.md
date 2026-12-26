@@ -40,11 +40,11 @@ Quantized linear projections and output-token scoring decode contiguous
 row tiles of at most 8 MiB of float32 weights instead of unpacking the
 entire matrix. Other tensors, activations, BLAS workspace and KV-cache
 allocations are not included in this tile limit; latency and total RAM
-have not been measured on a trained model. Q4_K and Q6_K decoding vectorize up
-to 256 superblocks per batch (256 KiB of decoded values), validating
-the entire requested packed span before allocating output. Synthetic
-CPU-only comparisons on 2048 superblocks matched the prior decoders
-exactly; these are not end-to-end inference benchmarks.
+have not been measured on a trained model. All four supported quantized formats decode in bounded NumPy batches:
+Q4_K/Q6_K up to 256 superblocks, Q4_0/Q8_0 up to 2048 blocks (256 KiB
+of decoded values per batch). The requested packed span is validated
+before allocating output. Synthetic CPU-only comparisons against prior
+decoders matched exactly; these are not end-to-end inference benchmarks.
 Each trained shard job pins the reported digest. An updated node checks its
 local Ollama manifest, hashes the selected GGUF before loading (cached by
 stable file identity), and rejects a changed model within a run. Before

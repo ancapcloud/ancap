@@ -526,47 +526,54 @@ def _load_tensor(np, raw, dims, kind):
     return packed
 
 
-def _dequant_q4_0(np, blob, offset, count):
-    block = 32
+Q32_BATCH_BLOCKS = 2048  # At most 256 KiB of decoded float32 values.
+
+
+def _q32_batches(blob_size, offset, count, kind):
+    if kind not in (2, 8):
+        raise ValueError("invalid Q4_0/Q8_0 kind")
+    if offset < 0 or count < 0 or offset > blob_size:
+        raise ValueError("invalid Q4_0/Q8_0 range")
+    block, size = _QUANT_LAYOUT[kind]
+    blocks = (count + block - 1) // block
+    if offset + blocks * size > blob_size:
+        raise ValueError("truncated Q4_0/Q8_0 weights")
+    return (
+        (start, min(Q32_BATCH_BLOCKS, blocks - start))
+        for start in range(0, blocks, Q32_BATCH_BLOCKS)
+    )
+
+
+def _dequant_q32(np, blob, offset, count, kind):
+    """Vectorized Q4_0/Q8_0 decode, with bounded temporary blocks."""
+    batches = _q32_batches(len(blob), offset, count, kind)
+    block, size = _QUANT_LAYOUT[kind]
     out = np.empty(count, dtype=np.float32)
-    pos = 0
-    cursor = offset
-    while pos < count:
-        scale = np.frombuffer(blob, dtype="<f2", count=1, offset=cursor)[0].astype(
-            np.float32
-        )
-        cursor += 2
-        packed = np.frombuffer(blob, dtype=np.uint8, count=16, offset=cursor)
-        cursor += 16
-        lo = (packed & 0x0F).astype(np.int8) - 8
-        hi = (packed >> 4).astype(np.int8) - 8
-        values = np.empty(block, dtype=np.float32)
-        values[:16] = lo
-        values[16:] = hi
-        take = min(block, count - pos)
-        out[pos : pos + take] = values[:take] * scale
-        pos += take
+    for start, nblocks in batches:
+        raw = np.frombuffer(
+            blob, dtype=np.uint8, count=nblocks * size, offset=offset + start * size
+        ).reshape(nblocks, size)
+        factors = raw[:, :2].copy().view("<f2").astype(np.float32)
+        packed = raw[:, 2:]
+        if kind == 2:
+            values = np.empty((nblocks, block), dtype=np.int8)
+            values[:, :16] = (packed & 15).astype(np.int8) - 8
+            values[:, 16:] = (packed >> 4).astype(np.int8) - 8
+        else:
+            values = packed.view(np.int8)
+        decoded = values * factors
+        first = start * block
+        take = min(nblocks * block, count - first)
+        out[first : first + take] = decoded.reshape(-1)[:take]
     return out
+
+
+def _dequant_q4_0(np, blob, offset, count):
+    return _dequant_q32(np, blob, offset, count, 2)
 
 
 def _dequant_q8_0(np, blob, offset, count):
-    block = 32
-    out = np.empty(count, dtype=np.float32)
-    pos = 0
-    cursor = offset
-    while pos < count:
-        scale = np.frombuffer(blob, dtype="<f2", count=1, offset=cursor)[0].astype(
-            np.float32
-        )
-        cursor += 2
-        values = np.frombuffer(blob, dtype=np.int8, count=block, offset=cursor).astype(
-            np.float32
-        )
-        cursor += block
-        take = min(block, count - pos)
-        out[pos : pos + take] = values[:take] * scale
-        pos += take
-    return out
+    return _dequant_q32(np, blob, offset, count, 8)
 
 
 Q4_K_BATCH_BLOCKS = 256
