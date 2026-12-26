@@ -569,37 +569,46 @@ def _dequant_q8_0(np, blob, offset, count):
     return out
 
 
+Q4_K_BATCH_BLOCKS = 256
+
+
+def _q4_k_batches(blob_size, offset, count):
+    if offset < 0 or count < 0 or offset > blob_size:
+        raise ValueError("invalid Q4_K range")
+    blocks = (count + 255) // 256
+    if offset + blocks * 144 > blob_size:
+        raise ValueError("truncated Q4_K weights")
+    return (
+        (start, min(Q4_K_BATCH_BLOCKS, blocks - start))
+        for start in range(0, blocks, Q4_K_BATCH_BLOCKS)
+    )
+
+
 def _dequant_q4_k(np, blob, offset, count):
-    qk = 256
+    """Decode bounded batches of GGML Q4_K superblocks, preserving row order."""
+    batches = _q4_k_batches(len(blob), offset, count)
     out = np.empty(count, dtype=np.float32)
-    pos = 0
-    cursor = offset
-    while pos < count:
-        d, dmin = np.frombuffer(blob, dtype="<f2", count=2, offset=cursor).astype(
-            np.float32
-        )
-        cursor += 4
-        scales = np.frombuffer(blob, dtype=np.uint8, count=12, offset=cursor)
-        cursor += 12
-        qs = np.frombuffer(blob, dtype=np.uint8, count=128, offset=cursor)
-        cursor += 128
-        decoded = np.empty(qk, dtype=np.float32)
-        is_ = 0
-        qs_off = 0
-        for j in range(0, qk, 64):
-            sc1, m1 = _q4_k_scale_min(scales, is_)
-            sc2, m2 = _q4_k_scale_min(scales, is_ + 1)
-            d1, min1 = d * sc1, dmin * m1
-            d2, min2 = d * sc2, dmin * m2
-            for l in range(32):
-                packed = int(qs[qs_off + l])
-                decoded[j + l] = d1 * (packed & 0x0F) - min1
-                decoded[j + 32 + l] = d2 * (packed >> 4) - min2
-            qs_off += 32
-            is_ += 2
-        take = min(qk, count - pos)
-        out[pos : pos + take] = decoded[:take]
-        pos += take
+    for start, nblocks in batches:
+        raw = np.frombuffer(
+            blob, dtype=np.uint8, count=nblocks * 144, offset=offset + start * 144
+        ).reshape(nblocks, 144)
+        factors = raw[:, :4].copy().view("<f2").astype(np.float32)
+        encoded = raw[:, 4:16]
+        scales = np.empty((nblocks, 8), dtype=np.uint8)
+        minima = np.empty_like(scales)
+        scales[:, :4] = encoded[:, :4] & 63
+        minima[:, :4] = encoded[:, 4:8] & 63
+        scales[:, 4:] = (encoded[:, 8:12] & 15) | ((encoded[:, :4] >> 6) << 4)
+        minima[:, 4:] = (encoded[:, 8:12] >> 4) | ((encoded[:, 4:8] >> 6) << 4)
+        packed = raw[:, 16:].reshape(nblocks, 4, 32)
+        quant = np.empty((nblocks, 8, 32), dtype=np.uint8)
+        quant[:, 0::2] = packed & 15
+        quant[:, 1::2] = packed >> 4
+        decoded = quant * (factors[:, 0, None, None] * scales[:, :, None])
+        decoded -= factors[:, 1, None, None] * minima[:, :, None]
+        first = start * 256
+        take = min(nblocks * 256, count - first)
+        out[first : first + take] = decoded.reshape(-1)[:take]
     return out
 
 
@@ -622,16 +631,6 @@ def _dequant_q6_k(np, blob, offset, count):
         quant = (groups | upper).reshape(256).astype(np.int16) - 32
         out[pos : pos + 256] = quant * (np.repeat(scales.astype(np.float32), 16) * factor)
     return out
-
-
-def _q4_k_scale_min(scales, index):
-    if index < 4:
-        return int(scales[index] & 63), int(scales[index + 4] & 63)
-    packed = int(scales[index + 4])
-    return (
-        (packed & 0x0F) | ((int(scales[index - 4]) >> 6) << 4),
-        (packed >> 4) | ((int(scales[index]) >> 6) << 4),
-    )
 
 
 def _qwen_spec(meta, model):
