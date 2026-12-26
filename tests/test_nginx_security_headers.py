@@ -74,7 +74,7 @@ def test_proxied_locations_readd_single_source_of_truth_security_headers():
         for header in expected_add_headers:
             assert header in block, f"missing `{header}` in proxied nginx location starting with: {snippet!r}"
         policy = (
-            'add_header Permissions-Policy "geolocation=(), microphone=(self), camera=()" always;'
+            "add_header Permissions-Policy $ancap_frontend_permissions always;"
             if snippet in frontend_snippets
             else 'add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;'
         )
@@ -95,3 +95,12 @@ def test_acp1_rpc_host_and_ancap_fallback_are_wired():
     assert '"service":"acp-rpc"' in config or '"service": "acp-rpc"' in config
     # Main site exposes the same RPC upstream when Host is ancap.cloud.
     assert config.count("proxy_pass http://acp-node:8545/rpc;") >= 2
+
+
+def test_frontend_geolocation_is_limited_to_paid_tasks():
+    config = _read_nginx_conf()
+    mapping = config.split("map $uri $ancap_frontend_permissions {", 1)[1].split("}", 1)[0]
+    assert [line.strip() for line in mapping.splitlines() if line.strip()] == [
+        'default "geolocation=(), microphone=(self), camera=()";',
+        '/paid-tasks "geolocation=(self), microphone=(self), camera=()";',
+    ]

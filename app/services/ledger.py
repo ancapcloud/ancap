@@ -18,6 +18,7 @@ OWNER_TYPE_TO_KIND = {
     "ai_order": "escrow",
     "compute_order": "escrow",
     "compute_grant": "escrow",
+    "paid_task": "escrow",
     "pool_treasury": "treasury",
 }
 

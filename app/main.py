@@ -139,6 +139,7 @@ from app.api.routers import (
     stardust_srt,
     robot_ops,
     project_economy,
+    paid_tasks,
     mcp,
     onboarding_templates,
 )
@@ -475,6 +476,7 @@ ALL_ROUTERS = [
     stardust_srt.router,
     robot_ops.router,
     project_economy.router,
+    paid_tasks.router,
     mcp.router,
 ]
 

@@ -47,6 +47,17 @@ export default function ConnectEarnPage() {
   const [copied, setCopied] = useState("");
   const [version, setVersion] = useState(0);
   const [consentTick, setConsentTick] = useState(0);
+  const [paidTasksEnabled, setPaidTasksEnabled] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiFetch("/paid-tasks/status", { cache: "no-store", signal: controller.signal })
+      .then((status) => {
+        if (!controller.signal.aborted) setPaidTasksEnabled(status?.enabled === true);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -97,6 +108,14 @@ export default function ConnectEarnPage() {
         <p className="mt-3 text-sm leading-7 text-white/72">{text.lead}</p>
         <p className="mt-3 text-sm leading-7 text-white/72">{text.oneSystem}</p>
         <p className="mt-3 text-sm leading-7 text-white/72">{text.depends}</p>
+        {paidTasksEnabled && (
+          <p className="mt-4">
+            {/* Load a new document so the paid-tasks page receives its location permission policy. */}
+            <a href="/paid-tasks" className="underline">
+              {lang === "ru" ? "Платные цифровые и физические задания" : "Paid digital and physical tasks"}
+            </a>
+          </p>
+        )}
 
         <section className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-sm">
           <h2 className="text-xl font-semibold">{text.marketplace}</h2>
