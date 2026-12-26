@@ -210,3 +210,82 @@ def test_shard_releases_failed_partial_cache_and_checks_row_bound(monkeypatch):
     with pytest.raises(ValueError, match="synthetic compute failure"):
         shard.run_job(_tiny_job())
     assert shard.RUNS == {}
+
+
+def test_packed_cache_evicts_before_loading_another_range(tmp_path, monkeypatch):
+    blob = tmp_path / "weights.gguf"
+    blob.write_bytes(b"mock-model")
+    identity = shard._file_identity(blob)
+    monkeypatch.setattr(shard, "QWEN_CACHE", {})
+    calls = []
+
+    def load(model, start, end, *, path):
+        assert path == blob and shard.QWEN_CACHE == {}
+        calls.append((model, start, end))
+        if end == 4:
+            raise ValueError("synthetic load failure")
+        return {}, {"range": (start, end)}, {}
+
+    monkeypatch.setattr(shard, "_load_qwen", load)
+    first = shard._qwen_state("qwen2.5:3b", 0, 1, path=blob, identity=identity)
+    assert shard._qwen_state("qwen2.5:3b", 0, 1, path=blob, identity=identity) is first
+    second = shard._qwen_state("qwen2.5:3b", 1, 2, path=blob, identity=identity)
+    assert second is not first and len(shard.QWEN_CACHE) == 1
+    assert calls == [("qwen2.5:3b", 0, 1), ("qwen2.5:3b", 1, 2)]
+    with pytest.raises(ValueError, match="synthetic load failure"):
+        shard._qwen_state("qwen2.5:3b", 2, 4, path=blob, identity=identity)
+    assert shard.QWEN_CACHE == {}
+
+
+def test_packed_cache_released_after_finish_expiry_limit_or_failure(tmp_path, monkeypatch):
+    blob = tmp_path / "weights.gguf"
+    blob.write_bytes(b"mock-model")
+    identity = shard._file_identity(blob)
+    digest = "sha256:" + "a" * 64
+    monkeypatch.setattr(shard, "QWEN_CACHE", {})
+    monkeypatch.setattr(shard, "RUNS", {})
+    monkeypatch.setattr(shard, "ready", lambda _model: True)
+    clock = [100.0]
+    monkeypatch.setattr(shard.time, "monotonic", lambda: clock[0])
+    loads = []
+
+    def load(model, start, end, *, path):
+        assert path == blob
+        loads.append((model, start, end))
+        return {}, {}, {}
+
+    def synthetic_run(job, state):
+        model, start, end = job["model"], job["layer_start"], job["layer_end"]
+        state["model_binding"] = (model, start, end, digest, identity)
+        shard._qwen_state(model, start, end, path=blob, identity=identity)
+        if job.get("fail"):
+            raise ValueError("synthetic compute failure")
+        return {"activation": shard.encode_activation([[0.0] * 8]), "done": False}
+
+    monkeypatch.setattr(shard, "_load_qwen", load)
+    monkeypatch.setattr(shard, "_run_qwen", synthetic_run)
+
+    def job(run, **changes):
+        return _tiny_job(run, **{"model": "qwen2.5:3b", "model_digest": digest, **changes})
+
+    shard.run_job(job("a"))
+    shard.run_job(job("b"))
+    assert len(shard.QWEN_CACHE) == 1 and len(loads) == 1
+    shard.run_job(job("a", phase="finish"))
+    assert len(shard.QWEN_CACHE) == 1  # b still needs the range
+    shard.run_job(job("b", phase="decode", step=1, token=1))
+    assert len(loads) == 1
+    shard.run_job(job("b", phase="decode", step=2, token=1))
+    assert shard.QWEN_CACHE == {}  # no remaining generation step
+    shard.run_job(job("b", phase="finish"))
+    shard.run_job(job("c"))
+    assert len(loads) == 2
+    clock[0] += shard.SHARD_RUN_IDLE_SECONDS
+    shard.expire_runs()
+    assert shard.RUNS == {} and shard.QWEN_CACHE == {}
+    with pytest.raises(ValueError, match="synthetic compute failure"):
+        shard.run_job(job("d", fail=True))
+    assert shard.RUNS == {} and shard.QWEN_CACHE == {}
+    shard.run_job(job("e"))
+    shard.run_job(job("e", phase="finish"))
+    assert shard.RUNS == {} and shard.QWEN_CACHE == {}

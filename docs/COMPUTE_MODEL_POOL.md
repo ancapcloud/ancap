@@ -31,7 +31,11 @@ bindings, allow at most two active local shard runs and 48 generation steps
 per run, and bound incoming prefill to 128 rows (decode to one). Failed
 computation discards its KV state; finish releases it and idle provider
 polls expire abandoned state after ten minutes without a successful step.
-The limit is on KV runs, not a byte-accurate bound on all model memory.
+The serialized worker retains at most one packed model/range cache,
+evicts it before loading a different assignment, and releases it when no
+active run needs another step with those exact weights. Interleaved
+assignments or fresh runs may therefore reload weights. These are cache
+lifetime/count limits, not a byte-accurate bound on peak process memory.
 Each trained shard job pins the reported digest. An updated node checks its
 local Ollama manifest, hashes the selected GGUF before loading (cached by
 stable file identity), and rejects a changed model within a run. A local
