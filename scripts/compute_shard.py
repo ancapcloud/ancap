@@ -43,7 +43,9 @@ def expire_runs():
                 # The next step can reload verified weights. Preserve sequence and KV.
                 QWEN_CACHE.clear()
         except (ImportError, OSError):
-            pass
+            # On systems without a memory probe, evict reloadable weights.
+            # Sequence state remains separate and follows the normal expiry path.
+            QWEN_CACHE.clear()
     for key, state in list(RUNS.items()):
         if now - state["last_activity"] >= SHARD_RUN_IDLE_SECONDS:
             RUNS.pop(key, None)

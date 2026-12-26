@@ -22,7 +22,8 @@ class RolloutTests(unittest.TestCase):
     def test_chat_subset(self):
         body = dict(model="ancap-auto", messages=[{"role":"user", "content":"hello"}])
         self.assertEqual(ChatCompletionRequest(**body).messages[0].content, "hello")
-        for extra in ({"stream":True}, {"model":"unknown"}, {"tools":[]}, {"messages":[]}):
+        self.assertTrue(ChatCompletionRequest(**body, stream=True).stream)
+        for extra in ({"stream":"true"}, {"model":"unknown"}, {"tools":[]}, {"messages":[]}):
             with self.assertRaises(ValidationError):
                 ChatCompletionRequest(**(body | extra))
 
@@ -63,3 +64,13 @@ class RolloutTests(unittest.TestCase):
         self.assertEqual(Metrics(**common, **gpu).vram_free_mb, 3000)
         with self.assertRaises(ValidationError):
             Metrics(**common, vram_free_mb=1)
+
+    def test_metrics_expire(self):
+        from collections import deque
+        from app.services import compute_reporting as report
+        with patch.object(report, "_recent", deque(maxlen=256)):
+            with patch.object(report, "monotonic", return_value=1000):
+                report.record_run(4, 2, 0.5)
+                self.assertEqual(report.recent_runs()["steps_per_second"], 2)
+            with patch.object(report, "monotonic", return_value=1301):
+                self.assertIsNone(report.recent_runs()["steps_per_second"])

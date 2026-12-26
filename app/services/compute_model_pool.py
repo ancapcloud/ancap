@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 from datetime import timedelta
+from time import monotonic
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -258,6 +259,9 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
     text = None
     done = False
     width = None
+    started = monotonic()
+    completed_steps = 0
+    first_step = None
     try:
         for phase in ("prefill", "decode"):
             steps = 1 if phase == "prefill" else max(0, max_tokens - 1)
@@ -300,6 +304,9 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                             if failed is not None:
                                 failed.append(shard["node"])
                             return None
+                        completed_steps += 1
+                        if first_step is None:
+                            first_step = monotonic() - started
                         piece = answer.strip()
                         if piece and piece not in ("shard", "done"):
                             text = piece if phase == "prefill" else answer
@@ -320,6 +327,9 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                         row_count, width = rows, cols
                 if phase == "prefill":
                     break
+        if text and exchange is None:
+            from app.services.compute_reporting import record_run
+            record_run(completed_steps, monotonic() - started, first_step)
         return text or None
     finally:
         for shard in shards:

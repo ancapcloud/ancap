@@ -272,7 +272,7 @@ async def public_snapshot(s, *, extended=False):
 async def report(session):
     from sqlalchemy import Numeric, cast, distinct
     from app.db.models import ComputeGrant, ComputeJob
-    from app.services.compute_reporting import grant_totals, totals
+    from app.services.compute_reporting import grant_totals, totals, recent_runs
     from app.services.compute_model_shard import MODEL_LAYERS
     from app.services.compute_model_pool import ram_need
 
@@ -293,6 +293,7 @@ async def report(session):
                                     .where(ComputeJob.status == "verified"))
     return {
         "as_of": orders.now(),
+        "shards": recent_runs(),
         "capacity": await public_snapshot(session, extended=True),
         "orders": totals(*row),
         "verified_samples": verified,

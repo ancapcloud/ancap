@@ -1,5 +1,6 @@
 "use client";
 
+import {Offer} from "./Offer";
 import Link from "next/link";
 import {useEffect, useState} from "react";
 import {useAuth} from "@/components/AuthProvider";
@@ -8,6 +9,7 @@ import {apiFetch} from "@/lib/api";
 
 type Report = {
   as_of: string;
+  shards?:{runs:number;steps_per_second:number|null;mean_first_step_ms:number|null};
   capacity: {phones:number; vram_mb:number|null; vram_reporting_nodes:number; online:number; idle:number; cpu_threads:number; gpus:number; free_ram_mb:number; models:string[]};
   orders: {paid:number; customers:number; provider_acp:string; fees_acp:string; refunded:number; failed:number; paid_pct:number|null};
   verified_samples:number;
@@ -42,7 +44,7 @@ function MyCompute(){
     <h2 className="text-xl font-semibold">{ru?"Предложения при открытии страницы":"Offers at page load"}</h2>
     {error&&<p role="alert">{ru?"Не удалось получить данные":"Could not load data"}</p>}
     {offers&&Object.entries(offers.offers).map(([name,count])=>
-      <p className="break-all" key={name}>{name} · {count} · {ru?"от":"from"} €{offers.min_eur[name]}</p>)}
+      <Offer key={name} name={name} count={count} ru={ru} price={offers.min_eur[name]}/>)}
     {offers&&!Object.keys(offers.offers).length&&<p>{ru?"Нет доступных предложений":"No offers available"}</p>}
     {nodes.length>0&&<h2 className="text-xl font-semibold">{ru?"Мои узлы · оплачено / возвраты / ошибки":"My nodes · paid / refunded / failed"}</h2>}
     {nodes.map((node,index)=><p key={index}>{node.name} · {node.paid} / {node.refunded} / {node.failed} · {node.paid_pct}% {ru?"оплачено":"paid"}</p>)}
@@ -88,6 +90,10 @@ export default function NetworkPage(){
       <Metrics rows={[[t("Онлайн","Online"),c.online],[t("Свободны","Idle"),c.idle],["CPU threads",c.cpu_threads],["GPU",c.gpus],
         [t("Телефоны онлайн","Phones online"),c.phones],
         ["VRAM · "+c.vram_reporting_nodes+" "+t("узл.","nodes"),c.vram_mb==null?"—":c.vram_mb+" MB"],["RAM",c.free_ram_mb+" MB"],[t("Проверено тестов без выплат","Verified unpaid samples"),data.verified_samples]]}/>
+      {data.shards&&<>
+        <h2 className="text-xl font-semibold">{t("Распределённые ответы · этот процесс API за 5 минут","Sharded replies · this API process over 5 minutes")}</h2>
+        <Metrics rows={[[t("Ответы","Replies"),data.shards.runs],[t("Шагов в секунду","Steps per second"),data.shards.steps_per_second??"—"],[t("Первый шаг в среднем, мс","Mean first step, ms"),data.shards.mean_first_step_ms??"—"]]}/>
+      </>}
       <h2 className="text-xl font-semibold">{t("Прямые заказы за всё время","All-time direct orders")}</h2>
       <Metrics rows={[[t("Оплачено","Paid"),o.paid],[t("Покупатели","Paying buyers"),o.customers],[t("Возвраты","Refunded"),o.refunded],[t("Ошибки","Failed"),o.failed],[t("Доля оплат среди завершённых","Paid share of terminal orders"),o.paid_pct==null?"—":o.paid_pct+"%"],[t("Поставщикам","Provider payouts"),o.provider_acp+" ACP"],[t("Комиссии","Platform fees"),o.fees_acp+" ACP"]]}/>
       <h2 className="text-xl font-semibold" id="grants">{t("Гранты · общие суммы","Grants · totals")}</h2>
