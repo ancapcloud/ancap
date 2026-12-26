@@ -130,7 +130,7 @@ async def busy(node) -> bool:
     try:
         async with broker() as r:
             return bool(await r.exists(*keys))
-    except (RedisError, TimeoutError):
+    except (RedisError, TimeoutError, OSError, ValueError):
         # Do not start optional work when provider activity cannot be checked.
         log.warning("pc_provider activity check failed node=%s", node.id)
         return True

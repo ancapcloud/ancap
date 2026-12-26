@@ -3,12 +3,9 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
 
-import redis
-
 import pytest
 
 from app.api.deps import require_platform_admin
-from app.config import get_settings
 from app.main import app
 from app.services import pc_provider, splice_biology
 from app.services.compute_splice import GRANT_ID
@@ -96,6 +93,31 @@ def node(client, *, models=True, cpu=5, db_cursor=None):
         result["owner_id"] = str(db_cursor.fetchone()[0])
         db_cursor.connection.commit()
     return result
+
+
+@pytest.fixture(autouse=True)
+def provider_broker(monkeypatch):
+    """In-memory provider reservations; backend CI does not run Redis."""
+
+    class Broker:
+        def __init__(self):
+            self.values = {}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def set(self, key, value, ex=None):
+            self.values[key] = value
+
+        async def exists(self, *keys):
+            return sum(key in self.values for key in keys)
+
+    broker = Broker()
+    monkeypatch.setattr(pc_provider, "broker", lambda: broker)
+    return broker
 
 
 @pytest.fixture
@@ -507,29 +529,40 @@ def test_thin_reserve_records_no_suitable_node(client, admin, db_cursor):
 
 @pytest.mark.parametrize("model", [pc_provider.MODEL, pc_provider.CPU_MODEL])
 def test_provider_requests_exclude_busy_nodes(
-    client, admin, db_cursor, fleet, model
+    client, admin, db_cursor, fleet, model, provider_broker
 ):
     busy = node(client, db_cursor=db_cursor)
     later = node(client, db_cursor=db_cursor)
-    broker = redis.Redis.from_url(get_settings().redis_url, decode_responses=True)
+    broker = provider_broker
 
     def key(n):
         return pc_provider.Worker(n["id"], n["owner_id"], model).key
 
-    try:
-        broker.set(key(busy), str(uuid4()), ex=60)
-        run = client.post(BASE + "/runs", headers=admin).json()
-        assert [a["node_id"] for a in run["attempts"]] == [later["id"]]
+    broker.set(key(busy), str(uuid4()), ex=60)
+    run = client.post(BASE + "/runs", headers=admin).json()
+    assert [a["node_id"] for a in run["attempts"]] == [later["id"]]
 
-        # A customer request can arrive after the grant task was queued.
-        broker.set(key(later), str(uuid4()), ex=60)
-        work = client.post(later["path"] + "/work", headers=later["headers"])
-        assert work.status_code == 200, work.text
-        assert not work.json() or work.json().get("text") != splice_biology.PROMPT
-        saved = client.get(BASE, headers=admin).json()["runs"]
-        saved_run = next(r for r in saved if r["id"] == run["id"])
-        assert saved_run["attempts"][0]["status"] == "cancelled"
-        assert saved_run["attempts"][0]["answer"] is None
-    finally:
-        broker.delete(key(busy), key(later))
-        broker.close()
+    # A customer request can arrive after the grant task was queued.
+    broker.set(key(later), str(uuid4()), ex=60)
+    work = client.post(later["path"] + "/work", headers=later["headers"])
+    assert work.status_code == 200, work.text
+    assert not work.json() or work.json().get("text") != splice_biology.PROMPT
+    saved = client.get(BASE, headers=admin).json()["runs"]
+    saved_run = next(r for r in saved if r["id"] == run["id"])
+    assert saved_run["attempts"][0]["status"] == "cancelled"
+    assert saved_run["attempts"][0]["answer"] is None
+
+
+def test_unavailable_provider_state_prevents_assignment(
+    client, admin, db_cursor, fleet, monkeypatch
+):
+    node(client, db_cursor=db_cursor)
+
+    def unavailable():
+        raise ValueError("Redis is not configured")
+
+    monkeypatch.setattr(pc_provider, "broker", unavailable)
+    response = client.post(BASE + "/runs", headers=admin)
+    assert response.status_code == 201, response.text
+    assert response.json()["status"] == "no_suitable_node"
+    assert response.json()["attempts"] == []
