@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $zone = [TimeZoneInfo]::FindSystemTimeZoneById('W. Europe Standard Time')
 $now = [TimeZoneInfo]::ConvertTimeFromUtc([datetime]::UtcNow, $zone)
 $end = $now.Date.AddHours(8)
-if ($now -lt $end) { $end = $end.AddDays(-1) }
+if ($now -lt $end.AddMinutes(30)) { return }
 $utc = [TimeZoneInfo]::ConvertTimeToUtc($end, $zone)
 $folder = Join-Path $env:LOCALAPPDATA 'ANCAP\news'
 $mutex = New-Object System.Threading.Mutex($false, 'Local\ANCAPDailyNews')

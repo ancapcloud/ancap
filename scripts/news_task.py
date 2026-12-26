@@ -3,6 +3,8 @@ import json
 import os
 import subprocess
 import sys
+import time
+import re
 import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -57,6 +59,40 @@ def telegram(token, text):
         raise RuntimeError("Check Telegram delivery before retrying") from None
 
 
+def fingerprints(row):
+    title = frozenset(re.findall(r"\w+", row["title"].casefold()))
+    links = set()
+    for url in row["sources"]:
+        p = urlsplit(url)
+        links.add((p.hostname.removeprefix("www."), p.path.rstrip("/")))
+    return title, links
+
+
+def repeated(row, history):
+    words, links = fingerprints(row)
+    return any(links & old_links or
+               len(words & old) >= .8 * len(words | old)
+               for old, old_links in history)
+
+
+def previous(state):
+    history = []
+    for path in state.parent.glob("????-??-??/edition.json"):
+        if path.parent.name < state.name:
+            history.extend(fingerprints(r) for r in json.loads(path.read_bytes()))
+    return history
+
+
+def reserve_slot(state, channel):
+    # Shared across editions, guarded by the publisher's process mutex.
+    marker = state.parent / (channel + ".slot")
+    slot = int(time.time() // 1800)
+    if marker.exists() and int(marker.read_text()) >= slot:
+        return False
+    marker.write_text(str(slot))
+    return True
+
+
 def main():
     day, end, folder = sys.argv[1:]
     state = Path(folder) / day
@@ -72,6 +108,13 @@ def main():
         with frozen.open("xb") as file:
             file.write(raw)
     rows = rank(json.loads(frozen.read_bytes()), datetime.fromisoformat(end))
+    history = previous(state)
+    blocked = set()
+    for i, row in enumerate(rows):
+        if repeated(row, history):
+            blocked.add(i)
+        else:
+            history.append(fingerprints(row))
     load_env(ROOT / ".env.telegram")
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     if not token:
@@ -82,17 +125,24 @@ def main():
             if not receipt.read_text().strip():
                 raise RuntimeError("Unconfirmed delivery: " + receipt.name)
             continue
+        if i in blocked:
+            continue
+        if not reserve_slot(state, "telegram"):
+            break
         text = f'{i+1}/10 · {row["topic"].upper()} · {day}\n{row["title"]}\n\n{row["summary"]}\n\nSource: {row["sources"][0]}'
         with receipt.open("x") as file:
             file.write(telegram(token, text))
-        import time
-        time.sleep(3.2)
+        break
     for i, row in enumerate(rows[:3]):
         receipt = state / f"moltbook-{i}.txt"
         if receipt.exists():
             if not receipt.read_text().strip():
                 raise RuntimeError("Unconfirmed delivery: " + receipt.name)
             continue
+        if i in blocked:
+            continue
+        if not reserve_slot(state, "moltbook"):
+            break
         subprocess.run(["powershell.exe", "-NoProfile", "-File",
                         str(ROOT / "scripts" / "news-moltbook.ps1"), str(receipt)],
                        input=json.dumps(row).encode("ascii"), check=True)
