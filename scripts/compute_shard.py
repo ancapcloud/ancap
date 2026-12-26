@@ -581,10 +581,11 @@ def _qwen_spec(meta, model):
     width = integer("embedding_length")
     heads = integer("attention.head_count")
     kv_heads = integer("attention.head_count_kv")
+    ff_width = integer("feed_forward_length")
     if layers != layer_count(model):
         raise ValueError("shard model layer count mismatch")
     if (
-        width > 4096 or heads > 64 or kv_heads > heads
+        width > 4096 or ff_width > 65536 or heads > 64 or kv_heads > heads
         or width % heads or heads % kv_heads or (width // heads) % 2
     ):
         raise ValueError("unsupported shard attention dimensions")
@@ -609,6 +610,7 @@ def _qwen_spec(meta, model):
     return {
         "layers": layers, "width": width, "heads": heads, "kv_heads": kv_heads,
         "eps": eps, "theta": theta, "eos": eos, "bos": bos,
+        "ff_width": ff_width, "vocab": len(tokens),
     }
 
 
@@ -789,6 +791,44 @@ def _detokenize(meta, token):
         return raw.replace("Ġ", " ").replace("▁", " ")
 
 
+def _validate_qwen_tensors(tensors, spec, start, end):
+    """Check assigned tensors without unpacking quantized matrices.
+
+    GGUF dimensions are reversed by the reader into (out, in) matrices.
+    Require that layout explicitly: a transposed square matrix is otherwise
+    indistinguishable by shape. Biases and a tied output head may be absent.
+    """
+    width = spec["width"]
+    kv_width = spec["kv_heads"] * (width // spec["heads"])
+    ff = spec["ff_width"]
+    vocab = spec["vocab"]
+
+    def check(name, shape, optional=False):
+        if name not in tensors:
+            if optional:
+                return
+            raise ValueError(f"missing shard tensor: {name}")
+        if tuple(tensors[name].shape) != shape:
+            raise ValueError(f"invalid shard tensor shape: {name}")
+
+    if start == 0 or end == spec["layers"]:
+        check("token_embd.weight", (vocab, width))
+    if end == spec["layers"]:
+        check("output_norm.weight", (width,))
+        check("output.weight", (vocab, width), optional=True)
+    for layer in range(start, end):
+        prefix = f"blk.{layer}."
+        for name in ("attn_norm.weight", "ffn_norm.weight"):
+            check(prefix + name, (width,))
+        for name, out_size in (("attn_q", width), ("attn_k", kv_width), ("attn_v", kv_width)):
+            check(prefix + name + ".weight", (out_size, width))
+            check(prefix + name + ".bias", (out_size,), optional=True)
+        check(prefix + "attn_output.weight", (width, width))
+        check(prefix + "ffn_gate.weight", (ff, width))
+        check(prefix + "ffn_up.weight", (ff, width))
+        check(prefix + "ffn_down.weight", (width, ff))
+
+
 def _load_qwen(model, layer_start=0, layer_end=None, *, path=None):
     path = path if path is not None else find_gguf(model)
     if path is None:
@@ -803,6 +843,7 @@ def _load_qwen(model, layer_start=0, layer_end=None, *, path=None):
         path,
         keep=lambda name: _needed_tensor(name, start, end, spec["layers"]),
     )
+    _validate_qwen_tensors(tensors, spec, start, end)
     return meta, tensors, spec
 
 
@@ -909,7 +950,7 @@ def _run_qwen(job, state):
         rows = _qwen_block(np, rows, tensors, layer, spec, caches.setdefault(layer, {}))
     if end == spec["layers"]:
         hidden = _np_rmsnorm(
-            np, rows, tensors.get("output_norm.weight", np.ones(spec["width"], dtype=np.float32)), spec["eps"]
+            np, rows, tensors["output_norm.weight"], spec["eps"]
         )
         token = _next_token(np, hidden, tensors.get("output.weight", embed), spec["width"])
         piece = _detokenize(meta, token)

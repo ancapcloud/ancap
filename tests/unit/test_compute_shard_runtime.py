@@ -1,6 +1,7 @@
 """Shard runtime keeps tokenizer pieces and loads only assigned tensors."""
 
 import struct
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -295,7 +296,8 @@ def _qwen_metadata(**changes):
     return {
         "general.architecture": "qwen2", "qwen2.block_count": 36,
         "qwen2.embedding_length": 2048, "qwen2.attention.head_count": 16,
-        "qwen2.attention.head_count_kv": 2, "qwen2.attention.layer_norm_rms_epsilon": 1e-6,
+        "qwen2.attention.head_count_kv": 2, "qwen2.feed_forward_length": 11008,
+        "qwen2.attention.layer_norm_rms_epsilon": 1e-6,
         "qwen2.rope.freq_base": 1_000_000.0, "tokenizer.ggml.tokens": ["a", "b", "eos"],
         "tokenizer.ggml.eos_token_id": 2, **changes,
     }
@@ -314,7 +316,7 @@ def test_qwen_model_metadata_must_match_supported_layer_plan():
     with pytest.raises(ValueError, match="architecture"):
         shard._qwen_spec(meta, "unknown:3b")
     for key in ("general.architecture", "qwen2.block_count", "qwen2.embedding_length",
-                "qwen2.attention.head_count", "qwen2.attention.head_count_kv",
+                "qwen2.attention.head_count", "qwen2.attention.head_count_kv", "qwen2.feed_forward_length",
                 "qwen2.attention.layer_norm_rms_epsilon", "qwen2.rope.freq_base",
                 "tokenizer.ggml.tokens", "tokenizer.ggml.eos_token_id"):
         with pytest.raises(ValueError):
@@ -325,6 +327,7 @@ def test_qwen_rejects_bad_geometry_settings_and_token_ids():
     for changes in (
         {"general.architecture": "llama"}, {"qwen2.block_count": "36"},
         {"qwen2.embedding_length": True}, {"qwen2.embedding_length": 8192},
+        {"qwen2.feed_forward_length": 0}, {"qwen2.feed_forward_length": 65537},
         {"qwen2.embedding_length": 2047}, {"qwen2.embedding_length": 16},
         {"qwen2.attention.head_count": 0}, {"qwen2.attention.head_count": 3},
         {"qwen2.attention.head_count_kv": 3}, {"qwen2.attention.head_count_kv": 32},
@@ -346,7 +349,8 @@ def test_invalid_metadata_or_range_fails_before_weight_loading(tmp_path, monkeyp
     def read(path, keep):
         assert path == blob
         calls.append(keep("blk.0.attn_norm.weight"))
-        return meta, {}
+        tensors = _qwen_tensor_shapes(meta, 0, 1)
+        return meta, {name: tensor for name, tensor in tensors.items() if keep(name)}
 
     monkeypatch.setattr(shard, "_read_gguf", read)
     with pytest.raises(ValueError, match="layer count"):
@@ -361,3 +365,73 @@ def test_invalid_metadata_or_range_fails_before_weight_loading(tmp_path, monkeyp
     calls.clear()
     assert shard._load_qwen("qwen2.5:3b", 0, 1, path=blob)[2]["layers"] == 36
     assert calls == [False, True]
+
+def _qwen_tensor_shapes(meta, start, end):
+    width = meta["qwen2.embedding_length"]
+    kv = width // meta["qwen2.attention.head_count"] * meta["qwen2.attention.head_count_kv"]
+    ff = meta["qwen2.feed_forward_length"]
+    vocab = len(meta["tokenizer.ggml.tokens"])
+    shapes = {}
+    if start == 0 or end == meta["qwen2.block_count"]:
+        shapes["token_embd.weight"] = (vocab, width)
+    if end == meta["qwen2.block_count"]:
+        shapes["output_norm.weight"] = (width,)
+    for layer in range(start, end):
+        prefix = f"blk.{layer}."
+        shapes.update({prefix + name: shape for name, shape in {
+            "attn_norm.weight": (width,), "ffn_norm.weight": (width,),
+            "attn_q.weight": (width, width), "attn_k.weight": (kv, width),
+            "attn_v.weight": (kv, width), "attn_output.weight": (width, width),
+            "ffn_gate.weight": (ff, width), "ffn_up.weight": (ff, width),
+            "ffn_down.weight": (width, ff),
+        }.items()})
+    return {name: SimpleNamespace(shape=shape) for name, shape in shapes.items()}
+
+
+def test_qwen_load_rejects_missing_or_misshaped_assigned_tensors(tmp_path, monkeypatch):
+    meta = _qwen_metadata()
+    blob = tmp_path / "model.gguf"
+    original = _qwen_tensor_shapes(meta, 0, 1)
+    tensors = dict(original)
+
+    def read(_path, keep):
+        return meta, {name: tensor for name, tensor in tensors.items() if keep(name)}
+
+    monkeypatch.setattr(shard, "_read_gguf", read)
+    assert shard._load_qwen("qwen2.5:3b", 0, 1, path=blob)[1] == original
+    for name in original:
+        tensors = dict(original)
+        del tensors[name]
+        with pytest.raises(ValueError, match="missing shard tensor"):
+            shard._load_qwen("qwen2.5:3b", 0, 1, path=blob)
+        tensors = dict(original)
+        tensors[name] = SimpleNamespace(shape=(1,))
+        with pytest.raises(ValueError, match="invalid shard tensor shape"):
+            shard._load_qwen("qwen2.5:3b", 0, 1, path=blob)
+    tensors = dict(original)
+    tensors["blk.0.attn_k.bias"] = SimpleNamespace(shape=(1,))
+    with pytest.raises(ValueError, match="invalid shard tensor shape"):
+        shard._load_qwen("qwen2.5:3b", 0, 1, path=blob)
+
+
+def test_qwen_middle_and_terminal_ranges_require_correct_own_weights(tmp_path, monkeypatch):
+    meta = _qwen_metadata()
+    blob = tmp_path / "model.gguf"
+    tensors = _qwen_tensor_shapes(meta, 1, 2)
+
+    def read(_path, keep):
+        return meta, {name: tensor for name, tensor in tensors.items() if keep(name)}
+
+    monkeypatch.setattr(shard, "_read_gguf", read)
+    assert shard._load_qwen("qwen2.5:3b", 1, 2, path=blob)[1] == tensors
+    tensors = _qwen_tensor_shapes(meta, 35, 36)
+    assert shard._load_qwen("qwen2.5:3b", 35, 36, path=blob)[1] == tensors
+    tensors["output.weight"] = SimpleNamespace(shape=(3, 2048))
+    assert "output.weight" in shard._load_qwen("qwen2.5:3b", 35, 36, path=blob)[1]
+    tensors["output.weight"] = SimpleNamespace(shape=(4, 2048))
+    with pytest.raises(ValueError, match="invalid shard tensor shape"):
+        shard._load_qwen("qwen2.5:3b", 35, 36, path=blob)
+    del tensors["output.weight"]
+    del tensors["output_norm.weight"]
+    with pytest.raises(ValueError, match="missing shard tensor"):
+        shard._load_qwen("qwen2.5:3b", 35, 36, path=blob)

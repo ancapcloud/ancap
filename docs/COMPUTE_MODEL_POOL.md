@@ -41,7 +41,11 @@ local Ollama manifest, hashes the selected GGUF before loading (cached by
 stable file identity), and rejects a changed model within a run. Before
 loading layer tensors it also checks the actual Qwen2 GGUF architecture,
 layer count against the coordinator plan, bounded attention geometry and
-required numerical/tokenizer metadata; missing values are not invented. A
+required numerical/tokenizer metadata; missing values are not invented.
+The loaded assigned layer tensors must have the declared matrix/vector
+shapes (including feed-forward width and vocabulary size), without unpacking
+quantized matrices for this check. Output normalization is required; the
+output head may use the tied embedding weights if absent. A
 matching digest and these structural checks still do not establish numerical
 accuracy or real multi-device performance. A local
 arbitrary GGUF override is not a distributed identity. These checks are
