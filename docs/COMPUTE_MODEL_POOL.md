@@ -36,6 +36,11 @@ evicts it before loading a different assignment, and releases it when no
 active run needs another step with those exact weights. Interleaved
 assignments or fresh runs may therefore reload weights. These are cache
 lifetime/count limits, not a byte-accurate bound on peak process memory.
+Quantized linear projections and output-token scoring decode contiguous
+row tiles of at most 8 MiB of float32 weights instead of unpacking the
+entire matrix. Other tensors, activations, BLAS workspace and KV-cache
+allocations are not included in this tile limit; latency and total RAM
+have not been measured on a trained model.
 Each trained shard job pins the reported digest. An updated node checks its
 local Ollama manifest, hashes the selected GGUF before loading (cached by
 stable file identity), and rejects a changed model within a run. Before
