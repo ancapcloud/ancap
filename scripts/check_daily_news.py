@@ -33,17 +33,18 @@ class TestNews(unittest.TestCase):
             (state / "edition.json").write_text(json.dumps(self.rows))
             def send(args, **kw):
                 Path(args[-1]).write_text("ok")
-            with patch.object(sys, "argv", ["task", day, self.end.isoformat(), folder]), \
+            with patch.object(sys, "argv", ["task", day, self.end.isoformat(), folder, "0"]), \
                     patch.dict(os.environ, TELEGRAM_BOT_TOKEN="test"), \
                     patch.object(task, "load_env"), patch.object(task.time, "time") as clock, \
                     patch.object(task, "telegram", return_value="1") as tg, \
                     patch("subprocess.run", side_effect=send) as mb:
-                for i in range(12):
+                for i in range(48):
+                    sys.argv[-1] = str(i)
                     clock.return_value = i * 1800
                     task.main()
                     task.main()
                     self.assertEqual(tg.call_count, min(i + 1, 10))
-                    self.assertEqual(mb.call_count, min(i + 1, 3))
+                    self.assertEqual(mb.call_count, i // 16 + 1)
                 self.assertEqual((tg.call_count, mb.call_count), (10, 3))
 
     def test_history(self):

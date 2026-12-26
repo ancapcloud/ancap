@@ -94,7 +94,10 @@ def reserve_slot(state, channel):
 
 
 def main():
-    day, end, folder = sys.argv[1:]
+    day, end, folder, tick = sys.argv[1:]
+    slot = int(tick)
+    if not (0 <= slot < 10 or slot in (16, 32)):
+        return
     state = Path(folder) / day
     state.mkdir(parents=True, exist_ok=True)
     frozen = state / "edition.json"
@@ -119,7 +122,7 @@ def main():
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     if not token:
         raise RuntimeError("Missing Telegram configuration")
-    for i, row in enumerate(rows):
+    for i, row in enumerate(rows if slot < 10 else []):
         receipt = state / f"telegram-{i}.txt"
         if receipt.exists():
             if not receipt.read_text().strip():
@@ -133,7 +136,11 @@ def main():
         with receipt.open("x") as file:
             file.write(telegram(token, text))
         break
+    if slot not in (0, 16, 32):
+        return
     for i, row in enumerate(rows[:3]):
+        if i != slot // 16:
+            continue
         receipt = state / f"moltbook-{i}.txt"
         if receipt.exists():
             if not receipt.read_text().strip():
