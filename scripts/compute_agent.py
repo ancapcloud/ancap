@@ -5,6 +5,7 @@ system. Run with python -m scripts.compute_agent.
 """
 
 from functools import lru_cache
+import asyncio
 import json
 import os
 import subprocess
@@ -16,7 +17,13 @@ from uuid import UUID
 import httpx
 
 from app.services.compute_pilot import SAMPLE, word_counts
-from scripts.compute_models import discover, infer as local_infer, pull, pull_name
+from scripts.compute_models import (
+    discover,
+    infer as local_infer,
+    infer_async,
+    pull,
+    pull_name,
+)
 from scripts.compute_shard import expire_runs as expire_shard_runs
 from scripts.compute_shard import ready as shard_ready
 from scripts.compute_shard import run_job as shard_run
@@ -265,24 +272,126 @@ def load_model(client):
     return True
 
 
-def tick(client):
-    client.post("heartbeat", json=metrics()).raise_for_status()
+_provider_lock = threading.Lock()
+_provider_active = 0
+_provider_generation = 0
+_background_done = None
+SPLICE_POLL_SECONDS = 1
+PREEMPTIBLE_HEADERS = {"X-ANCAP-Preemptible": "1"}
+
+
+def preemptible_infer(client, work):
+    """Return (answer, completed). Cancel background inference for user requests."""
+    done = threading.Event()
+    state = {}
+    with _provider_lock:
+        generation = _provider_generation
+        if _provider_active:
+            return None, False
+
+    def run():
+        loop = asyncio.new_event_loop()
+        try:
+            task = loop.create_task(
+                infer_async(
+                    work.get("source") or "ollama",
+                    work["model"],
+                    work["text"],
+                    work["device"],
+                )
+            )
+            state["loop"] = loop
+            state["task"] = task
+            if state.get("cancel"):
+                task.cancel()
+            state["answer"] = loop.run_until_complete(task)
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            state["error"] = exc
+        finally:
+            loop.close()
+            done.set()
+
+    def cancel():
+        state["cancel"] = True
+        loop = state.get("loop")
+        task = state.get("task")
+        if loop is not None and task is not None:
+            try:
+                loop.call_soon_threadsafe(task.cancel)
+            except RuntimeError:
+                pass
+        done.wait(timeout=2)
+        return None, False
+
+    global _background_done
+    thread = threading.Thread(target=run, name="ancap-background-inference", daemon=True)
+    path = "work/" + str(UUID(work["id"])) + "/splice-status"
+    with _provider_lock:
+        _background_done = done
+    thread.start()
+    next_poll = time.monotonic() + SPLICE_POLL_SECONDS
+    try:
+        while not done.wait(timeout=min(0.1, SPLICE_POLL_SECONDS)):
+            with _provider_lock:
+                provider_busy = bool(
+                    _provider_active or _provider_generation != generation
+                )
+            if provider_busy:
+                return cancel()
+            if time.monotonic() >= next_poll:
+                next_poll = time.monotonic() + SPLICE_POLL_SECONDS
+                try:
+                    status = (
+                        client.get(path, timeout=5).raise_for_status().json()
+                    )
+                except (httpx.HTTPError, ValueError):
+                    # Stop background work if its lease cannot be confirmed.
+                    return cancel()
+                if not isinstance(status, dict) or status.get("status") != "running":
+                    return cancel()
+    except BaseException:
+        cancel()
+        raise
+    if "error" in state:
+        raise state["error"]
+    with _provider_lock:
+        if _provider_active or _provider_generation != generation:
+            return None, False
+    return state.get("answer"), "answer" in state
+
+
+def tick(client, *, retry_after_yield=True):
+    client.post(
+        "heartbeat", json=metrics(), headers=PREEMPTIBLE_HEADERS
+    ).raise_for_status()
     if os.environ.get("ANCAP_ISOLATED") == "1":
         if load_model(client):
-            client.post("heartbeat", json=metrics()).raise_for_status()
+            client.post(
+                "heartbeat", json=metrics(), headers=PREEMPTIBLE_HEADERS
+            ).raise_for_status()
             return
         work = client.post("work").raise_for_status().json()
         if work:
             if work["kind"] == "local":
                 if os.getenv("ANCAP_SERVER_CPU") == "1":
                     raise ValueError("CPU relay does not provide LLM inference")
-                result = {
-                    "answer": local_infer(
+                if work.get("preemptible") is True:
+                    answer, completed = preemptible_infer(client, work)
+                    if not completed:
+                        if retry_after_yield:
+                            return tick(client, retry_after_yield=False)
+                        return
+                else:
+                    answer = local_infer(
                         work.get("source") or "ollama",
                         work["model"],
                         work["text"],
                         work["device"],
-                    ),
+                    )
+                result = {
+                    "answer": answer,
                     "device": work["device"],
                 }
             elif work["kind"] in MODELS:
@@ -318,10 +427,25 @@ def tick(client):
 
 
 def provider_tick(client):
+    global _provider_active, _provider_generation
     expire_shard_runs()
     job = client.post("provider/claim").raise_for_status().json()
     if not job:
         return
+    with _provider_lock:
+        _provider_active += 1
+        _provider_generation += 1
+        background = _background_done
+    try:
+        if background is not None:
+            background.wait(timeout=2)
+        return _provider_execute(client, job)
+    finally:
+        with _provider_lock:
+            _provider_active -= 1
+
+
+def _provider_execute(client, job):
     key = str(UUID(job["id"]))
     if job.get("kind") == "shard":
         try:
@@ -417,7 +541,9 @@ def serve(client):
                     job = pool.submit(tick, client)
                     while not wait([job], timeout=30).done:
                         try:
-                            client.post("heartbeat", json=metrics()).raise_for_status()
+                            client.post(
+                                "heartbeat", json=metrics(), headers=PREEMPTIBLE_HEADERS
+                            ).raise_for_status()
                         except httpx.HTTPStatusError as exc:
                             if exc.response.status_code in (401, 403):
                                 return

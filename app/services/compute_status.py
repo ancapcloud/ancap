@@ -91,9 +91,10 @@ def splice_active(node_id):
 
 
 def idle():
+    # Splicing is background work that yields to customer requests, so these
+    # nodes remain available to customers and continue to count as reserve.
     return (
-        ~splice_active(Node.id)
-        & ~active(Node.id)
+        ~active(Node.id)
         & ~select(Order.id)
         .where(Order.node_id == Node.id, Order.status.in_(ACTIVE))
         .exists()

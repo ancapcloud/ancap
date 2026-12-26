@@ -1,3 +1,7 @@
+## Splicing task on a single idle node — 2026-12-26
+
+[~] Prepared for review: one idle, consented, benchmarked node with an updated agent can run the splicing task. Reserved nodes remain available to customers, and the task yields to customer requests. Not deployed. See `docs/SPLICE_TASK_COMPUTE_GRANT.md`.
+
 ## Model download consent and splicing compute grant — 2026-12-26
 
 [ ] Apply migration `135_splice_compute_grant` after `134_phone_node_platform` before deploying the API, frontend, and updated compute agent. Model downloads require the separate recorded download consent checkbox; the six existing required consent clauses remain. The 100,000 ACP ANCAP splicing grant is an initially unfunded budget. See `docs/SPLICE_TASK_COMPUTE_GRANT.md`. Public chat stays free. `1 EUR = 100 ACP`. Do not merge or deploy until asked.

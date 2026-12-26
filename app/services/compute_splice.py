@@ -29,7 +29,7 @@ from app.services import (
 from app.services.ai_spendable import spendable
 from app.services.compute_clock import now
 from app.services.compute_owner import accepts_new_jobs, consume_job_slot
-from app.services.compute_status import ACTIVE, device, ready
+from app.services.compute_status import ACTIVE, device, ready, splice_active
 from app.services.compute_trial_state import active as trial_active
 
 GRANT_ID = str(
@@ -244,6 +244,88 @@ async def _busy(session, node, *, exclude_splice: bool = False) -> bool:
     return False
 
 
+async def _customer_waiting(session, node) -> bool:
+    """Whether customer work is assigned to this node or needs it from the queue."""
+    from app.services.compute_status import idle
+
+    stamp = now()
+    if await session.scalar(select(trial_active(node.id))):
+        return True
+    if await session.scalar(
+        select(ComputeOrder.id)
+        .where(ComputeOrder.node_id == node.id, ComputeOrder.status.in_(ACTIVE))
+        .limit(1)
+    ):
+        return True
+    if await session.scalar(
+        select(ComputeJob.id)
+        .where(
+            ComputeJob.node_id == node.id,
+            ComputeJob.status == "running",
+            ComputeJob.lease_until > stamp,
+        )
+        .limit(1)
+    ):
+        return True
+    if await pc_provider.busy(node):
+        return True
+
+    queued = await session.scalar(
+        select(ComputeJob.id)
+        .where(
+            ComputeJob.status == "queued",
+            ComputeJob.attempts < 3,
+            # Older abandoned queue entries must not block this task forever.
+            ComputeJob.created_at > stamp - timedelta(minutes=5),
+        )
+        .limit(1)
+    )
+    if queued:
+        others = list(
+            await session.scalars(
+                select(ComputeNode).where(
+                    ComputeNode.enabled,
+                    ComputeNode.id != node.id,
+                    ComputeNode.paused.is_(False),
+                    ComputeNode.seen_at > stamp - timedelta(seconds=90),
+                    idle(),
+                    ~splice_active(ComputeNode.id),
+                )
+            )
+        )
+        consented = await compute_consent.accepted_owner_ids(session)
+        if not any(
+            str(other.owner_id) in consented and accepts_new_jobs(other)
+            for other in others
+        ):
+            return True
+    return False
+
+
+async def yield_node(session, node_id) -> bool:
+    """Cancel background splicing work so a customer request can use the node."""
+    rows = list(
+        await session.scalars(
+            select(ComputeSpliceAttempt)
+            .where(
+                ComputeSpliceAttempt.node_id == str(node_id),
+                ComputeSpliceAttempt.status.in_(OPEN),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    for row in rows:
+        row.status = "cancelled"
+        row.completed_at = now()
+    for run_id in {str(row.run_id) for row in rows}:
+        run = await session.get(ComputeSpliceRun, run_id)
+        await _refresh_run(session, run)
+    if rows:
+        await session.flush()
+    return bool(rows)
+
+
 async def _model(session, node, *, exclude_splice: bool = False):
     from app.services.compute_internet_models import require_runnable
 
@@ -255,13 +337,16 @@ async def _model(session, node, *, exclude_splice: bool = False):
         or not node.seen_at
         or node.seen_at <= now() - timedelta(seconds=90)
         or metrics.get("catalog_v2") is not True
-        or not accepts_new_jobs(node)
+        or metrics.get("preemptible") is not True
+        or not ready(node)
     ):
         return None
     consent = await compute_consent.current(session, str(node.owner_id))
     if not compute_consent.view(consent)["accepted"]:
         return None
     if await _busy(session, node, exclude_splice=exclude_splice):
+        return None
+    if await _customer_waiting(session, node):
         return None
     rows = [
         row
@@ -288,6 +373,11 @@ async def _model(session, node, *, exclude_splice: bool = False):
 
 async def _refresh_run(session, run: ComputeSpliceRun) -> None:
     await session.flush()
+    await session.scalar(
+        select(ComputeSpliceRun.id)
+        .where(ComputeSpliceRun.id == run.id)
+        .with_for_update()
+    )
     attempts = list(
         await session.scalars(
             select(ComputeSpliceAttempt).where(ComputeSpliceAttempt.run_id == run.id)
@@ -366,17 +456,18 @@ async def start(session) -> dict:
     chosen = []
     if coordinator_available():
         reserve = await health_reserve.refresh(session)
-        if reserve["status"] == "sufficient" and reserve["remainder"] > 0:
-            remainder = reserve["remainder_ids"]
+        remainder = reserve["remainder_ids"]
+        reserved = reserve["reserved_ids"]
+        for group in (remainder, reserved):
             for node in nodes:
-                if str(node.id) not in remainder:
+                if str(node.id) not in group:
                     continue
                 selected = await _model(session, node)
                 if selected:
                     chosen.append((node, selected))
-            # Leave at least one unreserved node available for customer work.
-            if chosen and len(chosen) == len(remainder):
-                chosen.pop()
+            # Use reserve nodes only when no unreserved node can run the task.
+            if chosen:
+                break
     for node, selected in chosen:
         session.add(
             ComputeSpliceAttempt(
@@ -394,8 +485,8 @@ async def start(session) -> dict:
     if not chosen:
         run.status = "no_suitable_node"
         run.detail = (
-            "No consented idle node with an installed suitable model is available "
-            "outside the health reserve and customer capacity."
+            "No consented, benchmarked, idle node with an installed suitable model "
+            "and an agent that supports yielding to customer requests is available."
             if coordinator_available()
             else "Compute coordinator is unavailable."
         )
@@ -480,6 +571,9 @@ async def claim(session, node, *, live: bool = True):
     )
     if attempt is None:
         return False, None
+    if await _customer_waiting(session, node):
+        await yield_node(session, node.id)
+        return False, None
     if attempt.status == "running":
         return True, None
     run = await session.get(ComputeSpliceRun, attempt.run_id)
@@ -494,23 +588,9 @@ async def claim(session, node, *, live: bool = True):
         return False, None
     if not live:
         return True, None
-    reserve = await health_reserve.refresh(session)
-    if (
-        reserve["status"] != "sufficient"
-        or reserve["remainder"] <= 0
-        or health_reserve.is_reserved(node)
-        or not ready(node)
-        or await pc_provider.busy(node)
-    ):
+    if not ready(node) or await _busy(session, node, exclude_splice=True):
         # Release the node so customer work keeps priority.
-        attempt.status = "cancelled"
-        attempt.completed_at = now()
-        await _refresh_run(session, run)
-        await health_reserve.refresh(session)
-        return False, None
-    if await _busy(session, node, exclude_splice=True):
-        # Existing customer work takes priority; this attempt remains queued
-        # until its deadline.
+        await yield_node(session, node.id)
         return False, None
     selected = await _model(session, node, exclude_splice=True)
     if not selected:
@@ -535,6 +615,7 @@ async def claim(session, node, *, live: bool = True):
         "lease_id": str(attempt.lease_id),
         "lease_until": attempt.deadline,
         "text": run.prompt,
+        "preemptible": True,
     }
 
 
@@ -565,8 +646,13 @@ async def submit(session, node, key, body):
         if attempt.answer == answer:
             return {"status": attempt.status}
         raise HTTPException(409, "Answer already recorded")
+    if attempt.status == "cancelled":
+        return {"status": "cancelled"}
     if attempt.status != "running" or attempt.deadline <= now():
         raise HTTPException(409, "Lease lost")
+    if await _customer_waiting(session, node):
+        await yield_node(session, node.id)
+        return {"status": "cancelled"}
     consent = await compute_consent.current(session, str(node.owner_id))
     run = await session.get(ComputeSpliceRun, attempt.run_id)
     if (
@@ -582,4 +668,22 @@ async def submit(session, node, key, body):
     attempt.completed_at = now()
     await _refresh_run(session, run)
     await session.flush()
+    return {"status": attempt.status}
+
+
+async def lease_status(session, node, key) -> dict:
+    attempt = await session.scalar(
+        select(ComputeSpliceAttempt).where(
+            ComputeSpliceAttempt.id == str(key),
+            ComputeSpliceAttempt.node_id == node.id,
+        )
+    )
+    if attempt is None:
+        raise HTTPException(404, "Attempt not found")
+    if attempt.status in OPEN:
+        await get_grant(session, lock=True)
+        await expire(session)
+        await session.refresh(attempt)
+        if attempt.status in OPEN and await _customer_waiting(session, node):
+            await yield_node(session, node.id)
     return {"status": attempt.status}

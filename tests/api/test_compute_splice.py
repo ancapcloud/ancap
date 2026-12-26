@@ -74,7 +74,9 @@ def node(client, *, models=True, cpu=5, db_cursor=None):
         else [],
     }
     beat = client.post(
-        result["path"] + "/heartbeat", headers=result["headers"], json=metrics
+        result["path"] + "/heartbeat",
+        headers={**result["headers"], "X-ANCAP-Preemptible": "1"},
+        json=metrics,
     )
     assert beat.status_code == 204, beat.text
     if db_cursor is not None:
@@ -138,7 +140,23 @@ def fleet(client, admin, db_cursor):
 
 
 @pytest.fixture
-def admin(client, db_cursor):
+def isolate_queue(db_cursor):
+    db_cursor.execute(
+        "UPDATE compute_jobs SET status='failed' WHERE status='queued' RETURNING id"
+    )
+    previous = [str(row[0]) for row in db_cursor.fetchall()]
+    db_cursor.connection.commit()
+    yield
+    if previous:
+        db_cursor.execute(
+            "UPDATE compute_jobs SET status='queued' WHERE id = ANY(%s::uuid[])",
+            (previous,),
+        )
+        db_cursor.connection.commit()
+
+
+@pytest.fixture
+def admin(client, db_cursor, isolate_queue):
     headers = user(client)
     me = client.get("/v1/users/me", headers=headers).json()
     db_cursor.execute("UPDATE compute_nodes SET seen_at = NULL")
@@ -264,7 +282,7 @@ def test_splice_routes_require_admin(client):
         assert response.status_code in (403, 503), response.text
 
 
-def test_grant_and_no_suitable_node_are_recorded(client, admin, db_cursor, fleet):
+def test_grant_and_no_suitable_node_are_recorded(client, admin, db_cursor):
     node(client, models=False, db_cursor=db_cursor)
     node(client, cpu=95, db_cursor=db_cursor)
     offline = node(client, db_cursor=db_cursor)
@@ -481,50 +499,232 @@ def test_funded_grant_pays_only_verified_answer_once(client, admin, db_cursor, f
     assert run["id"]
 
 
+def saved_run(client, admin, run):
+    runs = client.get(BASE, headers=admin).json()["runs"]
+    return next(r for r in runs if r["id"] == run["id"])
+
+
 def test_run_preserves_health_reserve_and_customer_capacity(
     client, admin, db_cursor, fleet
 ):
     first = node(client, db_cursor=db_cursor)
     second = node(client, db_cursor=db_cursor)
-    db_cursor.execute(
-        "UPDATE compute_nodes SET seen_at=NULL WHERE id=%s",
-        (fleet["spare"]["id"],),
-    )
-    db_cursor.connection.commit()
 
     run = client.post(BASE + "/runs", headers=admin).json()
     assigned = {a["node_id"] for a in run["attempts"]}
-    assert len(assigned) == 1
-    assert assigned < {first["id"], second["id"]}
-    remaining = first if second["id"] in assigned else second
-    assert remaining["id"] not in assigned
+    assert assigned == {first["id"], second["id"]}
 
     reserve = client.get("/v1/compute/health-reserve", headers=admin)
     assert reserve.status_code == 200, reserve.text
     assert reserve.json()["status"] == "sufficient"
     assert reserve.json()["reserved"] == 5
-    assert reserve.json()["remainder"] == 1
+    assert reserve.json()["remainder"] == 3
 
-    worker = next(n for n in (first, second) if n["id"] in assigned)
     db_cursor.execute(
-        "UPDATE compute_nodes SET seen_at=NULL WHERE id=%s",
-        (fleet["reserved"][0]["id"],),
+        "SELECT id::text, reserve_purpose FROM compute_nodes WHERE id = ANY(%s::uuid[])",
+        ([n["id"] for n in fleet["reserved"]],),
     )
+    assert dict(db_cursor.fetchall()) == {
+        n["id"]: purpose
+        for n, purpose in zip(
+            fleet["reserved"], ("health", "queue", "fallback", "reroute", "burst")
+        )
+    }
     db_cursor.connection.commit()
-    work = client.post(worker["path"] + "/work", headers=worker["headers"])
-    assert work.status_code == 200, work.text
-    assert not work.json() or work.json().get("text") != splice_biology.PROMPT
-    saved = client.get(BASE, headers=admin).json()["runs"]
-    saved_run = next(r for r in saved if r["id"] == run["id"])
-    assert saved_run["attempts"][0]["status"] == "cancelled"
+
+    work = client.post(first["path"] + "/work", headers=first["headers"]).json()
+    assert work["text"] == splice_biology.PROMPT
+    assert work["preemptible"] is True
 
 
-def test_thin_reserve_records_no_suitable_node(client, admin, db_cursor):
-    node(client, db_cursor=db_cursor)
-    node(client, db_cursor=db_cursor)
+def test_single_idle_node_runs_and_preserves_reserve(client, admin, db_cursor):
+    current = node(client, db_cursor=db_cursor)
+    before = client.get("/v1/compute/health-reserve", headers=admin).json()
+    assert before["status"] == "thin"
+    assert before["reserved"] == 1
+
+    run = client.post(BASE + "/runs", headers=admin).json()
+    assert [a["node_id"] for a in run["attempts"]] == [current["id"]]
+    work = client.post(current["path"] + "/work", headers=current["headers"]).json()
+    assert work["kind"] == "local"
+    assert work["text"] == splice_biology.PROMPT
+
+    during = client.get("/v1/compute/health-reserve", headers=admin).json()
+    assert during == before
+
+    submitted = client.post(
+        current["path"] + "/work/" + work["id"],
+        headers=current["headers"],
+        json={
+            "lease_id": work["lease_id"],
+            "answer": json.dumps(CORRECT),
+            "device": work["device"],
+        },
+    )
+    assert submitted.json()["status"] == "verified"
+    assert saved_run(client, admin, run)["status"] == "verified"
+
+
+@pytest.mark.parametrize("condition", ["no_consent", "withdrawn", "no_benchmark", "expired_benchmark"])
+def test_single_node_requires_consent_and_benchmark(
+    client, admin, db_cursor, condition
+):
+    current = node(
+        client,
+        db_cursor=None if condition == "no_benchmark" else db_cursor,
+    )
+    if condition in ("no_consent", "withdrawn"):
+        assert (
+            client.post(
+                "/v1/compute/node-consent/withdraw", headers=current["owner"]
+            ).status_code
+            == 200
+        )
+        if condition == "no_consent":
+            db_cursor.execute(
+                "DELETE FROM compute_node_consents WHERE owner_id=%s",
+                (current["owner_id"],),
+            )
+    elif condition == "expired_benchmark":
+        db_cursor.execute(
+            "UPDATE compute_nodes SET benchmark=jsonb_set(benchmark,'{until}',"
+            "to_jsonb((NOW() - INTERVAL '1 hour')::text)) WHERE id=%s",
+            (current["id"],),
+        )
+    db_cursor.connection.commit()
+
     run = client.post(BASE + "/runs", headers=admin).json()
     assert run["status"] == "no_suitable_node"
     assert run["attempts"] == []
+
+
+@pytest.fixture
+def customer_jobs(db_cursor):
+    created = []
+    yield created
+    for kind, key in created:
+        if kind == "order":
+            db_cursor.execute("DELETE FROM compute_orders WHERE id=%s", (key,))
+        else:
+            db_cursor.execute("DELETE FROM compute_jobs WHERE id=%s", (key,))
+    db_cursor.connection.commit()
+
+
+def add_customer_work(db_cursor, created, current, kind):
+    key = str(uuid4())
+    created.append(("order" if kind == "order" else "job", key))
+    if kind == "order":
+        db_cursor.execute(
+            "INSERT INTO compute_orders (id,buyer_id,node_id,owner_id,status,deadline,payload,terms) "
+            "VALUES (%s,%s,%s,%s,'queued',NOW()+INTERVAL '3 minutes','one two',%s::jsonb)",
+            (
+                key,
+                current["owner_id"],
+                current["id"],
+                current["owner_id"],
+                json.dumps({"operation": "count"}),
+            ),
+        )
+    else:
+        db_cursor.execute(
+            "INSERT INTO compute_jobs (id,requester_id,created_at,status,node_id,lease_until,attempts) "
+            "VALUES (%s,%s,NOW(),%s,%s,%s,0)",
+            (
+                key,
+                current["owner_id"],
+                "running" if kind == "running_job" else "queued",
+                current["id"] if kind == "running_job" else None,
+                datetime.now(timezone.utc) + timedelta(minutes=1)
+                if kind == "running_job"
+                else None,
+            ),
+        )
+    db_cursor.connection.commit()
+    return key
+
+
+@pytest.mark.parametrize("kind", ["order", "running_job", "queued_job"])
+def test_single_node_does_not_start_when_customer_work_exists(
+    client, admin, db_cursor, customer_jobs, kind
+):
+    current = node(client, db_cursor=db_cursor)
+    add_customer_work(db_cursor, customer_jobs, current, kind)
+    run = client.post(BASE + "/runs", headers=admin).json()
+    assert run["status"] == "no_suitable_node"
+    assert run["attempts"] == []
+
+
+@pytest.mark.parametrize("started", [False, True])
+def test_single_node_yields_to_customer_order(
+    client, admin, db_cursor, customer_jobs, started, monkeypatch
+):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "ff_compute_orders", True)
+    current = node(client, db_cursor=db_cursor)
+    run = client.post(BASE + "/runs", headers=admin).json()
+    assert len(run["attempts"]) == 1
+    work = None
+    if started:
+        work = client.post(
+            current["path"] + "/work", headers=current["headers"]
+        ).json()
+        assert work["text"] == splice_biology.PROMPT
+        status = client.get(
+            current["path"] + "/work/" + work["id"] + "/splice-status",
+            headers=current["headers"],
+        )
+        assert status.json() == {"status": "running"}
+
+    order = add_customer_work(db_cursor, customer_jobs, current, "order")
+    if started:
+        status = client.get(
+            current["path"] + "/work/" + work["id"] + "/splice-status",
+            headers=current["headers"],
+        )
+        assert status.json() == {"status": "cancelled"}
+        late = client.post(
+            current["path"] + "/work/" + work["id"],
+            headers=current["headers"],
+            json={
+                "lease_id": work["lease_id"],
+                "answer": json.dumps(CORRECT),
+                "device": work["device"],
+            },
+        )
+        assert late.json() == {"status": "cancelled"}
+
+    customer = client.post(current["path"] + "/work", headers=current["headers"])
+    assert customer.status_code == 200, customer.text
+    assert customer.json()["id"] == order
+    saved = saved_run(client, admin, run)
+    assert saved["status"] == "no_answer"
+    assert saved["attempts"][0]["status"] == "cancelled"
+    assert saved["attempts"][0]["answer"] is None
+
+
+def test_customer_queue_claims_node_running_splice(
+    client, admin, db_cursor, customer_jobs
+):
+    current = node(client, db_cursor=db_cursor)
+    run = client.post(BASE + "/runs", headers=admin).json()
+    work = client.post(current["path"] + "/work", headers=current["headers"]).json()
+    assert work["text"] == splice_biology.PROMPT
+
+    response = client.post(
+        "/v1/compute/jobs",
+        headers=admin,
+        json={"request_id": str(uuid4())},
+    )
+    assert response.status_code in (200, 201), response.text
+    job = response.json()
+    customer_jobs.append(("job", job["id"]))
+
+    claimed = client.post(current["path"] + "/claim", headers=current["headers"])
+    assert claimed.status_code == 200, claimed.text
+    assert claimed.json()["id"] == job["id"]
+    saved = saved_run(client, admin, run)
+    assert saved["attempts"][0]["status"] == "cancelled"
 
 
 @pytest.mark.parametrize("model", [pc_provider.MODEL, pc_provider.CPU_MODEL])
@@ -566,3 +766,38 @@ def test_unavailable_provider_state_prevents_assignment(
     assert response.status_code == 201, response.text
     assert response.json()["status"] == "no_suitable_node"
     assert response.json()["attempts"] == []
+
+
+def test_agent_without_preemption_support_gets_no_splice_task(
+    client, admin, db_cursor
+):
+    current = node(client, db_cursor=db_cursor)
+    db_cursor.execute("SELECT metrics FROM compute_nodes WHERE id=%s", (current["id"],))
+    metrics = db_cursor.fetchone()[0]
+    metrics.pop("preemptible", None)
+    beat = client.post(
+        current["path"] + "/heartbeat", headers=current["headers"], json=metrics
+    )
+    assert beat.status_code == 204, beat.text
+    run = client.post(BASE + "/runs", headers=admin).json()
+    assert run["status"] == "no_suitable_node"
+    assert run["attempts"] == []
+
+
+def test_abandoned_queue_job_does_not_block_single_node(
+    client, admin, db_cursor, customer_jobs
+):
+    current = node(client, db_cursor=db_cursor)
+    job = add_customer_work(db_cursor, customer_jobs, current, "queued_job")
+    db_cursor.execute(
+        "UPDATE compute_jobs SET created_at=NOW() - INTERVAL '1 hour' WHERE id=%s",
+        (job,),
+    )
+    db_cursor.connection.commit()
+    run = client.post(BASE + "/runs", headers=admin).json()
+    assert [a["node_id"] for a in run["attempts"]] == [current["id"]]
+
+    claimed = client.post(current["path"] + "/claim", headers=current["headers"])
+    assert claimed.status_code == 200, claimed.text
+    assert claimed.json()["id"] == job
+    assert saved_run(client, admin, run)["attempts"][0]["status"] == "cancelled"

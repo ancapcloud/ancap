@@ -59,6 +59,10 @@ async def start(s, user):
         parts={},
     )
     s.add(trial)
+    from app.services.compute_splice import yield_node
+
+    for node in pair:
+        await yield_node(s, node.id)
     await s.flush()
     return trial
 

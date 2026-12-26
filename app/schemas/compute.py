@@ -475,6 +475,7 @@ class Work(Assignment):
     kind: str
     model: str | None = None
     source: ModelSource | None = None
+    preemptible: bool = False
 
 
 class Inference(Result):
