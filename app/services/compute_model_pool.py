@@ -248,7 +248,7 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
     try:
         for phase in ("prefill", "decode"):
             steps = 1 if phase == "prefill" else max(0, max_tokens - 1)
-            for _ in range(steps):
+            for index_in_phase in range(steps):
                 if phase == "decode" and done:
                     break
                 row_count = 1 if phase == "decode" else None
@@ -265,6 +265,7 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                         token=token if first and phase == "decode" else None,
                         max_tokens=max_tokens,
                         model_digest=digest,
+                        step=0 if phase == "prefill" else index_in_phase + 1,
                     )
                     result = await send(shard["node"], job)
                     if not isinstance(result, dict) or not result or result.get("failed"):

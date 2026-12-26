@@ -141,3 +141,72 @@ def test_qwen_cache_cannot_reuse_previous_file_identity(tmp_path, monkeypatch):
     assert shard._qwen_state("qwen2.5:3b", 0, 1, path=blob, identity=new)[0] == b"second-version"
     assert calls == [b"first", b"second-version"]
     assert len(shard.QWEN_CACHE) == 1
+
+
+
+def _tiny_job(run="r", **changes):
+    return {"ancap": "shard", "run": run, "model": "ancap-tiny", "layer_start": 0,
+            "layer_end": 2, "phase": "prefill", "step": 0, "max_tokens": 3,
+            "prompt": "test", **changes}
+
+
+def test_shard_run_expiry_capacity_and_unknown_decode(monkeypatch):
+    monkeypatch.setattr(shard, "RUNS", {})
+    clock = [100.0]
+    monkeypatch.setattr(shard.time, "monotonic", lambda: clock[0])
+    shard.run_job(_tiny_job("a"))
+    shard.run_job(_tiny_job("b"))
+    with pytest.raises(ValueError, match="capacity"):
+        shard.run_job(_tiny_job("c"))
+    assert set(shard.RUNS) == {"a", "b"}
+    clock[0] += shard.SHARD_RUN_IDLE_SECONDS - 1
+    shard.run_job(_tiny_job("a", phase="decode", step=1, token=1))
+    clock[0] += 1
+    shard.expire_runs()
+    assert set(shard.RUNS) == {"a"}
+    with pytest.raises(ValueError, match="without active prefill"):
+        shard.run_job(_tiny_job("b", phase="decode", step=1, token=1))
+    shard.run_job(_tiny_job("a", phase="finish"))
+    assert shard.RUNS == {}
+    shard.run_job(_tiny_job("c"))
+    clock[0] += shard.SHARD_RUN_IDLE_SECONDS
+    shard.expire_runs()
+    assert shard.RUNS == {}
+
+
+def test_shard_rejects_repeated_steps_changed_binding_and_limit(monkeypatch):
+    monkeypatch.setattr(shard, "RUNS", {})
+    shard.run_job(_tiny_job())
+    with pytest.raises(ValueError, match="binding"):
+        shard.run_job(_tiny_job(layer_end=3, phase="finish"))
+    assert "r" in shard.RUNS
+    shard.run_job(_tiny_job(phase="decode", step=1, token=1))
+    with pytest.raises(ValueError, match="unexpected shard step"):
+        shard.run_job(_tiny_job(phase="decode", step=1, token=1))
+    assert shard.RUNS == {}
+    for invalid in ({}, {"phase": "decode", "step": 2, "token": 1},
+                    {"phase": "decode", "step": 1, "token": 1, "max_tokens": 4}):
+        shard.run_job(_tiny_job())
+        with pytest.raises(ValueError):
+            shard.run_job(_tiny_job(**invalid))
+        assert shard.RUNS == {}
+    shard.run_job(_tiny_job(max_tokens=1))
+    with pytest.raises(ValueError, match="unexpected shard step"):
+        shard.run_job(_tiny_job(phase="decode", step=1, token=1, max_tokens=1))
+    assert shard.RUNS == {}
+
+
+def test_shard_releases_failed_partial_cache_and_checks_row_bound(monkeypatch):
+    monkeypatch.setattr(shard, "RUNS", {})
+    with pytest.raises(ValueError, match="row count"):
+        shard.run_job(_tiny_job(layer_start=1, activation=shard.encode_activation([[0.0] * 8] * 129)))
+    assert shard.RUNS == {}
+
+    def fail(_job, state):
+        state["layers"] = {0: {"k": [1], "v": [2]}}
+        raise ValueError("synthetic compute failure")
+
+    monkeypatch.setattr(shard, "_run_tiny", fail)
+    with pytest.raises(ValueError, match="synthetic compute failure"):
+        shard.run_job(_tiny_job())
+    assert shard.RUNS == {}

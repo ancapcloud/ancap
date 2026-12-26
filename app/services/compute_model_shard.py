@@ -199,6 +199,7 @@ def shard_job(
     token: int | None = None,
     max_tokens: int = 48,
     model_digest: str | None = None,
+    step: int | None = None,
 ) -> dict:
     job = {
         "ancap": "shard",
@@ -209,6 +210,8 @@ def shard_job(
         "phase": phase,
         "max_tokens": int(max_tokens),
     }
+    if step is not None:
+        job["step"] = step
     if model_digest is not None:
         job["model_digest"] = model_digest
     if prompt is not None:

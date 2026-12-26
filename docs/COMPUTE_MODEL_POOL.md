@@ -26,6 +26,12 @@ a bad activation fails closed. Before forwarding, the coordinator validates
 the bounded base64 float packet, finite values and consistent dimensions
 across layers (one row during decoding). A malformed final token reply is
 not accepted as generated text, and a failed hop discards partial text.
+Updated agents require ordered prefill/decode step numbers and stable run
+bindings, allow at most two active local shard runs and 48 generation steps
+per run, and bound incoming prefill to 128 rows (decode to one). Failed
+computation discards its KV state; finish releases it and idle provider
+polls expire abandoned state after ten minutes without a successful step.
+The limit is on KV runs, not a byte-accurate bound on all model memory.
 Each trained shard job pins the reported digest. An updated node checks its
 local Ollama manifest, hashes the selected GGUF before loading (cached by
 stable file identity), and rejects a changed model within a run. A local
