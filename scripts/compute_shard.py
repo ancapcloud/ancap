@@ -39,6 +39,7 @@ def expire_runs():
     for key, state in list(RUNS.items()):
         if now - state["last_activity"] >= SHARD_RUN_IDLE_SECONDS:
             RUNS.pop(key, None)
+    _discard_unused_weights()
 
 
 def _finite_rows(rows, width):
@@ -774,20 +775,32 @@ def _load_qwen(model, layer_start=0, layer_end=None, *, path=None):
     return meta, tensors, spec
 
 
+# The provider worker is serialized. Retain at most one packed range,
+# never multiple assignments from earlier runs. KV state is independent.
 QWEN_CACHE: dict[tuple, tuple] = {}
+
+
+def _discard_unused_weights():
+    live = set()
+    for state in RUNS.values():
+        binding = state.get("model_binding")
+        if binding and not state.get("done") and state["next_step"] < state["limit"]:
+            model, start, end, _digest, identity = binding
+            live.add((model, start, end, identity))
+    for key in list(QWEN_CACHE):
+        if key not in live:
+            QWEN_CACHE.pop(key, None)
 
 
 def _qwen_state(model, layer_start=0, layer_end=None, *, path, identity):
     key = (model, int(layer_start), None if layer_end is None else int(layer_end), identity)
     cached = QWEN_CACHE.get(key)
     if cached is None:
+        # Evict before allocating another range (also on a failed load).
+        QWEN_CACHE.clear()
         cached = _load_qwen(model, layer_start, layer_end, path=path)
         if _file_identity(path) != identity:
             raise ValueError("shard weights changed during load")
-        # Retire stale cached weights for this model/range.
-        for obsolete in list(QWEN_CACHE):
-            if obsolete[:3] == key[:3] and obsolete != key:
-                QWEN_CACHE.pop(obsolete)
         QWEN_CACHE[key] = cached
     return cached
 
@@ -946,6 +959,7 @@ def run_job(job: dict) -> dict:
         raise ValueError("shard run binding changed")
     if phase == "finish":
         RUNS.pop(run_id, None)
+        _discard_unused_weights()
         return {"text": "done", "activation": None, "token": None}
     try:
         step = job.get("step")
@@ -981,3 +995,5 @@ def run_job(job: dict) -> dict:
         # Never retain partially updated KV state after failed computation.
         RUNS.pop(run_id, None)
         raise
+    finally:
+        _discard_unused_weights()
