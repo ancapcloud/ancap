@@ -64,7 +64,7 @@ async def test_generate_cleanup_logs_redis_failure_and_keeps_cancel(monkeypatch,
     redis.__aenter__.return_value = redis
     redis.set.return_value = True
     redis.getdel.return_value = None
-    redis.eval.side_effect = pc.RedisError("cleanup failed")
+    redis.eval.side_effect = [1, pc.RedisError("cleanup failed")]
     monkeypatch.setattr(pc, "broker", lambda: redis)
     original_sleep = asyncio.sleep
 
@@ -79,7 +79,7 @@ async def test_generate_cleanup_logs_redis_failure_and_keeps_cancel(monkeypatch,
         with pytest.raises(asyncio.CancelledError):
             await task
     redis.delete.assert_not_awaited()
-    redis.eval.assert_awaited_once()
+    assert redis.eval.await_count == 2
     assert "pc_provider cleanup failed" in caplog.text
 
 
@@ -234,6 +234,12 @@ async def test_consumed_answer_cannot_be_replaced_during_cleanup(monkeypatch, sh
         return 1
 
     async def eval_script(script, count, *args):
+        if count == 2 and len(args) == 6:
+            slot, payload, job, box, lease_ttl, payload_ttl = args
+            if await set_value(slot, job, nx=True, ex=lease_ttl):
+                await set_value(payload, box, ex=payload_ttl)
+                return 1
+            return 0
         if "'getdel'" in script:
             slot, payload, expected = args
             return values.pop(payload, None) if values.get(slot) == expected else None
@@ -309,3 +315,81 @@ async def test_release_preserves_successor_and_clears_only_old_job():
     assert values == {
         key: new, new_context: "new prompt", new_context + ":answer": "new answer",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shard", [False, True])
+@pytest.mark.parametrize("failure", ["cancel", "timeout", "redis"])
+async def test_acquisition_response_loss_releases_matching_slot(monkeypatch, shard, failure):
+    import asyncio
+
+    node = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    worker = pc.Worker(node.id, node.owner_id)
+    key = worker.key
+    values = {}
+    failure_type = {"cancel": asyncio.CancelledError, "timeout": TimeoutError, "redis": pc.RedisError}[failure]
+    redis = AsyncMock()
+    redis.__aenter__.return_value = redis
+    monkeypatch.setattr(pc, "broker", lambda: redis)
+
+    async def lost_set(slot, job, *, nx, ex):
+        # Redis applied SET but the client was cancelled before receiving it.
+        assert slot == key and nx
+        values[slot] = job
+        raise failure_type
+
+    async def eval_script(script, count, *args):
+        if count == 2:
+            slot, context, job, box, lease_ttl, payload_ttl = args
+            assert slot == key and context == f"{key}:{job}"
+            assert (lease_ttl, payload_ttl) == ((55, 50) if shard else (60, 45))
+            assert "redis.call('set',KEYS[1],ARGV[1],'NX','EX',ARGV[3])" in script
+            assert "redis.call('set',KEYS[2],ARGV[2],'EX',ARGV[4])" in script
+            values[slot] = job
+            values[context] = box
+            raise failure_type
+        slot, context, answer, job = args
+        assert count == 3 and slot == key
+        if values.get(slot) == job:
+            values.pop(slot)
+        values.pop(context, None)
+        values.pop(answer, None)
+        return 2
+
+    redis.set.side_effect = lost_set
+    redis.eval.side_effect = eval_script
+    async def request():
+        if shard:
+            return await pc.exchange(node, {"ancap": "shard", "phase": "decode"})
+        return await pc.generate(worker, pc.MODEL, "prompt")
+
+    if failure == "cancel":
+        with pytest.raises(asyncio.CancelledError):
+            await request()
+    else:
+        assert await request() is None
+    assert values == {}
+    redis.get.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shard", [False, True])
+async def test_busy_slot_does_not_publish_or_release_another_job(monkeypatch, shard):
+    node = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    worker = pc.Worker(node.id, node.owner_id)
+    redis = AsyncMock()
+    redis.__aenter__.return_value = redis
+    redis.eval.return_value = 0
+    monkeypatch.setattr(pc, "broker", lambda: redis)
+    if shard:
+        assert await pc.exchange(node, {"ancap": "shard", "phase": "decode"}) is None
+    else:
+        assert await pc.generate(worker, pc.MODEL, "prompt") is None
+    redis.eval.assert_awaited_once()
+    script, count, slot, context, job, box, lease_ttl, payload_ttl = redis.eval.await_args.args
+    assert (count, slot, context) == (2, worker.key, f"{worker.key}:{job}")
+    assert (lease_ttl, payload_ttl) == ((55, 50) if shard else (60, 45))
+    assert "redis.call('set',KEYS[1],ARGV[1],'NX','EX',ARGV[3])" in script
+    assert "redis.call('set',KEYS[2],ARGV[2],'EX',ARGV[4])" in script
+    redis.get.assert_not_awaited()
+    redis.set.assert_not_awaited()
