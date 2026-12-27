@@ -849,3 +849,38 @@ test("seller saves an Anthropic key on the marketplace", async ({ page }) => {
   await page.getByRole("button", { name: "Save key and create private offer" }).click();
   await expect(page.getByText(/Shop key · Pending check/)).toBeVisible();
 });
+
+test("agency drafts fill two steps, clear stale approvals and never purchase on apply", async ({page}) => {
+  let quotes = 0;
+  await page.route("**/v1/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const ok = (json: unknown) => route.fulfill({ json });
+    if (path.endsWith("/users/me")) return ok({ id: "buyer", email: "buyer@example.test", display_name: "Buyer" });
+    if (path.endsWith("/keys/account")) return ok(accountKey);
+    if (path.endsWith("/workflow-ops")) return ok({ connections: [] });
+    if (path.endsWith("/ai-models")) return ok(["alpha","beta"].map(id => ({...offer,id,paid_available:true})));
+    if (path.endsWith("/quotes")) quotes++;
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("Workflow · 2–5").click();
+  const apply = page.getByRole("button", {name: "Prepare two steps without running"});
+  await expect(apply).toBeDisabled();
+  await page.getByPlaceholder(/Chromium viewport/).fill("360x800 failed checkout");
+  await apply.click();
+  await expect(page.getByLabel("Instruction 1")).toHaveValue(/360x800 failed checkout/);
+  await expect(page.getByLabel("Instruction 2")).toHaveValue(/retest/);
+  await page.getByLabel("Step 1").selectOption("alpha");
+  await page.getByLabel("Step 2").selectOption("beta");
+  const consent = page.locator("details").filter({has:apply}).getByRole("checkbox").last();
+  await consent.check();
+  await page.getByRole("button", {name: "AI Sales", exact:true}).click();
+  await page.getByPlaceholder(/Installation only/).fill("Lead 3");
+  page.once("dialog", dialog => dialog.accept());
+  await apply.click();
+  await expect(page.getByLabel("Instruction 1")).toHaveValue(/Lead 3/);
+  await expect(page.getByLabel("Instruction 2")).toHaveValue(/Rank leads/);
+  await expect(page.getByLabel("Step 1")).toHaveValue("");
+  await expect(consent).not.toBeChecked();
+  expect(quotes).toBe(0);
+});
