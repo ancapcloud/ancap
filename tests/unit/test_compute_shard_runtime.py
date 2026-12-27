@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 import scripts.compute_shard as shard
+from scripts import compute_shard_probe
 
 
 def _numpy():
@@ -812,6 +813,12 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
     assert generate([(0, 36)], 3) == expected
     assert generate([(0, 18), (18, 36)], 3) == expected
     assert generate([(0, 18), (18, 36)], 1) == [(1, "b", True)]
+    # Exercise the actual probe against the synthetic Qwen tensor fixture.
+    # This is not a trained GGUF or a device-to-device benchmark.
+    report = compute_shard_probe.compare_layouts(model, "sha256:" + "a" * 64, 18, 3)
+    assert report["status"] == "match"
+    assert report["full"]["generated_tokens"] == report["split"]["generated_tokens"] == 3
+    assert report["split"]["relayed_activation_bytes"] > 0
     tensors["output.weight"][[1, 2]] = tensors["output.weight"][[2, 1]]
     assert generate([(0, 36)], 3) == [(2, "", True)]
     assert generate([(0, 18), (18, 36)], 3) == [(2, "", True)]
