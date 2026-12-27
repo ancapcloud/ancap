@@ -316,3 +316,49 @@ def test_invalid_exact_terminal_text_discards_partial_answer():
 
         assert asyncio.run(run_sharded(_planned_three_shards(), "hello", exchange=exchange, failed=failed)) is None
         assert failed == ["c"]
+
+
+def test_terminal_must_acknowledge_completion_at_token_budget():
+    for budget in (1, 3, 48):
+        for exact in (False, True):
+            for final_done in (False, True):
+                planned = _planned_three_shards()
+                planned["max_tokens"] = budget
+                steps, finished, failed = [], [], []
+
+                async def exchange(node, job):
+                    if job["phase"] == "finish":
+                        finished.append(node)
+                        return {"text": "done"}
+                    if node != "c":
+                        return {"activation": encode_activation([[1.0, 2.0]]), "done": None if node == "a" else False}
+                    step = job["step"]
+                    steps.append(step)
+                    answer = "a" * (step + 1)
+                    result = {"text": answer, "token": 1, "done": final_done and step == budget - 1}
+                    if exact:
+                        result["terminal_text"] = answer
+                    return result
+
+                result = asyncio.run(run_sharded(planned, "hello", exchange=exchange, failed=failed))
+                assert result == ("a" * budget if final_done else None)
+                assert failed == ([] if final_done else ["c"])
+                assert steps == list(range(budget))
+                assert sorted(finished) == ["a", "b", "c"]
+
+
+def test_nonterminal_shard_cannot_claim_generation_completed():
+    for invalid in ({"done": True}, {"done": 0}, {"done": "false"}, {"terminal_text": "answer"}):
+        calls, failed = [], []
+
+        async def exchange(node, job):
+            calls.append((node, job["phase"]))
+            if job["phase"] == "finish":
+                return {"text": "done"}
+            if node == "c":
+                return {"text": "answer", "token": 1, "done": True}
+            return {"activation": encode_activation([[1.0, 2.0]]), **invalid}
+
+        assert asyncio.run(run_sharded(_planned_three_shards(), "hello", exchange=exchange, failed=failed)) is None
+        assert failed == ["a"]
+        assert calls == [("a", "prefill"), ("a", "finish")]
