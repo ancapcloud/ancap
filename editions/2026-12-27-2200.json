@@ -1,0 +1,12 @@
+[
+  {
+    "topic": "ai",
+    "title": "Google begins limiting Gemini requests aimed at breaking encryption",
+    "summary": "Google DeepMind said it has begun rolling out safeguards for its Carbon and Neon models to block attempts to use Gemini to break widely used encryption systems. Google expects the restrictions to affect only a narrow set of requests.",
+    "published": "2026-12-27T19:34:25.184Z",
+    "sources": [
+      "https://deepmind.google/blog/dedicated-cryptanalysis-safeguards-for-gemini/",
+      "https://www.businessinsider.com/google-gemini-cryptography-research-restrictions-anthropic-openai-math-2026-12"
+    ]
+  }
+]
