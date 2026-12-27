@@ -71,7 +71,13 @@ window for finish instead of the normal 50-second inference window
 (with bounded Redis cleanup afterward). A lost finish acknowledgement
 does not replace a successful answer, and an abandoned node still relies
 on the existing idle expiry; this is not a guarantee of prompt cancellation
-of computation already running on a node.
+of computation already running on a node. The provider broker checks the
+current request ID and consumes a pending request, or stores its first
+answer with the existing expiry, in one Redis operation. A slot reassigned
+between the initial lookup and claim cannot expose the old request; a
+reply after reassignment or expiry cannot create an orphaned answer. This
+is not an exactly-once execution guarantee, nor does it interrupt a worker
+that claimed a request before expiry.
 The serialized worker retains at most one packed model/range cache,
 evicts it before loading a different assignment, and releases it when no
 active run needs another step with those exact weights. Interleaved

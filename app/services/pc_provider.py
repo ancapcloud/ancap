@@ -142,7 +142,12 @@ async def take(node):
         job = await r.get(key)
         if job:
             context = f"{key}:{job}"
-            box = await r.getdel(context)
+            # Recheck the lease and consume its payload atomically. The slot
+            # may have expired or been reassigned since the initial GET.
+            box = await r.eval(
+                "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('getdel',KEYS[2]) end",
+                2, key, context, job,
+            )
             if box:
                 decoded = _decode_job(unseal(box, context))
                 if decoded["kind"] == "shard":
@@ -154,10 +159,14 @@ async def take(node):
 async def reply(node, job, text):
     key = agent_key(node)
     async with broker() as r:
-        if await r.get(key) != str(job):
-            return False
         context = f"{key}:{job}:answer"
-        return await r.set(context, seal(text, context), nx=True, ex=60)
+        # Do not acknowledge an orphaned answer if the lease expired or
+        # another request acquired the slot while this reply was arriving.
+        # Keep the existing first-answer and expiry semantics.
+        return bool(await r.eval(
+            "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('set',KEYS[2],ARGV[2],'NX','EX',60) end",
+            2, key, context, str(job), seal(text, context),
+        ))
 
 
 async def exchange(node, payload, *, timeout=50):
