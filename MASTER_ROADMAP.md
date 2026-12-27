@@ -1,3 +1,7 @@
+## [ANCAP Earn](docs/ANCAP_EARN_RU.md) — план запуска
+
+[ ] E0–E6. Начать с проверки мобильной корзины для веб-студий. До расширения нужны две группы с повторными продажами, сверенными выплатами и положительным вкладом. E7–E9 — проверки магазинов, обработка на GPU и частный архив.
+
 ## Splicing task on a single idle node — 2026-12-26
 
 [~] Prepared for review: one idle, consented, benchmarked node with an updated agent can run the splicing task. Reserved nodes remain available to customers, and the task yields to customer requests. Not deployed. See `docs/SPLICE_TASK_COMPUTE_GRANT.md`.
