@@ -162,6 +162,39 @@ def test_gguf_boolean_encoding_is_strict():
                 shard._parse_gguf(None, blob)
 
 
+def test_qwen_ordinary_text_pretokenization_boundaries():
+    # Expected pieces independently evaluated from the published Qwen2.5
+    # Unicode pre-tokenizer expression. No model weights or network needed.
+    for prompt, expected in (
+        ("abc123def", ["abc", "1", "2", "3", "def"]),
+        (" I’M I'M DON'T we'RE", [" I", "’M", " I", "'M", " DON", "'T", " we", "'RE"]),
+        ("  Hello\tworld\n  !\r\n\tNext",
+         [" ", " Hello", "\tworld", "\n", " ", " !\r\n", "\tNext"]),
+        ("привет_мир １２３ Ⅷ½", ["привет", "_мир", " ", "１", "２", "３", " ", "Ⅷ", "½"]),
+        ("a\u0301👩‍💻  !!next", ["a", "\u0301👩‍💻", " ", " !!", "next"]),
+        ("x\r\n  y", ["x", "\r\n", " ", " y"]),
+        ("x  ", ["x", "  "]),
+        ("x\x85y", ["x", "\x85y"]),
+        ("x\x1cy", ["x", "\x1cy"]),
+        ("我爱 AI 42", ["我爱", " AI", " ", "4", "2"]),
+        ("it'ſ a\ufeffb  \r  c", ["it", "'ſ", " a", "\ufeffb", "  \r", " ", " c"]),
+        ("", []),
+    ):
+        pieces = list(shard._qwen_pieces(prompt))
+        assert pieces == expected
+        assert "".join(pieces) == prompt
+
+
+def test_qwen_bpe_does_not_merge_across_number_or_letter_boundaries():
+    # All cross-boundary merges are deliberately present in this synthetic
+    # vocabulary. Only the ordinary-letter merge may be applied.
+    tokens = ["a", "b", "1", "2", "a1", "12", "2b", "ab"]
+    meta = {"tokenizer.ggml.tokens": tokens,
+            "tokenizer.ggml.merges": ["a 1", "1 2", "2 b", "a b"]}
+    assert shard._tokenize(meta, "a12b") == [0, 2, 3, 1]
+    assert shard._tokenize(meta, "ab") == [7]
+
+
 def _pack_q4_0(np, values):
     raw = bytearray()
     for index in range(0, len(values), 32):

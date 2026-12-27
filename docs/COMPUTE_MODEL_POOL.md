@@ -190,3 +190,16 @@ boolean encodings instead of treating arbitrary nonzero bytes as true
 ([GGUF format](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md)).
 This fixes BOS handling only; it is not full tokenizer or chat-template
 compatibility.
+
+Ordinary-text pre-tokenization now uses the Unicode letter, number and
+whitespace boundaries published in Qwen2.5's [1.5B tokenizer
+metadata](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/tokenizer.json)
+and [3B tokenizer metadata](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/tokenizer.json).
+In particular numbers occupy individual pieces, apostrophe contractions
+are case-insensitive, and whitespace/newline and punctuation boundaries
+are preserved before byte-BPE. The dependency-free scanner was compared
+against an independent Unicode-property regular-expression implementation
+on 27,764 representative generated text cases. The Python Unicode data
+version may differ from other tokenizer libraries. This does not implement
+the upstream NFC normalizer, special-token parsing or chat template, or
+establish actual trained-model tokenizer parity.
