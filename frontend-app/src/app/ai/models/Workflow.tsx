@@ -1,5 +1,6 @@
 "use client";
 
+import { AgencyDraft } from "./AgencyDraft";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { apiFetch } from "@/lib/api";
@@ -233,6 +234,15 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
         if (attemptedQuote) done();
       }
     }}>
+      {!preset && !recipe && <AgencyDraft ru={ru} disabled={busy || !!pendingQuote} apply={instructions => {
+        if (busy || pendingQuote) return false;
+        if ((steps.some(s => s.instruction.trim() || s.offer_id || s.fallback_id) || sharedTask || model || compute || recipeId) &&
+            !window.confirm(ru ? "Заменить текущие шаги и сбросить выбор моделей и Compute?" : "Replace draft and clear models and Compute?")) return false;
+        change(instructions.map(instruction => ({ ...blank, instruction })));
+        attach(""); setMode("sequential"); setTeamMode(null); setAppliedTeamTask(""); setSharedTask("");
+        setTail(null); setModel(""); setRecipeId(""); setQuoteFailed(false);
+        return true;
+      }} />}
       {!preset&&!recipe&&<fieldset disabled={busy} className="grid gap-3 rounded-xl border p-3">
         <legend>{ru?"Команда моделей":"Model team"}</legend>
         <label>{ru?"Общая задача для моделей":"Shared task for the models"}

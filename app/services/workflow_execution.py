@@ -1904,6 +1904,10 @@ WORKFLOW_CREDIT_PACKAGES: list[WorkflowCreditPackagePublic] = [
 
 
 def find_workflow_template(workflow_slug: str) -> WorkflowTemplatePublic | None:
+    # The dedicated checkout collects evidence that the generic catalog form lacks.
+    from app.services.agency_reports import REPORTS, report_template
+    if workflow_slug in REPORTS:
+        return report_template(workflow_slug)
     return next((item for item in WORKFLOW_TEMPLATES if item.slug == workflow_slug), None)
 
 
