@@ -266,6 +266,7 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
     activation = None
     token = None
     text = None
+    exact_prefix = None
     done = False
     width = None
     started = monotonic()
@@ -327,13 +328,24 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                             first_step = monotonic() - started
                         if "terminal_text" in result:
                             exact = result["terminal_text"]
-                            if not isinstance(exact, str) or len(exact) > 12000:
+                            if (
+                                not isinstance(exact, str) or len(exact) > 12000
+                                or (exact_prefix is not None and not exact.startswith(exact_prefix))
+                            ):
                                 if failed is not None:
                                     failed.append(shard["node"])
                                 return None
                             # This field is real cumulative model text, never a
                             # nonterminal control sentinel or a trimmed prefix.
-                            text = exact
+                            # A byte token can leave it unchanged, but the worker
+                            # must not remove or rewrite previously emitted text.
+                            exact_prefix = text = exact
+                        elif exact_prefix is not None:
+                            # Do not silently downgrade an established exact
+                            # stream to the ambiguous legacy sentinel protocol.
+                            if failed is not None:
+                                failed.append(shard["node"])
+                            return None
                         else:
                             # Older agents substitute "shard" for an empty
                             # answer, so preserve the legacy interpretation.

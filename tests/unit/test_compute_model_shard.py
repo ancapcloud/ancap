@@ -362,3 +362,80 @@ def test_nonterminal_shard_cannot_claim_generation_completed():
         assert asyncio.run(run_sharded(_planned_three_shards(), "hello", exchange=exchange, failed=failed)) is None
         assert failed == ["a"]
         assert calls == [("a", "prefill"), ("a", "finish")]
+
+
+def test_exact_terminal_text_cannot_shrink_or_rewrite_previous_output():
+    for previous, revised in (
+        ("partial answer", "partial"),
+        ("partial answer", "different answer"),
+        ("  Ж🙂", "Ж🙂 plus text"),
+        ("answer", ""),
+    ):
+        steps, finished, failed = [], [], []
+
+        async def exchange(node, job):
+            if job["phase"] == "finish":
+                finished.append(node)
+                return {"text": "done"}
+            if node != "c":
+                return {"activation": encode_activation([[1.0, 2.0]])}
+            step = job["step"]
+            steps.append(step)
+            exact = previous if step == 0 else revised
+            return {"text": exact.strip() or "shard", "terminal_text": exact,
+                    "token": step, "done": False}
+
+        assert asyncio.run(run_sharded(_planned_three_shards(), "hello", exchange=exchange, failed=failed)) is None
+        assert steps == [0, 1]
+        assert failed == ["c"]
+        assert sorted(finished) == ["a", "b", "c"]
+
+
+def test_exact_terminal_text_cannot_downgrade_to_legacy_reply():
+    for initial in ("", "  answer\n", "shard"):
+        steps, finished, failed = [], [], []
+
+        async def exchange(node, job):
+            if job["phase"] == "finish":
+                finished.append(node)
+                return {"text": "done"}
+            if node != "c":
+                return {"activation": encode_activation([[1.0, 2.0]])}
+            step = job["step"]
+            steps.append(step)
+            if step == 0:
+                return {"text": initial.strip() or "shard", "terminal_text": initial,
+                        "token": step, "done": False}
+            return {"text": "legacy replacement", "token": step, "done": False}
+
+        assert asyncio.run(run_sharded(_planned_three_shards(), "hello", exchange=exchange, failed=failed)) is None
+        assert steps == [0, 1]
+        assert failed == ["c"]
+        assert sorted(finished) == ["a", "b", "c"]
+
+
+def test_exact_terminal_text_allows_unchanged_prefix_and_append_only_output():
+    for replies, expected in (
+        ([{"text": "shard", "terminal_text": ""},
+          {"text": "shard", "terminal_text": ""},
+          {"text": "Ж🙂", "terminal_text": "  Ж🙂\n"}], "  Ж🙂\n"),
+        ([{"text": "shard", "terminal_text": "shard"},
+          {"text": "shard", "terminal_text": "shard"}], "shard"),
+        ([{"text": "  prefix"}, {"text": "new text", "terminal_text": "  new text"},
+          {"text": "new text!", "terminal_text": "  new text!"}], "  new text!"),
+        ([{"text": "prefix"}, {"text": "legacy replacement"}], "legacy replacement"),
+    ):
+        steps, failed = [], []
+
+        async def exchange(node, job):
+            if job["phase"] == "finish":
+                return {"text": "done"}
+            if node != "c":
+                return {"activation": encode_activation([[1.0, 2.0]])}
+            step = job["step"]
+            steps.append(step)
+            return {**replies[step], "token": step, "done": step == len(replies) - 1}
+
+        assert asyncio.run(run_sharded(_planned_three_shards(), "hello", exchange=exchange, failed=failed)) == expected
+        assert steps == list(range(len(replies)))
+        assert failed == []

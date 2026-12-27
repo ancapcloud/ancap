@@ -44,8 +44,15 @@ does not establish full tokenizer compatibility. Updated agents send a
 separate exact terminal-text field: the API and coordinator preserve spaces
 and literal answers such as "shard" or "done" without interpreting them as
 legacy control markers. Empty or whitespace-only final output remains no
-answer; older agents retain the legacy ambiguous text path. The exact
-field requires an updated agent and coordinator/API. Updated agents
+answer; older agents retain the legacy ambiguous text path. Once an exact
+prefix arrives (even an empty one), later terminal replies must carry an
+exact string starting with that prefix. An unchanged prefix is valid for
+pending UTF-8 bytes or a stop token, but rewritten, shortened or missing
+exact text fails the run rather than returning a different answer. A run
+that starts with legacy replies may establish its first exact prefix later;
+legacy text was not an exact prefix. This checks stream consistency, not
+truthfulness or completeness beyond the existing transport size limit.
+The exact field requires an updated agent and coordinator/API. Updated agents
 bound incoming prefill to 128 rows (decode to one). Only the first
 decode shard accepts a non-null token ID; it must be an integer within the
 supported range before weight access and within the actual Qwen vocabulary
