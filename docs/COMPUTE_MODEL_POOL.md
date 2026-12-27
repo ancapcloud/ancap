@@ -112,3 +112,39 @@ does not invent an answer. It may retry once on the remaining consented
 nodes. If that retry cannot finish, chat uses the free path.
 
 Public chat stays free. `1 EUR = 100 ACP`.
+
+
+## Offline comparison of the actual shard runtime
+
+Run from the repository root using the existing node Python environment:
+
+```sh
+python -m scripts.compute_shard_probe
+python -m scripts.compute_shard_probe --model qwen2.5:1.5b --allow-trained --max-tokens 4
+```
+
+The first command is a tiny synthetic smoke test. The second explicitly
+loads an **already installed** matching Ollama GGUF on the local machine;
+it never starts Ollama or ANCAP Node, downloads anything, contacts a
+provider, or submits an order. It requires NumPy and psutil, and rejects
+missing model files or measured available RAM below twice the blob size
+plus 1 GiB. This is a conservative preflight screen, not a guarantee of
+peak memory. Only run the trained option on a machine that can safely
+hold the whole model. The same manifest digest and file identity must
+remain valid throughout the comparison.
+
+The probe uses a fixed public test prompt, runs the actual shard worker
+first with the full layer range and then with two contiguous ranges and
+separate KV/weight caches in the same process, and compares every emitted
+token, cumulative text and stop flag exactly. It reports hashes instead
+of answer text, the number of generated tokens, local first-token time,
+elapsed time (including local weight loading, excluding the initial
+digest check), relayed activation bytes and first mismatch step.
+Exit codes: 0 = identical trace; 1 = mismatch; 2 = unavailable/failed.
+The full run precedes the split run, so OS file-cache warmth may differ.
+
+This is a **one-host CPU/NumPy runtime comparison**, not an independent
+device test, GPU/VRAM pooling benchmark, proof of model quality or a
+comparison against Ollama's implementation. Trained-model results,
+separate-device latency, and measured peak memory remain unverified
+until those experiments are actually performed.
