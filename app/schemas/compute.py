@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 Operation = Literal["count", "stats", "lengths", "qwen", "coder", "local"]
 ModelSource = Literal["huggingface", "ollama", "openai"]
@@ -475,6 +475,7 @@ class Work(Assignment):
     kind: str
     model: str | None = None
     source: ModelSource | None = None
+    preemptible: bool = False
 
 
 class Inference(Result):
@@ -504,9 +505,18 @@ class ProviderAnswer(BaseModel):
     token: int | None = Field(default=None, ge=0, le=10**7)
     done: bool | None = None
     failed: bool | None = None
+    # Unlike legacy text, an exact terminal answer may contain meaningful
+    # boundary whitespace or be empty while a byte token is incomplete.
+    terminal_text: Annotated[
+        str, StringConstraints(strip_whitespace=False, strict=True, max_length=12000)
+    ] | None = None
 
     @model_validator(mode="after")
     def present(self):
+        if self.terminal_text is not None and (
+            self.failed or self.activation is not None or self.token is None or self.done is None
+        ):
+            raise ValueError("Exact terminal text requires a successful terminal token reply")
         if self.failed:
             return self
         if not self.text and not self.activation and self.token is None:

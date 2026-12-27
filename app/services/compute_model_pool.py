@@ -9,6 +9,7 @@ relays activations. Nodes talk only to ANCAP. Public chat stays free.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import timedelta
 from time import monotonic
@@ -53,7 +54,9 @@ def _int(value):
 
 
 def spare_ram_mb(node) -> int:
-    metrics = getattr(node, "metrics", None) or {}
+    from app.services.compute_owner import capacity_metrics
+
+    metrics = capacity_metrics(node)
     total = _int(metrics.get("ram_total_mb"))
     used = _int(metrics.get("ram_used_mb"))
     if total is None or used is None or total <= 0 or used < 0 or used > total:
@@ -91,7 +94,9 @@ def shard_ready(node, model: str | None) -> bool:
 def can_host(node, model: str | None) -> bool:
     if not reports_model(node, model):
         return False
-    metrics = getattr(node, "metrics", None) or {}
+    from app.services.compute_owner import capacity_metrics
+
+    metrics = capacity_metrics(node)
     total = _int(metrics.get("ram_total_mb"))
     used = _int(metrics.get("ram_used_mb"))
     cpu = metrics.get("cpu_percent")
@@ -240,6 +245,10 @@ def workers_for(nodes, model: str):
 async def _exchange_shard(node, job):
     from app.services import pc_provider
 
+    # A finish acknowledgement is best-effort; do not hold a provider slot
+    # for the full inference-hop window just to release abandoned KV state.
+    if job.get("phase") == "finish":
+        return await pc_provider.exchange(node, job, timeout=5)
     return await pc_provider.exchange(node, job)
 
 
@@ -257,11 +266,13 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
     activation = None
     token = None
     text = None
+    exact_prefix = None
     done = False
     width = None
     started = monotonic()
     completed_steps = 0
     first_step = None
+    attempted = []
     try:
         for phase in ("prefill", "decode"):
             steps = 1 if phase == "prefill" else max(0, max_tokens - 1)
@@ -284,6 +295,11 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                         model_digest=digest,
                         step=0 if phase == "prefill" else index_in_phase + 1,
                     )
+                    if phase == "prefill":
+                        # Track even a hop whose reply is lost: the worker may
+                        # already have created its KV state. Uncontacted nodes
+                        # cannot have state for this fresh run ID.
+                        attempted.append(shard)
                     try:
                         result = await send(shard["node"], job)
                     except (TimeoutError, ConnectionError):
@@ -300,6 +316,9 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                             type(token) is not int or not 0 <= token <= 2**31 - 1
                             or type(done) is not bool or not isinstance(answer, str)
                             or result.get("activation") is not None
+                            # The worker must finalize its UTF-8 suffix and
+                            # acknowledge stopping on the last allowed token.
+                            or (completed_steps + 1 >= max_tokens and done is not True)
                         ):
                             if failed is not None:
                                 failed.append(shard["node"])
@@ -307,9 +326,32 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                         completed_steps += 1
                         if first_step is None:
                             first_step = monotonic() - started
-                        piece = answer.strip()
-                        if piece and piece not in ("shard", "done"):
-                            text = piece if phase == "prefill" else answer
+                        if "terminal_text" in result:
+                            exact = result["terminal_text"]
+                            if (
+                                not isinstance(exact, str) or len(exact) > 12000
+                                or (exact_prefix is not None and not exact.startswith(exact_prefix))
+                            ):
+                                if failed is not None:
+                                    failed.append(shard["node"])
+                                return None
+                            # This field is real cumulative model text, never a
+                            # nonterminal control sentinel or a trimmed prefix.
+                            # A byte token can leave it unchanged, but the worker
+                            # must not remove or rewrite previously emitted text.
+                            exact_prefix = text = exact
+                        elif exact_prefix is not None:
+                            # Do not silently downgrade an established exact
+                            # stream to the ambiguous legacy sentinel protocol.
+                            if failed is not None:
+                                failed.append(shard["node"])
+                            return None
+                        else:
+                            # Older agents substitute "shard" for an empty
+                            # answer, so preserve the legacy interpretation.
+                            piece = answer.strip()
+                            if piece and piece not in ("shard", "done"):
+                                text = piece if phase == "prefill" else answer
                     else:
                         activation = result.get("activation")
                         try:
@@ -318,6 +360,10 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                                 (row_count is not None and rows != row_count)
                                 or (width is not None and cols != width)
                                 or result.get("token") is not None
+                                # Intermediate replies carry activations only;
+                                # legacy explicit False and missing/None are valid.
+                                or (result.get("done") is not None and result.get("done") is not False)
+                                or result.get("terminal_text") is not None
                             ):
                                 raise ValueError("inconsistent activation shape")
                         except (ValueError, TypeError, RecursionError, OverflowError):
@@ -327,12 +373,14 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                         row_count, width = rows, cols
                 if phase == "prefill":
                     break
-        if text and exchange is None:
+        if not text or not text.strip():
+            return None
+        if exchange is None:
             from app.services.compute_reporting import record_run
             record_run(completed_steps, monotonic() - started, first_step)
-        return text or None
+        return text
     finally:
-        for shard in shards:
+        async def finish(shard):
             try:
                 await send(
                     shard["node"],
@@ -347,7 +395,11 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                 )
             except Exception:
                 # Finish is best-effort cache cleanup after the answer is already decided.
-                continue
+                pass
+
+        # Distinct nodes have independent provider slots. A silent node must
+        # not delay every other node's cleanup or multiply the wait by shard count.
+        await asyncio.gather(*(finish(shard) for shard in attempted))
 
 
 async def run_prompt(session, model: str, prompt: str, *, optional: bool = True) -> str | None:

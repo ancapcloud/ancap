@@ -38,8 +38,30 @@ def within_hours(node, stamp=None) -> bool:
     return hour >= start or hour <= end
 
 
-def load_within_ceiling(node) -> bool:
+def capacity_metrics(node) -> dict:
+    """Load available to customers after preemptible background work yields."""
     metrics = node.metrics or {}
+    baseline = metrics.get("background_baseline")
+    if not isinstance(baseline, dict):
+        return metrics
+    from datetime import datetime
+
+    try:
+        until = datetime.fromisoformat(baseline["until"])
+        if until <= now():
+            return metrics
+    except (KeyError, TypeError, ValueError):
+        return metrics
+    result = dict(metrics)
+    for key in ("cpu_percent", "ram_used_mb", "gpu_percent"):
+        actual, before = metrics.get(key), baseline.get(key)
+        if actual is not None and before is not None:
+            result[key] = min(actual, before)
+    return result
+
+
+def load_within_ceiling(node) -> bool:
+    metrics = capacity_metrics(node)
     cpu = metrics.get("cpu_percent")
     ram_total = metrics.get("ram_total_mb")
     ram_used = metrics.get("ram_used_mb")

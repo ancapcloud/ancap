@@ -214,6 +214,19 @@ async def choose(
     )
     if not nodes:
         return None
+    from app.services.compute_status import splice_active
+
+    splicing = {
+        str(key)
+        for key in await session.scalars(
+            select(Node.id).where(
+                Node.id.in_([node.id for node in nodes]), splice_active(Node.id)
+            )
+        )
+    }
+    free = [node for node in nodes if str(node.id) not in splicing]
+    if free:
+        nodes = free
     failures = await _failure_counts(session, [str(node.id) for node in nodes])
     graph = build_graph(nodes, failures)
     winner, _path = choose_from_graph(graph)

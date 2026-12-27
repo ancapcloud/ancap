@@ -7,12 +7,14 @@ Weights stay on this computer. Missing weights or a bad activation fail closed.
 
 from __future__ import annotations
 
+import codecs
 import hashlib
+import heapq
 import json
 import math
 import mmap
 import os
-import re
+import unicodedata
 import struct
 import time
 from pathlib import Path
@@ -31,6 +33,9 @@ SHARD_RUN_IDLE_SECONDS = 600
 MAX_ACTIVE_SHARD_RUNS = 2
 MAX_SHARD_STEPS = 48
 MAX_PREFILL_ROWS = 128
+MAX_QWEN_VOCAB = 262144
+# Bound the temporary decoded float32 weight tile, not total process memory.
+PACKED_TILE_BYTES = 8 * 1024**2
 
 
 def _memory_pressure():
@@ -142,6 +147,12 @@ def _tiny_block(rows, layer, cache):
     return [[a + b for a, b in zip(x, y)] for x, y in zip(residual, output)]
 
 
+def _checked_token_id(token, vocab):
+    if type(token) is not int or not 0 <= token < vocab:
+        raise ValueError("invalid shard token ID")
+    return token
+
+
 def _tiny_tokens(prompt):
     raw = (prompt or "a").encode("utf-8")[:64] or b"a"
     return [byte % TINY_VOCAB for byte in raw]
@@ -164,7 +175,7 @@ def _run_tiny(job, state):
             rows = [_tiny_embed(token) for token in tokens]
             state["tokens"] = tokens
         else:
-            token = int(job["token"])
+            token = _checked_token_id(job.get("token"), TINY_VOCAB)
             rows = [_tiny_embed(token)]
             state.setdefault("tokens", []).append(token)
     else:
@@ -313,17 +324,17 @@ def _needed_tensor(name: str, layer_start: int, layer_end: int, layers: int) -> 
     return False
 
 
+_QUANT_LAYOUT = {2: (32, 18), 8: (32, 34), 12: (256, 144), 14: (256, 210)}
+
+
 def _tensor_nbytes(count: int, kind: int) -> int:
     if kind == 0:
         return count * 4
     if kind == 1:
         return count * 2
-    if kind == 2:
-        return ((count + 31) // 32) * 18
-    if kind == 8:
-        return ((count + 31) // 32) * 34
-    if kind == 12:
-        return ((count + 255) // 256) * 144
+    if kind in _QUANT_LAYOUT:
+        block, size = _QUANT_LAYOUT[kind]
+        return ((count + block - 1) // block) * size
     raise ValueError("unsupported tensor type")
 
 
@@ -348,6 +359,8 @@ class PackedTensor:
             data = _dequant_q8_0(np, self.raw, 0, count)
         elif self.kind == 12:
             data = _dequant_q4_k(np, self.raw, 0, count)
+        elif self.kind == 14:
+            data = _dequant_q6_k(np, self.raw, 0, count)
         else:
             raise ValueError("unsupported tensor type")
         return data.reshape(self.shape)
@@ -358,20 +371,22 @@ class PackedTensor:
         if len(self.shape) != 2:
             raise ValueError("packed rows need a matrix")
         width = int(self.shape[-1])
-        block = 256 if self.kind == 12 else 32
-        if width % block:
-            table = self.dequant()
-            return table[start:end]
+        block, size = _QUANT_LAYOUT[self.kind]
+        if width <= 0 or width % block:
+            raise ValueError("invalid packed matrix width")
+        if not 0 <= start <= end <= self.shape[0]:
+            raise ValueError("invalid packed row range")
         elem_start = start * width
         count = (end - start) * width
-        size = 144 if self.kind == 12 else (18 if self.kind == 2 else 34)
         raw = self.raw[(elem_start // block) * size : ((elem_start + count) // block) * size]
         if self.kind == 2:
             data = _dequant_q4_0(np, raw, 0, count)
         elif self.kind == 8:
             data = _dequant_q8_0(np, raw, 0, count)
-        else:
+        elif self.kind == 12:
             data = _dequant_q4_k(np, raw, 0, count)
+        else:
+            data = _dequant_q6_k(np, raw, 0, count)
         return data.reshape(end - start, width)
 
 
@@ -396,51 +411,65 @@ def _read_gguf(path: Path, keep=None):
 def _parse_gguf(np, blob, keep=None):
     if blob[:4] != b"GGUF":
         raise ValueError("not a GGUF file")
+    if len(blob) < 24:
+        raise ValueError("truncated GGUF header")
     version, n_tensors, n_kv = struct.unpack_from("<IQQ", blob, 4)
     if version not in (2, 3):
         raise ValueError("unsupported GGUF")
     offset = 24
+    # Even empty names and the smallest scalar values need these bytes.
+    # Reject impossible counts before iterating or collecting descriptors.
+    if n_kv * 13 + n_tensors * 32 > len(blob) - offset:
+        raise ValueError("invalid GGUF header counts")
+
+    def require_bytes(pos, size, error="truncated GGUF metadata"):
+        if pos < 0 or size < 0 or size > len(blob) - pos:
+            raise ValueError(error)
+
+    def unpack(fmt, pos):
+        require_bytes(pos, struct.calcsize(fmt))
+        return struct.unpack_from(fmt, blob, pos)
 
     def read_str(pos):
-        (length,) = struct.unpack_from("<Q", blob, pos)
+        (length,) = unpack("<Q", pos)
         pos += 8
+        require_bytes(pos, length, "truncated GGUF string")
         text = blob[pos : pos + length].decode("utf-8")
         return text, pos + length
 
-    def read_value(pos, kind):
-        if kind == 0:
-            return blob[pos], pos + 1
-        if kind == 1:
-            return struct.unpack_from("<b", blob, pos)[0], pos + 1
-        if kind == 2:
-            return struct.unpack_from("<H", blob, pos)[0], pos + 2
-        if kind == 3:
-            return struct.unpack_from("<h", blob, pos)[0], pos + 2
-        if kind == 4:
-            return struct.unpack_from("<I", blob, pos)[0], pos + 4
-        if kind == 5:
-            return struct.unpack_from("<i", blob, pos)[0], pos + 4
-        if kind == 6:
-            return struct.unpack_from("<f", blob, pos)[0], pos + 4
-        if kind == 7:
-            return bool(blob[pos]), pos + 1
+    scalar_formats = {
+        0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i",
+        6: "<f", 7: "<B", 10: "<Q", 11: "<q", 12: "<d",
+    }
+    # For variable-sized values, count only the mandatory length/type fields.
+    minimum_bytes = {kind: struct.calcsize(fmt) for kind, fmt in scalar_formats.items()}
+    minimum_bytes.update({8: 8, 9: 12})
+
+    def read_value(pos, kind, depth=0):
+        if kind in scalar_formats:
+            fmt = scalar_formats[kind]
+            (value,) = unpack(fmt, pos)
+            if kind == 7:
+                if value not in (0, 1):
+                    raise ValueError("invalid GGUF boolean")
+                value = bool(value)
+            return value, pos + minimum_bytes[kind]
         if kind == 8:
             return read_str(pos)
         if kind == 9:
-            (inner,) = struct.unpack_from("<I", blob, pos)
-            (count,) = struct.unpack_from("<Q", blob, pos + 4)
+            if depth >= 32:
+                raise ValueError("GGUF array nesting limit")
+            inner, count = unpack("<IQ", pos)
             pos += 12
+            if inner not in minimum_bytes:
+                raise ValueError("unknown GGUF array element type")
+            if count > (len(blob) - pos) // minimum_bytes[inner]:
+                raise ValueError("invalid GGUF array length")
             items = []
             for _ in range(count):
-                value, pos = read_value(pos, inner)
+                value, pos = read_value(pos, inner, depth + 1)
                 items.append(value)
             return items, pos
-        if kind == 10:
-            return struct.unpack_from("<Q", blob, pos)[0], pos + 8
-        if kind == 11:
-            return struct.unpack_from("<q", blob, pos)[0], pos + 8
-        if kind == 12:
-            return struct.unpack_from("<d", blob, pos)[0], pos + 8
         raise ValueError("unknown GGUF value")
 
     meta = {}
@@ -448,7 +477,7 @@ def _parse_gguf(np, blob, keep=None):
         key, offset = read_str(offset)
         if key in meta:
             raise ValueError("duplicate GGUF metadata key")
-        (kind,) = struct.unpack_from("<I", blob, offset)
+        (kind,) = unpack("<I", offset)
         offset += 4
         meta[key], offset = read_value(offset, kind)
     infos = []
@@ -458,15 +487,15 @@ def _parse_gguf(np, blob, keep=None):
         if name in names:
             raise ValueError("duplicate GGUF tensor name")
         names.add(name)
-        (n_dims,) = struct.unpack_from("<I", blob, offset)
+        (n_dims,) = unpack("<I", offset)
         offset += 4
         if not 1 <= n_dims <= 4:
             raise ValueError("invalid GGUF tensor rank")
-        dims = list(struct.unpack_from("<" + "Q" * n_dims, blob, offset))
+        dims = list(unpack("<" + "Q" * n_dims, offset))
         if not all(dims):
             raise ValueError("invalid GGUF tensor dimensions")
         offset += 8 * n_dims
-        kind, data_off = struct.unpack_from("<IQ", blob, offset)
+        kind, data_off = unpack("<IQ", offset)
         offset += 12
         infos.append((name, dims, kind, data_off))
     align = meta.get("general.alignment", 32)
@@ -488,7 +517,7 @@ def _parse_gguf(np, blob, keep=None):
     for name, dims, kind, data_off in infos:
         if keep is not None and not keep(name):
             continue
-        block = 256 if kind == 12 else 32 if kind in (2, 8) else 1
+        block = _QUANT_LAYOUT.get(kind, (1, 0))[0]
         if dims[0] % block:
             raise ValueError("invalid GGUF quantized row width")
         count = math.prod(dims)
@@ -520,91 +549,178 @@ def _load_tensor(np, raw, dims, kind):
     return packed
 
 
-def _dequant_q4_0(np, blob, offset, count):
-    block = 32
+Q32_BATCH_BLOCKS = 2048  # At most 256 KiB of decoded float32 values.
+
+
+def _q32_batches(blob_size, offset, count, kind):
+    if kind not in (2, 8):
+        raise ValueError("invalid Q4_0/Q8_0 kind")
+    if offset < 0 or count < 0 or offset > blob_size:
+        raise ValueError("invalid Q4_0/Q8_0 range")
+    block, size = _QUANT_LAYOUT[kind]
+    blocks = (count + block - 1) // block
+    if offset + blocks * size > blob_size:
+        raise ValueError("truncated Q4_0/Q8_0 weights")
+    return (
+        (start, min(Q32_BATCH_BLOCKS, blocks - start))
+        for start in range(0, blocks, Q32_BATCH_BLOCKS)
+    )
+
+
+def _dequant_q32(np, blob, offset, count, kind):
+    """Vectorized Q4_0/Q8_0 decode, with bounded temporary blocks."""
+    batches = _q32_batches(len(blob), offset, count, kind)
+    block, size = _QUANT_LAYOUT[kind]
     out = np.empty(count, dtype=np.float32)
-    pos = 0
-    cursor = offset
-    while pos < count:
-        scale = np.frombuffer(blob, dtype="<f2", count=1, offset=cursor)[0].astype(
-            np.float32
-        )
-        cursor += 2
-        packed = np.frombuffer(blob, dtype=np.uint8, count=16, offset=cursor)
-        cursor += 16
-        lo = (packed & 0x0F).astype(np.int8) - 8
-        hi = (packed >> 4).astype(np.int8) - 8
-        values = np.empty(block, dtype=np.float32)
-        values[:16] = lo
-        values[16:] = hi
-        take = min(block, count - pos)
-        out[pos : pos + take] = values[:take] * scale
-        pos += take
+    for start, nblocks in batches:
+        raw = np.frombuffer(
+            blob, dtype=np.uint8, count=nblocks * size, offset=offset + start * size
+        ).reshape(nblocks, size)
+        factors = raw[:, :2].copy().view("<f2").astype(np.float32)
+        packed = raw[:, 2:]
+        if kind == 2:
+            values = np.empty((nblocks, block), dtype=np.int8)
+            values[:, :16] = (packed & 15).astype(np.int8) - 8
+            values[:, 16:] = (packed >> 4).astype(np.int8) - 8
+        else:
+            values = packed.view(np.int8)
+        decoded = values * factors
+        first = start * block
+        take = min(nblocks * block, count - first)
+        out[first : first + take] = decoded.reshape(-1)[:take]
     return out
+
+
+def _dequant_q4_0(np, blob, offset, count):
+    return _dequant_q32(np, blob, offset, count, 2)
 
 
 def _dequant_q8_0(np, blob, offset, count):
-    block = 32
-    out = np.empty(count, dtype=np.float32)
-    pos = 0
-    cursor = offset
-    while pos < count:
-        scale = np.frombuffer(blob, dtype="<f2", count=1, offset=cursor)[0].astype(
-            np.float32
-        )
-        cursor += 2
-        values = np.frombuffer(blob, dtype=np.int8, count=block, offset=cursor).astype(
-            np.float32
-        )
-        cursor += block
-        take = min(block, count - pos)
-        out[pos : pos + take] = values[:take] * scale
-        pos += take
-    return out
+    return _dequant_q32(np, blob, offset, count, 8)
+
+
+Q4_K_BATCH_BLOCKS = 256
+
+
+def _q4_k_batches(blob_size, offset, count):
+    if offset < 0 or count < 0 or offset > blob_size:
+        raise ValueError("invalid Q4_K range")
+    blocks = (count + 255) // 256
+    if offset + blocks * 144 > blob_size:
+        raise ValueError("truncated Q4_K weights")
+    return (
+        (start, min(Q4_K_BATCH_BLOCKS, blocks - start))
+        for start in range(0, blocks, Q4_K_BATCH_BLOCKS)
+    )
 
 
 def _dequant_q4_k(np, blob, offset, count):
-    qk = 256
+    """Decode bounded batches of GGML Q4_K superblocks, preserving row order."""
+    batches = _q4_k_batches(len(blob), offset, count)
     out = np.empty(count, dtype=np.float32)
-    pos = 0
-    cursor = offset
-    while pos < count:
-        d, dmin = np.frombuffer(blob, dtype="<f2", count=2, offset=cursor).astype(
-            np.float32
-        )
-        cursor += 4
-        scales = np.frombuffer(blob, dtype=np.uint8, count=12, offset=cursor)
-        cursor += 12
-        qs = np.frombuffer(blob, dtype=np.uint8, count=128, offset=cursor)
-        cursor += 128
-        decoded = np.empty(qk, dtype=np.float32)
-        is_ = 0
-        qs_off = 0
-        for j in range(0, qk, 64):
-            sc1, m1 = _q4_k_scale_min(scales, is_)
-            sc2, m2 = _q4_k_scale_min(scales, is_ + 1)
-            d1, min1 = d * sc1, dmin * m1
-            d2, min2 = d * sc2, dmin * m2
-            for l in range(32):
-                packed = int(qs[qs_off + l])
-                decoded[j + l] = d1 * (packed & 0x0F) - min1
-                decoded[j + 32 + l] = d2 * (packed >> 4) - min2
-            qs_off += 32
-            is_ += 2
-        take = min(qk, count - pos)
-        out[pos : pos + take] = decoded[:take]
-        pos += take
+    for start, nblocks in batches:
+        raw = np.frombuffer(
+            blob, dtype=np.uint8, count=nblocks * 144, offset=offset + start * 144
+        ).reshape(nblocks, 144)
+        factors = raw[:, :4].copy().view("<f2").astype(np.float32)
+        encoded = raw[:, 4:16]
+        scales = np.empty((nblocks, 8), dtype=np.uint8)
+        minima = np.empty_like(scales)
+        scales[:, :4] = encoded[:, :4] & 63
+        minima[:, :4] = encoded[:, 4:8] & 63
+        scales[:, 4:] = (encoded[:, 8:12] & 15) | ((encoded[:, :4] >> 6) << 4)
+        minima[:, 4:] = (encoded[:, 8:12] >> 4) | ((encoded[:, 4:8] >> 6) << 4)
+        packed = raw[:, 16:].reshape(nblocks, 4, 32)
+        quant = np.empty((nblocks, 8, 32), dtype=np.uint8)
+        quant[:, 0::2] = packed & 15
+        quant[:, 1::2] = packed >> 4
+        decoded = quant * (factors[:, 0, None, None] * scales[:, :, None])
+        decoded -= factors[:, 1, None, None] * minima[:, :, None]
+        first = start * 256
+        take = min(nblocks * 256, count - first)
+        out[first : first + take] = decoded.reshape(-1)[:take]
     return out
 
 
-def _q4_k_scale_min(scales, index):
-    if index < 4:
-        return int(scales[index] & 63), int(scales[index + 4] & 63)
-    packed = int(scales[index + 4])
+Q6_K_BATCH_BLOCKS = 256
+
+
+def _q6_k_batches(blob_size, offset, count):
+    if offset < 0 or count < 0 or offset > blob_size:
+        raise ValueError("invalid Q6_K range")
+    if count % 256:
+        raise ValueError("invalid Q6_K block count")
+    blocks = count // 256
+    if offset + blocks * 210 > blob_size:
+        raise ValueError("truncated Q6_K weights")
     return (
-        (packed & 0x0F) | ((int(scales[index - 4]) >> 6) << 4),
-        (packed >> 4) | ((int(scales[index]) >> 6) << 4),
+        (start, min(Q6_K_BATCH_BLOCKS, blocks - start))
+        for start in range(0, blocks, Q6_K_BATCH_BLOCKS)
     )
+
+
+def _dequant_q6_k(np, blob, offset, count):
+    """GGML Q6_K (256 weights, 210 bytes), decoded in bounded batches."""
+    batches = _q6_k_batches(len(blob), offset, count)
+    out = np.empty(count, dtype=np.float32)
+    shifts = np.array([0, 2, 4, 6], dtype=np.uint8).reshape(1, 1, 4, 1)
+    for start, nblocks in batches:
+        raw = np.frombuffer(
+            blob, dtype=np.uint8, count=nblocks * 210, offset=offset + start * 210
+        ).reshape(nblocks, 210)
+        low = raw[:, :128].reshape(nblocks, 2, 2, 32)
+        high = raw[:, 128:192].reshape(nblocks, 2, 32)
+        scales = raw[:, 192:208].view(np.int8).astype(np.float32)
+        factors = raw[:, 208:210].copy().view("<f2").astype(np.float32)
+        # Each half-superblock stores four groups of 32 values. The upper
+        # two bits are interleaved by group, and each scale covers 16 values.
+        groups = np.concatenate((low & 15, low >> 4), axis=2)
+        upper = ((high[:, :, None, :] >> shifts) & 3) << 4
+        quant = (groups | upper).reshape(nblocks, 16, 16).astype(np.int16) - 32
+        decoded = quant * (scales * factors)[:, :, None]
+        out[start * 256 : (start + nblocks) * 256] = decoded.reshape(-1)
+    return out
+
+
+def _qwen_bos(meta, vocab_size):
+    # Qwen2.5's byte-BPE tokenizer does not insert BOS by default.
+    # A configured token ID is not a request to insert it; GGUF has
+    # a separate boolean flag for that purpose.
+    bos = meta.get("tokenizer.ggml.bos_token_id", -1)
+    add_bos = meta.get("tokenizer.ggml.add_bos_token", False)
+    if (
+        type(bos) is not int or not -1 <= bos < vocab_size
+        or type(add_bos) is not bool or (add_bos and bos < 0)
+    ):
+        raise ValueError("missing or invalid shard BOS metadata")
+    return bos if add_bos else -1
+
+
+def _qwen_tokenizer_tables(meta):
+    """Validate the byte-BPE vocabulary and ordered merge table."""
+    tokens = meta.get("tokenizer.ggml.tokens")
+    merges = meta.get("tokenizer.ggml.merges")
+    if not isinstance(tokens, list) or not 1 <= len(tokens) <= MAX_QWEN_VOCAB:
+        raise ValueError("missing or invalid shard tokenizer vocabulary")
+    if not isinstance(merges, list) or len(merges) > MAX_QWEN_VOCAB:
+        raise ValueError("missing or invalid shard tokenizer merges")
+    index = {}
+    for i, token in enumerate(tokens):
+        if type(token) is not str or not token or token in index:
+            raise ValueError("invalid or duplicate shard tokenizer vocabulary entry")
+        index[token] = i
+    ranks = {}
+    for rank, merge in enumerate(merges):
+        if type(merge) is not str or merge.count(" ") != 1:
+            raise ValueError("invalid shard tokenizer merge")
+        left, right = merge.split(" ")
+        pair = (left, right)
+        if not left or not right or pair in ranks:
+            raise ValueError("invalid or duplicate shard tokenizer merge")
+        if left not in index or right not in index or left + right not in index:
+            raise ValueError("unrepresentable shard prompt token in tokenizer merge")
+        ranks[pair] = rank
+    return index, ranks
 
 
 def _qwen_spec(meta, model):
@@ -642,13 +758,13 @@ def _qwen_spec(meta, model):
     theta = number("rope.freq_base", 0, 1_000_000_000)
     tokens = meta.get("tokenizer.ggml.tokens")
     eos = meta.get("tokenizer.ggml.eos_token_id")
-    bos = meta.get("tokenizer.ggml.bos_token_id", -1)
     if (
-        not isinstance(tokens, list) or not 1 <= len(tokens) <= 262144
+        not isinstance(tokens, list) or not 1 <= len(tokens) <= MAX_QWEN_VOCAB
         or type(eos) is not int or not 0 <= eos < len(tokens)
-        or type(bos) is not int or not -1 <= bos < len(tokens)
     ):
         raise ValueError("missing or invalid shard tokenizer metadata")
+    _qwen_tokenizer_tables(meta)
+    bos = _qwen_bos(meta, len(tokens))
     return {
         "layers": layers, "width": width, "heads": heads, "kv_heads": kv_heads,
         "eps": eps, "theta": theta, "eos": eos, "bos": bos,
@@ -658,8 +774,20 @@ def _qwen_spec(meta, model):
 
 def _np_rmsnorm(np, rows, weight, eps):
     weight = _as_f32(np, weight)
-    scale = np.sqrt(np.mean(rows * rows, axis=-1, keepdims=True) + eps)
-    return (rows / scale) * weight
+    _require_finite(np, rows)
+    _require_finite(np, weight)
+    # Float32 squares or their sum can overflow for finite activations.
+    # Accumulate in float64 without materializing a matrix of squared values;
+    # keep the division wide enough for a very small positive epsilon too.
+    squared_sum = np.einsum("...i,...i->...", rows, rows, dtype=np.float64)
+    scale = np.sqrt(squared_sum / rows.shape[-1] + eps)
+    _require_finite(np, scale)
+    if np.any(scale <= 0):
+        raise ValueError("invalid shard normalization scale")
+    normalized = (rows / scale[..., None]).astype(rows.dtype, copy=False)
+    result = normalized * weight
+    _require_finite(np, result)
+    return result
 
 
 def _matrix(np, weight, inn, out):
@@ -671,12 +799,27 @@ def _matrix(np, weight, inn, out):
     raise ValueError("unexpected weight shape")
 
 
+def _packed_ranges(weight, inn, out):
+    if tuple(weight.shape) != (out, inn) or inn <= 0 or out <= 0:
+        raise ValueError("unexpected packed weight shape")
+    block, _size = _QUANT_LAYOUT[weight.kind]
+    if inn % block or inn * 4 > PACKED_TILE_BYTES:
+        raise ValueError("invalid packed matrix width")
+    tile = min(2048, PACKED_TILE_BYTES // (inn * 4))
+    return ((start, min(out, start + tile)) for start in range(0, out, tile))
+
+
 def _np_linear(np, rows, weight, bias=None, out_features=None):
-    weight = _as_f32(np, weight)
     inn = rows.shape[-1]
     out = int(out_features or (weight.shape[0] if weight.shape[-1] == inn else weight.shape[-1]))
-    aligned = _matrix(np, weight, inn, out)
-    result = rows @ aligned.T
+    if isinstance(weight, PackedTensor):
+        ranges = _packed_ranges(weight, inn, out)
+        result = np.empty((rows.shape[0], out), dtype=np.result_type(rows.dtype, np.float32))
+        for start, end in ranges:
+            result[:, start:end] = rows @ weight.rows(start, end).T
+    else:
+        aligned = _matrix(np, weight, inn, out)
+        result = rows @ aligned.T
     if bias is not None:
         result = result + _as_f32(np, bias)
     return result
@@ -729,6 +872,10 @@ def _qwen_block(np, rows, tensors, layer, spec, cache):
     pos0 = int(cache.get("pos") or 0)
     q = _rope(np, q, heads, pos0, spec["theta"])
     k = _rope(np, k, kv_heads, pos0, spec["theta"])
+    # Do not keep invalid projected values in the run-local KV cache.
+    _require_finite(np, q)
+    _require_finite(np, k)
+    _require_finite(np, v)
     cache.setdefault("k", []).append(k)
     cache.setdefault("v", []).append(v)
     cache["pos"] = pos0 + rows.shape[0]
@@ -742,9 +889,14 @@ def _qwen_block(np, rows, tensors, layer, spec, cache):
         kh = keys[:, kv * dim : (kv + 1) * dim]
         vh = vals[:, kv * dim : (kv + 1) * dim]
         scores = (qh @ kh.T) / math.sqrt(dim)
+        # Reject invalid raw scores before the causal mask can hide them.
+        _require_finite(np, scores)
         visible = keys.shape[0] - rows.shape[0]
         for i in range(rows.shape[0]):
-            scores[i, visible + i + 1 :] = -1e9
+            # A finite sentinel can outrank very negative visible scores.
+            # Every row has at least its own token visible, so softmax
+            # assigns exactly zero probability to future positions.
+            scores[i, visible + i + 1 :] = -np.inf
         weights = np.exp(scores - scores.max(axis=-1, keepdims=True))
         weights = weights / weights.sum(axis=-1, keepdims=True)
         attended[:, head * dim : (head + 1) * dim] = weights @ vh
@@ -780,57 +932,180 @@ BYTE_DECODER = {char: byte for byte, char in BYTE_ENCODER.items()}
 
 def _bpe(piece, ranks):
     parts = list(piece)
-    if len(parts) < 2:
+    n = len(parts)
+    if n < 2:
         return parts
-    while True:
-        best = None
-        best_rank = 10**9
-        for index in range(len(parts) - 1):
-            rank = ranks.get((parts[index], parts[index + 1]))
-            if rank is not None and rank < best_rank:
-                best = index
-                best_rank = rank
-        if best is None:
-            return parts
-        parts = parts[:best] + [parts[best] + parts[best + 1]] + parts[best + 2 :]
+    # Keep the original left-to-right positions as tie breakers. Updating
+    # only neighbors of a merge avoids rescanning every remaining symbol.
+    previous = list(range(-1, n - 1))
+    following = list(range(1, n + 1))
+    revisions = [0] * n
+    candidates = []
+
+    def queue(left):
+        if left < 0:
+            return
+        right = following[left]
+        if right >= n:
+            return
+        rank = ranks.get((parts[left], parts[right]))
+        if rank is not None:
+            heapq.heappush(candidates, (rank, left, right, revisions[left], revisions[right]))
+
+    for left in range(n - 1):
+        queue(left)
+
+    while candidates:
+        _, left, right, left_revision, right_revision = heapq.heappop(candidates)
+        # A previous merge may have removed or changed either symbol.
+        if (
+            not parts[left] or not parts[right] or following[left] != right
+            or revisions[left] != left_revision or revisions[right] != right_revision
+        ):
+            continue
+        parts[left] += parts[right]
+        parts[right] = ""
+        revisions[left] += 1
+        following[left] = following[right]
+        if following[left] < n:
+            previous[following[left]] = left
+        queue(previous[left])
+        queue(left)
+
+    return [part for part in parts if part]
+
+
+def _qwen_pieces(text):
+    """Split ordinary text by the Qwen2.5 pre-tokenizer's ordered rules.
+
+    The upstream pattern uses Unicode Letter/Number/White_Space properties
+    which the Python standard-library regex engine does not expose.
+    This scanner implements those boundaries without an agent dependency.
+    """
+    categories = [unicodedata.category(char) for char in text]
+    letters = [category.startswith("L") for category in categories]
+    numbers = [category.startswith("N") for category in categories]
+    spaces = [
+        category in ("Zs", "Zl", "Zp") or char in "\t\n\v\f\r\x85"
+        for char, category in zip(text, categories)
+    ]
+    n = len(text)
+    pos = 0
+
+    def punctuation(index):
+        return not (spaces[index] or letters[index] or numbers[index])
+
+    while pos < n:
+        start = pos
+        # Case-insensitive apostrophe contractions have first priority.
+        if text[pos] == "'":
+            for suffix in ("s", "t", "re", "ve", "m", "ll", "d"):
+                end = pos + 1 + len(suffix)
+                if text[pos + 1:end].casefold() == suffix:
+                    pos = end
+                    break
+            if pos != start:
+                yield text[start:pos]
+                continue
+        # A letter run may carry exactly one non-letter/non-number prefix,
+        # except for a CR or LF. Numbers always occupy individual pieces.
+        if letters[pos] or (
+            not numbers[pos] and text[pos] not in "\r\n"
+            and pos + 1 < n and letters[pos + 1]
+        ):
+            if not letters[pos]:
+                pos += 1
+            while pos < n and letters[pos]:
+                pos += 1
+        elif numbers[pos]:
+            pos += 1
+        # A punctuation/symbol run may carry one ASCII space and trailing
+        # CR/LF characters.
+        elif punctuation(pos) or (
+            text[pos] == " " and pos + 1 < n and punctuation(pos + 1)
+        ):
+            if text[pos] == " ":
+                pos += 1
+            while pos < n and punctuation(pos):
+                pos += 1
+            while pos < n and text[pos] in "\r\n":
+                pos += 1
+        else:
+            # Whitespace containing CR/LF ends at the last such character.
+            # Otherwise preserve a final space for the next piece when a
+            # non-space follows, just like the upstream negative lookahead.
+            last_newline = -1
+            while pos < n and spaces[pos]:
+                if text[pos] in "\r\n":
+                    last_newline = pos
+                pos += 1
+            if last_newline >= start:
+                pos = last_newline + 1
+            elif pos < n and pos - start > 1:
+                pos -= 1
+        yield text[start:pos]
 
 
 def _tokenize(meta, prompt):
-    tokens = meta.get("tokenizer.ggml.tokens") or []
-    merges = meta.get("tokenizer.ggml.merges") or []
-    if not tokens:
-        raise ValueError("tokenizer missing")
-    index = {token: i for i, token in enumerate(tokens)}
-    ranks = {
-        tuple(pair.split(" ", 1)): i for i, pair in enumerate(merges) if " " in pair
-    }
-    text = prompt or ""
-    pieces = re.findall(
-        r"'s|'t|'re|'ve|'m|'ll|'d| ?\w+| ?[^\s\w]+|\s+",
-        text,
-        flags=re.UNICODE,
-    ) or [" "]
+    index, ranks = _qwen_tokenizer_tables(meta)
+    tokens = meta["tokenizer.ggml.tokens"]
+    pieces = _qwen_pieces(prompt or " ")
     ids = []
-    unk = index.get("<unk>", 0)
+    bos = _qwen_bos(meta, len(tokens))
+    if bos >= 0:
+        ids.append(bos)
     for piece in pieces:
         encoded = "".join(BYTE_ENCODER[byte] for byte in piece.encode("utf-8"))
         for token in _bpe(encoded, ranks):
-            ids.append(index.get(token, unk))
-    bos = meta.get("tokenizer.ggml.bos_token_id")
-    if isinstance(bos, int) and bos >= 0:
-        ids = [bos] + ids
-    return ids[:128] or [int(bos or 1)]
+            # Byte-level BPE must represent every input piece. Substituting
+            # an unknown token (or arbitrary ID zero) changes the user's input.
+            if token not in index:
+                raise ValueError("unrepresentable shard prompt token")
+            ids.append(index[token])
+            # Do not silently run inference on only the first 128 tokens.
+            # The existing relay row bound includes any configured BOS.
+            if len(ids) > MAX_PREFILL_ROWS:
+                raise ValueError("shard prompt exceeds prefill token limit")
+    if not ids:
+        raise ValueError("empty shard prompt token sequence")
+    return ids
 
 
-def _detokenize(meta, token):
+def _qwen_is_eog(meta, token):
+    """Recognize the configured EOS and Qwen2.5's two EOG vocabulary entries."""
     tokens = meta.get("tokenizer.ggml.tokens") or []
-    if not (0 <= token < len(tokens)):
-        return ""
-    raw = str(tokens[token])
-    try:
-        return bytes(BYTE_DECODER[char] for char in raw).decode("utf-8", "replace")
-    except KeyError:
-        return raw.replace("Ġ", " ").replace("▁", " ")
+    if type(token) is not int or not 0 <= token < len(tokens):
+        raise ValueError("invalid generated token")
+    # Both supported Qwen2.5 Instruct sizes stop on im_end and endoftext.
+    # GGUF provides a single EOS ID; llama.cpp also recognizes these exact
+    # vocabulary entries. Never search decoded output or user prompt text.
+    return token == meta.get("tokenizer.ggml.eos_token_id") or tokens[token] in (
+        "<|im_end|>", "<|endoftext|>",
+    )
+
+
+def _detokenize(meta, token, state, *, done):
+    """Append a byte-BPE token, keeping an incomplete UTF-8 suffix run-local."""
+    tokens = meta.get("tokenizer.ggml.tokens") or []
+    eog = _qwen_is_eog(meta, token)
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    decoder.setstate((state.get("pending_utf8", b""), 0))
+    if eog:
+        # EOG is a control token, not part of the answer.
+        piece = decoder.decode(b"", final=True)
+    else:
+        raw = str(tokens[token])
+        try:
+            encoded = bytes(BYTE_DECODER[char] for char in raw)
+        except KeyError:
+            # Preserve the existing literal fallback, but do not join a
+            # pending byte prefix across a non-byte token.
+            piece = decoder.decode(b"", final=True) + raw.replace("Ġ", " ").replace("▁", " ")
+        else:
+            piece = decoder.decode(encoded, final=done)
+    state["pending_utf8"] = decoder.getstate()[0]
+    state["text"] = state.get("text", "") + piece
+    return state["text"]
 
 
 def _validate_qwen_tensors(tensors, spec, start, end):
@@ -919,8 +1194,8 @@ def _qwen_state(model, layer_start=0, layer_end=None, *, path, identity):
     return cached
 
 
-def _embed_rows(np, embed, tokens, width):
-    ids = [int(token) for token in tokens]
+def _embed_rows(np, embed, tokens, width, vocab):
+    ids = [_checked_token_id(token, vocab) for token in tokens]
     if isinstance(embed, PackedTensor):
         if embed.shape[-1] == width:
             return np.stack([embed.rows(token, token + 1)[0] for token in ids], axis=0)
@@ -934,14 +1209,21 @@ def _embed_rows(np, embed, tokens, width):
     return table[np.asarray(ids, dtype=np.int32)]
 
 
+def _require_finite(np, values):
+    if not np.isfinite(values).all():
+        raise ValueError("nonfinite shard computation")
+
+
 def _next_token(np, hidden, head, width):
+    _require_finite(np, hidden)
     vector = hidden[-1]
-    if isinstance(head, PackedTensor) and head.shape[-1] == width:
+    if isinstance(head, PackedTensor):
         best = 0
         best_score = None
         vocab = int(head.shape[0])
-        for start in range(0, vocab, 2048):
-            scores = head.rows(start, min(vocab, start + 2048)) @ vector
+        for start, end in _packed_ranges(head, width, vocab):
+            scores = head.rows(start, end) @ vector
+            _require_finite(np, scores)
             local = int(np.argmax(scores))
             score = float(scores[local])
             if best_score is None or score > best_score:
@@ -951,7 +1233,16 @@ def _next_token(np, hidden, head, width):
     table = _as_f32(np, head)
     if table.shape[-1] != width and table.shape[0] == width:
         table = table.T
-    return int(np.argmax(vector @ table.T))
+    scores = vector @ table.T
+    _require_finite(np, scores)
+    return int(np.argmax(scores))
+
+
+def _qwen_generation_done(state, token, meta):
+    # Each successful terminal step emits exactly one token, including prefill.
+    # The first shard's prompt tokens are not an output budget, and a terminal
+    # shard usually has no local tokenizer state at all.
+    return _qwen_is_eog(meta, token) or state["next_step"] + 1 >= state["limit"]
 
 
 def _run_qwen(job, state):
@@ -977,31 +1268,27 @@ def _run_qwen(job, state):
     if start == 0:
         if phase == "prefill":
             tokens = _tokenize(meta, job.get("prompt") or "")
-            state["tokens"] = tokens
         else:
-            tokens = [int(job["token"])]
-            state.setdefault("tokens", []).append(tokens[0])
-        rows = _embed_rows(np, embed, tokens, spec["width"])
+            tokens = [job.get("token")]
+        rows = _embed_rows(np, embed, tokens, spec["width"], spec["vocab"])
     else:
         decoded = decode_activation(job["activation"])
         rows = np.asarray(decoded, dtype=np.float32)
         if rows.shape[1] != spec["width"]:
             raise ValueError("activation width mismatch")
+    _require_finite(np, rows)
     caches = state.setdefault("layers", {})
     for layer in range(start, end):
         rows = _qwen_block(np, rows, tensors, layer, spec, caches.setdefault(layer, {}))
+        _require_finite(np, rows)
     if end == spec["layers"]:
         hidden = _np_rmsnorm(
             np, rows, tensors["output_norm.weight"], spec["eps"]
         )
         token = _next_token(np, hidden, tensors.get("output.weight", embed), spec["width"])
-        piece = _detokenize(meta, token)
-        text = (state.get("text") or "") + piece
-        state["text"] = text
-        done = token == spec["eos"] or len(state.get("tokens") or []) >= int(
-            job.get("max_tokens") or 12
-        )
-        return {"text": text.strip() or piece or " ", "activation": None, "token": token, "done": done}
+        done = _qwen_generation_done(state, token, meta)
+        text = _detokenize(meta, token, state, done=done)
+        return {"text": text, "activation": None, "token": token, "done": done}
     packed = encode_activation(rows.tolist())
     return {"text": "shard", "activation": packed, "token": None}
 
@@ -1091,6 +1378,13 @@ def run_job(job: dict) -> dict:
             raise ValueError("shard decode without active prefill")
         if step != state["next_step"] or limit != state["limit"] or step >= limit or state.get("done"):
             raise ValueError("unexpected shard step")
+        # Only the first shard of a decode step consumes a token. Reject
+        # malformed IDs before loading weights or modifying attention caches;
+        # Qwen also checks the actual vocabulary before indexing embeddings.
+        if start == 0 and phase == "decode":
+            _checked_token_id(job.get("token"), TINY_VOCAB if model == "ancap-tiny" else MAX_QWEN_VOCAB)
+        elif job.get("token") is not None:
+            raise ValueError("unexpected shard token ID")
         if start > 0:
             rows, _width = activation_shape(job.get("activation"))
             if (phase == "decode" and rows != 1) or rows > MAX_PREFILL_ROWS:

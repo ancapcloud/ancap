@@ -1,3 +1,17 @@
+## [ANCAP Earn](docs/ANCAP_EARN_RU.md) — план запуска
+
+[~] [Разовые отчёты для бизнеса](https://ancap.cloud/ai/reports) — €4,90 за анализ предоставленных данных. Резерв 490 ACP после подтверждения. Проверены локальные выдача и возврат. Открыты сверка первой внешней оплаты и фактических затрат, проверка качества и повторной покупки. Это отдельная услуга от проверки стенда исполнителями.
+
+[~] E3. [Пилот AI Quality Manager и AI Sales](docs/AGENCY_PILOT_RU.md) — проверка корзины на стенде в трёх размерах Chromium и два сценария анализа открытых данных в Workflow. Открыты физические устройства, 30 контрольных прогонов, проверка платного заказа и повторные продажи.
+
+[ ] E4. Новые категории выключены по умолчанию. До первой оплаты проверить разрешение на стенд, изоляцию, отзыв согласия, лимит, паузу, отмену, очистку доказательств и запрет повторного списания и выплаты. Проверить отказ узла и спор. Сверить миграции и резервную копию до выпуска.
+
+[ ] Начать с одного согласованного заказа. При утечке, дубле или расхождении остановить выдачу и продления категории, сохранить журнал, сверить открытые обязательства, провести возвраты и уведомить участников. Вернуть предыдущую версию без удаления истории. Возобновить после повторной приёмки.
+
+## Splicing task on a single idle node — 2026-12-26
+
+[~] Prepared for review: one idle, consented, benchmarked node with an updated agent can run the splicing task. Reserved nodes remain available to customers, and the task yields to customer requests. Not deployed. See `docs/SPLICE_TASK_COMPUTE_GRANT.md`.
+
 ## Model download consent and splicing compute grant — 2026-12-26
 
 [ ] Apply migration `135_splice_compute_grant` after `134_phone_node_platform` before deploying the API, frontend, and updated compute agent. Model downloads require the separate recorded download consent checkbox; the six existing required consent clauses remain. The 100,000 ACP ANCAP splicing grant is an initially unfunded budget. See `docs/SPLICE_TASK_COMPUTE_GRANT.md`. Public chat stays free. `1 EUR = 100 ACP`. Do not merge or deploy until asked.

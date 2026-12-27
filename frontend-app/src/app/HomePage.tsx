@@ -38,10 +38,10 @@ export function HomePage() {
 
       <main className={`${s.main} ${h.homeMain}`}>
         <HomeFirstRun afterHero={<>
-          <StartLinks />
-          <HomeChatDialog />
           <MarketBanner compact />
           <CreatorAiConnect key={lang} />
+          <HomeChatDialog />
+          <StartLinks />
         </>} />
 
         <HomeNetworkPower />

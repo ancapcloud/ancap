@@ -471,3 +471,45 @@ def test_workflow_proof_bundle_hash_changes_after_payment_confirmation(client):
 
     assert before_payload["proof_hash"] != after_payload["proof_hash"]
     assert after_payload["summary"]["payment_confirmed"] is True
+
+
+def test_agency_report_capture_and_reject_incomplete(client, monkeypatch):
+    from app.services import llm
+    import json
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "external_token_racp_only", True)
+    monkeypatch.setattr(settings, "llm_provider", "teneta_claude")
+    user, headers = _register_user(client)
+    _deposit_user_credits(client, amount="2000", headers=headers)
+    before = _user_balance(client, user["id"], headers=headers)
+    path = "/v1/workflow-store/runs"
+    evidence = "Mobile checkout blocked on 360x800 only"
+
+    async def provide(provider, prompt):
+        assert evidence in prompt
+        return json.dumps({"deliverable": report}), {}, 0, "ok", None
+
+    monkeypatch.setattr(llm, "_call_with_retry", provide)
+    for slug, report, expected in [
+        ("agency-cart-review", {"findings": "Checkout blocked on mobile", "risks": "Mobile users may abandon", "retest": "Retry checkout at 360x800"}, "completed"),
+        ("agency-lead-review", {"summary": "missing sections"}, "failed"),
+    ]:
+        body = {"workflow_slug": slug, "inputs": {"evidence": evidence}}
+        assert client.post(path, headers=headers, json=body).status_code == 422
+        body["require_model_result"] = True
+        assert client.post(path, headers=headers, json={**body, "inputs": {}}).status_code == 422
+        quote = client.post(path, headers=headers, json=body)
+        assert quote.status_code == 201, quote.text
+        run = quote.json()
+        assert Decimal(run["price"]["amount"]) == 490
+        url = path + "/" + run["id"]
+        payment = client.post(url + "/payment-intents", headers=headers, json={"payment_method": "credits"})
+        assert payment.status_code == 201 and payment.json()["reserved"]
+        result = client.post(url + "/execute", headers=headers)
+        assert result.status_code == 200, result.text
+        item = result.json()["item"]
+        assert item["status"] == expected
+        assert item["receipt"]["proof"]["payment_intent_status"] == ("captured" if expected == "completed" else "refunded")
+        assert client.post(url + "/execute", headers=headers).status_code == 400
+        assert _user_balance(client, user["id"], headers=headers) == before - 490

@@ -413,6 +413,9 @@ async def buy(s, user, body):
         .returning(Order)
     )
     require(order, "Request ID conflict")
+    from app.services.compute_splice import yield_node
+
+    await yield_node(s, node.id)
     from app.services.compute_owner import consume_job_slot
 
     require(consume_job_slot(node), "Node paused or over owner ceiling")
@@ -543,6 +546,9 @@ async def reroute(s, order, *, live: bool = True) -> bool:
         return False
     if not consume_job_slot(winner):
         return False
+    from app.services.compute_splice import yield_node
+
+    await yield_node(s, winner.id)
     (share,) = allocate(
         [QuoteLine(str(winner.owner_id), "compute", int(order.terms["gross"]))]
     )

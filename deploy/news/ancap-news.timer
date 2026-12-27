@@ -1,0 +1,10 @@
+[Unit]
+Description=ANCAP news Berlin schedule
+
+[Timer]
+OnCalendar=*-*-* 00,08..13,16:00,30:00 Europe/Berlin
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target
