@@ -76,3 +76,19 @@ async def test_generate_cleanup_logs_redis_failure_and_keeps_cancel(monkeypatch,
     redis.delete.assert_awaited()
     redis.eval.assert_awaited()
     assert "pc_provider cleanup failed" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_shard_finish_uses_a_short_provider_slot_window(monkeypatch):
+    from app.services.compute_model_pool import _exchange_shard
+
+    exchange = AsyncMock(return_value={"text": "done"})
+    monkeypatch.setattr(pc, "exchange", exchange)
+    node = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    for phase in ("prefill", "decode", "finish"):
+        job = {"ancap": "shard", "phase": phase}
+        assert await _exchange_shard(node, job) == {"text": "done"}
+        if phase == "finish":
+            exchange.assert_awaited_with(node, job, timeout=5)
+        else:
+            exchange.assert_awaited_with(node, job)

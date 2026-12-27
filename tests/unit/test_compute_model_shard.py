@@ -121,7 +121,74 @@ def test_invalid_activation_is_not_forwarded_to_another_node():
 
         assert asyncio.run(run_sharded(_planned_three_shards(), "hello", exchange=exchange, failed=failed)) is None
         assert failed == ["a"]
-        assert calls == [("a", "prefill"), ("a", "finish"), ("b", "finish"), ("c", "finish")]
+        assert calls == [("a", "prefill"), ("a", "finish")]
+
+
+def test_finish_only_contacted_nodes_including_the_hop_that_timed_out():
+    calls, failed = [], []
+
+    async def exchange(node, job):
+        calls.append((node, job["phase"]))
+        if job["phase"] == "finish":
+            return {"text": "done"}
+        if node == "b":
+            raise TimeoutError("test dropped reply")
+        return {"activation": encode_activation([[1.0, 2.0]])}
+
+    assert asyncio.run(run_sharded(_planned_three_shards(), "hello", exchange=exchange, failed=failed)) is None
+    assert failed == ["b"]
+    assert calls[:2] == [("a", "prefill"), ("b", "prefill")]
+    assert sorted(calls[2:]) == [("a", "finish"), ("b", "finish")]
+
+
+def test_finish_hops_run_concurrently_and_failure_does_not_replace_answer():
+    async def check():
+        started = set()
+        all_started = asyncio.Event()
+        async def exchange(node, job):
+            if job["phase"] == "finish":
+                started.add(node)
+                if len(started) == 3:
+                    all_started.set()
+                await all_started.wait()
+                if node == "b":
+                    raise TimeoutError("test dropped finish acknowledgement")
+                return {"text": "done"}
+            if node == "c":
+                return {"text": "answer", "terminal_text": "answer", "token": 1, "done": True}
+            return {"activation": encode_activation([[1.0, 2.0]])}
+        # A serialized cleanup cannot reach the barrier. Bound the test itself.
+        answer = await asyncio.wait_for(run_sharded(_planned_three_shards(), "hello", exchange=exchange), timeout=1)
+        assert answer == "answer"
+        assert started == {"a", "b", "c"}
+
+    asyncio.run(check())
+
+
+def test_cancelled_shard_run_cleans_contacted_nodes_and_preserves_cancellation():
+    async def check():
+        contacted = asyncio.Event()
+        finishes = []
+        async def exchange(node, job):
+            if job["phase"] == "finish":
+                finishes.append(node)
+                return {"text": "done"}
+            contacted.set()
+            await asyncio.Event().wait()
+            raise AssertionError("cancelled prefill resumed unexpectedly")
+
+        task = asyncio.create_task(run_sharded(_planned_three_shards(), "hello", exchange=exchange))
+        await asyncio.wait_for(contacted.wait(), timeout=1)
+        task.cancel()
+        try:
+            await asyncio.wait_for(task, timeout=1)
+        except asyncio.CancelledError:
+            pass
+        else:
+            raise AssertionError("run cancellation was lost")
+        assert finishes == ["a"]
+
+    asyncio.run(check())
 
 
 def test_inconsistent_shape_fails_before_the_next_shard():

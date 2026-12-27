@@ -51,6 +51,14 @@ apparently valid token by argmax. This is a finite-value check, not a
 model-accuracy guarantee. Failed
 computation discards its KV state; finish releases it and idle provider
 polls expire abandoned state after ten minutes without a successful step.
+The coordinator sends best-effort finish only to nodes it attempted to
+contact for that run, including a hop whose reply timed out. It sends
+these requests concurrently and uses a five-second broker exchange
+window for finish instead of the normal 50-second inference window
+(with bounded Redis cleanup afterward). A lost finish acknowledgement
+does not replace a successful answer, and an abandoned node still relies
+on the existing idle expiry; this is not a guarantee of prompt cancellation
+of computation already running on a node.
 The serialized worker retains at most one packed model/range cache,
 evicts it before loading a different assignment, and releases it when no
 active run needs another step with those exact weights. Interleaved
