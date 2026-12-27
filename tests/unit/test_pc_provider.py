@@ -153,11 +153,13 @@ async def test_reply_does_not_create_answer_after_provider_slot_reassigned(monke
 
     def guarded_reply(script, count, slot, answer, expected, box):
         values[key] = new  # slot changed before the atomic operation
-        assert (count, slot, answer, expected) == (2, key, context, old)
+        assert count == 2 and expected == old
+        assert answer == f"{slot}:{old}:answer"
+        assert slot in {key, pc.Worker(node.id, node.owner_id, pc.CPU_MODEL).key}
         assert "redis.call('get',KEYS[1])==ARGV[1]" in script
         assert "redis.call('set',KEYS[2],ARGV[2],'NX','EX',60)" in script
         assert pc.unseal(box, answer) == "late answer"
-        return set_answer(answer, box, nx=True, ex=60) if values.get(slot) == expected else None
+        return set_answer(answer, box, nx=True, ex=60) if values.get(slot) == expected else -1
 
     redis.get.side_effect = get_then_reassign
     redis.set.side_effect = set_answer
@@ -178,17 +180,23 @@ async def test_reply_accepts_only_first_answer_for_current_provider_slot(monkeyp
     monkeypatch.setattr(pc, "broker", lambda: redis)
 
     def guarded_reply(script, count, slot, answer, expected, box):
-        assert (count, slot, answer, expected) == (2, key, context, job)
+        assert count == 2 and expected == job
+        assert answer == f"{slot}:{job}:answer"
+        assert slot in {key, pc.Worker(node.id, node.owner_id, pc.CPU_MODEL).key}
         assert "redis.call('get',KEYS[1])==ARGV[1]" in script
         assert "redis.call('set',KEYS[2],ARGV[2],'NX','EX',60)" in script
-        if values.get(slot) != expected or answer in values:
+        if values.get(slot) != expected:
+            return -1
+        if answer in values:
             return None
         values[answer] = box
         return "OK"
 
     redis.eval.side_effect = guarded_reply
     assert await pc.reply(node, job, "first answer")
+    redis.eval.assert_awaited_once()
     assert not await pc.reply(node, job, "second answer")
+    assert redis.eval.await_count == 2  # A duplicate never probes another slot.
     assert pc.unseal(values[context], context) == "first answer"
     values.pop(key)
     values.pop(context)
@@ -247,7 +255,7 @@ async def test_consumed_answer_cannot_be_replaced_during_cleanup(monkeypatch, sh
             slot, answer, expected, box = args
             if values.get(slot) == expected:
                 return await set_value(answer, box, nx=True, ex=60)
-            return None
+            return -1
         if count == 1:  # Previous implementation's separate slot release.
             slot, expected = args
             if values.get(slot) == expected:
@@ -393,3 +401,64 @@ async def test_busy_slot_does_not_publish_or_release_another_job(monkeypatch, sh
     assert "redis.call('set',KEYS[2],ARGV[2],'EX',ARGV[4])" in script
     redis.get.assert_not_awaited()
     redis.set.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("original_model", [pc.CPU_MODEL, pc.MODEL])
+async def test_reply_uses_claimed_jobs_slot_after_heartbeat_changes(monkeypatch, original_model):
+    node = SimpleNamespace(
+        id=uuid4(), owner_id=uuid4(),
+        metrics={pc.MODELS[original_model]: True},
+    )
+    other_model = pc.MODEL if original_model == pc.CPU_MODEL else pc.CPU_MODEL
+    key = pc.Worker(node.id, node.owner_id, original_model).key
+    other_key = pc.Worker(node.id, node.owner_id, other_model).key
+    job, other_job = str(uuid4()), str(uuid4())
+    context = f"{key}:{job}"
+    other_context = f"{other_key}:{other_job}"
+    other_answer = pc.seal("unrelated", other_context + ":answer")
+    values = {
+        key: job, context: pc.seal("first prompt", context),
+        other_key: other_job, other_context + ":answer": other_answer,
+    }
+    redis = AsyncMock()
+    redis.__aenter__.return_value = redis
+    monkeypatch.setattr(pc, "broker", lambda: redis)
+
+    def evaluate(script, count, *args):
+        assert count == 2
+        if "'getdel'" in script:
+            slot, pending, expected = args
+            return values.pop(pending, None) if values.get(slot) == expected else None
+        slot, answer, expected, box = args
+        assert "redis.call('get',KEYS[1])==ARGV[1]" in script
+        assert "redis.call('set',KEYS[2],ARGV[2],'NX','EX',60)" in script
+        if values.get(slot) != expected:
+            # Distinguish stale/wrong slot from an occupied answer only when
+            # the script uses an explicit mismatch result.
+            return -1 if "return -1" in script else None
+        if answer in values:
+            return None
+        values[answer] = box
+        return "OK"
+
+    redis.get.side_effect = values.get
+    redis.eval.side_effect = evaluate
+    assert await pc.take(node) == {"id": job, "prompt": "first prompt"}
+    # CPU-only workers report qwen_cpu=False if their health poll times out
+    # during inference. The current agent_key then points to a different
+    # model slot than the request that was already claimed.
+    node.metrics = {} if original_model == pc.CPU_MODEL else {"qwen_cpu": True}
+    assert pc.agent_key(node) == other_key
+    assert not await pc.reply(SimpleNamespace(id=uuid4(), owner_id=node.owner_id), job, "wrong node")
+    assert not await pc.reply(SimpleNamespace(id=node.id, owner_id=uuid4()), job, "wrong owner")
+    assert await pc.reply(node, job, "first answer")
+    assert pc.unseal(values[context + ":answer"], context + ":answer") == "first answer"
+    assert not await pc.reply(node, job, "duplicate")
+    assert values[other_key] == other_job
+    assert values[other_context + ":answer"] == other_answer
+    assert f"{other_key}:{job}:answer" not in values
+    values.pop(key)
+    values.pop(context + ":answer")
+    assert not await pc.reply(node, job, "expired")
+    assert values == {other_key: other_job, other_context + ":answer": other_answer}

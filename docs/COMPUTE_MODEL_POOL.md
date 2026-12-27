@@ -84,7 +84,10 @@ operation, preserving their separate expiry windows and rejecting an
 occupied slot. If publication was applied but its response was lost,
 the caller attempts matching-job cleanup even without acquisition
 confirmation. If cleanup cannot be performed, the existing expiry is
-still the fallback. This
+still the fallback. A reply is matched to the original request lease
+across the authenticated node's two model slots, even if a later
+heartbeat changes its preferred model. Only a lease mismatch permits
+checking the other slot; a duplicate reply never does. This
 is not an exactly-once execution guarantee, nor does it interrupt a worker
 that claimed a request before expiry.
 The serialized worker retains at most one packed model/range cache,

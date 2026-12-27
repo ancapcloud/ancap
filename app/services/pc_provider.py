@@ -168,16 +168,26 @@ async def take(node):
 
 
 async def reply(node, job, text):
-    key = agent_key(node)
+    preferred = agent_key(node)
+    keys = [preferred]
+    for model in MODELS:
+        key = Worker(node.id, node.owner_id, model).key
+        if key != preferred:
+            keys.append(key)
     async with broker() as r:
-        context = f"{key}:{job}:answer"
-        # Do not acknowledge an orphaned answer if the lease expired or
-        # another request acquired the slot while this reply was arriving.
-        # Keep the existing first-answer and expiry semantics.
-        return bool(await r.eval(
-            "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('set',KEYS[2],ARGV[2],'NX','EX',60) end",
-            2, key, context, str(job), seal(text, context),
-        ))
+        for key in keys:
+            context = f"{key}:{job}:answer"
+            # Heartbeats can change the preferred model after a job is
+            # claimed. Try the other owner/node-bound slot only if the
+            # current lease is not this job, never for a duplicate answer.
+            result = await r.eval(
+                "if redis.call('get',KEYS[1])==ARGV[1] then "
+                "return redis.call('set',KEYS[2],ARGV[2],'NX','EX',60) end; return -1",
+                2, key, context, str(job), seal(text, context),
+            )
+            if result != -1:
+                return bool(result)
+    return False
 
 
 async def exchange(node, payload, *, timeout=50):
