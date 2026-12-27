@@ -75,7 +75,10 @@ of computation already running on a node. The provider broker checks the
 current request ID and consumes a pending request, or stores its first
 answer with the existing expiry, in one Redis operation. A slot reassigned
 between the initial lookup and claim cannot expose the old request; a
-reply after reassignment or expiry cannot create an orphaned answer. This
+reply after reassignment or expiry cannot create an orphaned answer. The
+reader retains the first answer until atomic cleanup removes its own
+payload and answer and releases only its matching slot. Duplicate replies
+therefore cannot replace the consumed answer during cleanup. This
 is not an exactly-once execution guarantee, nor does it interrupt a worker
 that claimed a request before expiry.
 The serialized worker retains at most one packed model/range cache,

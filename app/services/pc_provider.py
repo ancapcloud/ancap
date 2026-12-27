@@ -48,6 +48,17 @@ def broker():
     )
 
 
+async def _release(r, key, job, context):
+    # The answer remains present until the lease is released. Removing it
+    # separately would allow a duplicate reply to succeed in that gap.
+    # Always clear this job's unique keys, but never release a successor.
+    await r.eval(
+        "if redis.call('get',KEYS[1])==ARGV[1] then redis.call('del',KEYS[1]) end;"
+        "return redis.call('del',KEYS[2],KEYS[3])",
+        3, key, context, context + ":answer", job,
+    )
+
+
 async def generate(worker, model, prompt):
     if model not in MODELS or worker.model != model or not 0 < len(prompt) <= 2000:
         return None
@@ -69,7 +80,7 @@ async def generate(worker, model, prompt):
                     # active model still has the full response window.
                     if polls == 40 and await r.getdel(context):
                         break
-                    answer = await r.getdel(context + ":answer")
+                    answer = await r.get(context + ":answer")
                     if answer:
                         text = unseal(answer, context + ":answer").strip()
                         if text and len(text) <= 12000 and chr(0) not in text:
@@ -78,27 +89,11 @@ async def generate(worker, model, prompt):
             finally:
                 # Marketplace chat cancels generate after a short wait. Shield the
                 # lock release so the next visitor is not blocked by a stale key.
-                cleanup_failed = False
                 try:
-                    await asyncio.shield(r.delete(context, context + ":answer"))
+                    await asyncio.shield(_release(r, key, job, context))
                 except asyncio.CancelledError:
                     raise
                 except (TimeoutError, RedisError):
-                    cleanup_failed = True
-                try:
-                    await asyncio.shield(
-                        r.eval(
-                            "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end",
-                            1,
-                            key,
-                            job,
-                        )
-                    )
-                except asyncio.CancelledError:
-                    raise
-                except (TimeoutError, RedisError):
-                    cleanup_failed = True
-                if cleanup_failed:
                     # Redis keys expire in 45-60s. A cleanup miss must not hide
                     # the generate result or a cancellation of the wait.
                     log.warning("pc_provider cleanup failed job=%s", job)
@@ -190,7 +185,7 @@ async def exchange(node, payload, *, timeout=50):
                 await r.set(context, seal(raw, context), ex=timeout)
                 while True:
                     await asyncio.sleep(0.05)
-                    answer = await r.getdel(context + ":answer")
+                    answer = await r.get(context + ":answer")
                     if answer:
                         text = unseal(answer, context + ":answer")
                         if text.startswith("{"):
@@ -200,24 +195,11 @@ async def exchange(node, payload, *, timeout=50):
                         break
             finally:
                 try:
-                    await asyncio.shield(r.delete(context, context + ":answer"))
+                    await asyncio.shield(_release(r, key, job, context))
                 except asyncio.CancelledError:
                     raise
                 except (TimeoutError, RedisError):
                     log.warning("pc_provider shard cleanup failed job=%s", job)
-                try:
-                    await asyncio.shield(
-                        r.eval(
-                            "if redis.call('get',KEYS[1])==ARGV[1] then return redis.call('del',KEYS[1]) end",
-                            1,
-                            key,
-                            job,
-                        )
-                    )
-                except asyncio.CancelledError:
-                    raise
-                except (TimeoutError, RedisError):
-                    log.warning("pc_provider shard lock cleanup failed job=%s", job)
         return result
     except (TimeoutError, RedisError, ValueError, InvalidTag):
         return None
