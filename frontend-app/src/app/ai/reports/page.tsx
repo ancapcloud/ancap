@@ -47,6 +47,7 @@ function Reports({ ru, member, loading }: {ru:boolean; member:boolean; loading:b
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState("");
   const [agreed, agree] = useState(false);
+  const [returnPath, setReturnPath] = useState("/ai/reports");
   const [restore, recover] = useState("");
   const active = useRef(true);
   const lock = useRef(false);
@@ -62,7 +63,10 @@ function Reports({ ru, member, loading }: {ru:boolean; member:boolean; loading:b
   useEffect(() => {
     active.current = true;
     const id = new URLSearchParams(location.search).get("run");
-    if (member && id) recover(id);
+    if (id && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) {
+      if (member) recover(id);
+      else setReturnPath("/ai/reports?run=" + id);
+    }
     return () => { active.current = false; };
   }, [member]);
   async function action(kind:"quote"|"pay"|"execute"|"cancel"|"refresh") {
@@ -122,7 +126,7 @@ function Reports({ ru, member, loading }: {ru:boolean; member:boolean; loading:b
         <p>{cart
           ? t("Вставьте наблюдения о корзине и размерах экрана. Получите разбор сбоев, рисков и план повторной проверки. Сайт не посещается.", "Paste checkout observations and screen sizes for findings, risks and retest steps. No site visit.")
           : t("Укажите профиль компании и заказы с источниками. Получите приоритеты, вопросы и черновик письма. Поиска и рассылки нет.", "Provide a company profile and sourced leads for ranking, questions and an unsent draft. No browsing or outreach.")}</p>
-        {!member ? <Link className={primary} href="/login?next=%2Fai%2Freports">{t("Войти для заказа","Sign in to order")}</Link> :
+        {!member ? <Link className={primary} href={"/login?next=" + encodeURIComponent(returnPath)}>{t("Войти для заказа","Sign in to order")}</Link> :
           !run ? <>
             <label>{t("Только публичные данные без секретов и личной информации","Public data only. No secrets or personal information")}
               <textarea rows={7} maxLength={4000} value={input} onChange={e=>{edit(e.target.value);key.current="";fail("");}}

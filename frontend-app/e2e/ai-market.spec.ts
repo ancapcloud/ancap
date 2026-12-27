@@ -927,3 +927,11 @@ for (const refund of [false, true]) test("business report confirms one reservati
   await expect(page.getByText(refund?"Reservation refunded":"Mobile button missing")).toBeVisible();
   expect([reservations,executions]).toEqual([1,1]);
 });
+
+test("signed-out report recovery preserves the run ID across sign-in", async ({ page }) => {
+  const id = "b21354ec-667f-418c-92b8-d2b627cbc446";
+  await page.route("**/v1/**", route => route.fulfill({ status:401, json:{ detail:"Not authenticated" } }));
+  await page.goto("/ai/reports?run="+id+"&next=untrusted");
+  await expect(page.getByRole("link", {name:"Sign in to order"})).toHaveAttribute(
+    "href", "/login?next="+encodeURIComponent("/ai/reports?run="+id));
+});
