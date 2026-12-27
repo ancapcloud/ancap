@@ -48,6 +48,16 @@ def broker():
     )
 
 
+async def _publish(r, key, job, context, raw, *, lease_ttl, payload_ttl):
+    # Publish the lease and its encrypted payload together. A worker cannot
+    # observe a half-published request, and a busy slot is never overwritten.
+    return bool(await r.eval(
+        "if redis.call('set',KEYS[1],ARGV[1],'NX','EX',ARGV[3]) then "
+        "redis.call('set',KEYS[2],ARGV[2],'EX',ARGV[4]); return 1 end; return 0",
+        2, key, context, job, seal(raw, context), lease_ttl, payload_ttl,
+    ))
+
+
 async def _release(r, key, job, context):
     # The answer remains present until the lease is released. Removing it
     # separately would allow a duplicate reply to succeed in that gap.
@@ -68,10 +78,13 @@ async def generate(worker, model, prompt):
     result = None
     try:
         async with asyncio.timeout(55), broker() as r:
-            if not await r.set(key, job, nx=True, ex=60):
-                return None
+            acquired = None
             try:
-                await r.set(context, seal(prompt, context), ex=45)
+                acquired = await _publish(
+                    r, key, job, context, prompt, lease_ttl=60, payload_ttl=45,
+                )
+                if not acquired:
+                    return None
                 polls = 0
                 while True:
                     await asyncio.sleep(0.4)
@@ -87,16 +100,19 @@ async def generate(worker, model, prompt):
                             result = text
                         break
             finally:
-                # Marketplace chat cancels generate after a short wait. Shield the
-                # lock release so the next visitor is not blocked by a stale key.
-                try:
-                    await asyncio.shield(_release(r, key, job, context))
-                except asyncio.CancelledError:
-                    raise
-                except (TimeoutError, RedisError):
-                    # Redis keys expire in 45-60s. A cleanup miss must not hide
-                    # the generate result or a cancellation of the wait.
-                    log.warning("pc_provider cleanup failed job=%s", job)
+                # None means the publication response may have been lost.
+                # Best-effort cleanup must also cover that ambiguous outcome.
+                if acquired is not False:
+                    # Marketplace chat cancels generate after a short wait. Shield the
+                    # lock release so the next visitor is not blocked by a stale key.
+                    try:
+                        await asyncio.shield(_release(r, key, job, context))
+                    except asyncio.CancelledError:
+                        raise
+                    except (TimeoutError, RedisError):
+                        # Redis keys expire in 45-60s. A cleanup miss must not hide
+                        # the generate result or a cancellation of the wait.
+                        log.warning("pc_provider cleanup failed job=%s", job)
         return result
     except (TimeoutError, RedisError, ValueError, InvalidTag):
         return None
@@ -179,10 +195,13 @@ async def exchange(node, payload, *, timeout=50):
     result = None
     try:
         async with asyncio.timeout(timeout), broker() as r:
-            if not await r.set(key, job, nx=True, ex=timeout + 5):
-                return None
+            acquired = None
             try:
-                await r.set(context, seal(raw, context), ex=timeout)
+                acquired = await _publish(
+                    r, key, job, context, raw, lease_ttl=timeout + 5, payload_ttl=timeout,
+                )
+                if not acquired:
+                    return None
                 while True:
                     await asyncio.sleep(0.05)
                     answer = await r.get(context + ":answer")
@@ -194,12 +213,15 @@ async def exchange(node, payload, *, timeout=50):
                                 result = parsed
                         break
             finally:
-                try:
-                    await asyncio.shield(_release(r, key, job, context))
-                except asyncio.CancelledError:
-                    raise
-                except (TimeoutError, RedisError):
-                    log.warning("pc_provider shard cleanup failed job=%s", job)
+                # None means the publication response may have been lost.
+                # Best-effort cleanup must also cover that ambiguous outcome.
+                if acquired is not False:
+                    try:
+                        await asyncio.shield(_release(r, key, job, context))
+                    except asyncio.CancelledError:
+                        raise
+                    except (TimeoutError, RedisError):
+                        log.warning("pc_provider shard cleanup failed job=%s", job)
         return result
     except (TimeoutError, RedisError, ValueError, InvalidTag):
         return None
