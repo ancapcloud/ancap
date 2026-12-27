@@ -171,3 +171,11 @@ very negative score. Synthetic grouped-head tests compare the first
 token with an independent visible-value reference and batched prefill
 with incremental attention; invalid runs discard partial KV state.
 This does not establish trained-model numerical parity.
+
+The Qwen prefill rejects input pieces that its byte-BPE vocabulary cannot
+represent instead of substituting an unknown token or ID zero. It also
+rejects prompts exceeding the existing 128-token prefill row bound
+(including the existing BOS insertion), rather than quietly truncating
+the input. The run is discarded on these failures; callers can still use
+the existing failure/retry/fallback policy. This is not a new context
+window, full Qwen tokenizer compatibility, or a chat-template change.

@@ -91,6 +91,29 @@ def test_qwen_tokenizer_uses_byte_pieces():
     assert shard._tokenize(meta, "hi") == [3]
 
 
+def test_qwen_tokenizer_rejects_missing_pieces_and_overlong_prompts():
+    meta = {"tokenizer.ggml.tokens": ["a", "b", "ab"],
+            "tokenizer.ggml.merges": ["a b"]}
+    assert shard._tokenize(meta, "ab") == [2]
+    assert shard._tokenize(meta, "a" * 128) == [0] * 128
+    with pytest.raises(ValueError, match="prefill token limit"):
+        shard._tokenize(meta, "a" * 129)
+    # A configured BOS consumes a prefill row, including when its ID is zero.
+    bos = {**meta, "tokenizer.ggml.bos_token_id": 0}
+    assert shard._tokenize(bos, "b" * 127) == [0] + [1] * 127
+    with pytest.raises(ValueError, match="prefill token limit"):
+        shard._tokenize(bos, "b" * 128)
+    for vocabulary in (["a"], ["a", "<unk>"]):
+        missing = {"tokenizer.ggml.tokens": vocabulary}
+        for prompt in ("ab", "Ж"):
+            with pytest.raises(ValueError, match="unrepresentable shard prompt"):
+                shard._tokenize(missing, prompt)
+    # A malformed merge referencing an absent vocabulary entry must fail,
+    # even when its constituent bytes are present.
+    with pytest.raises(ValueError, match="unrepresentable shard prompt"):
+        shard._tokenize({**meta, "tokenizer.ggml.tokens": ["a", "b"]}, "ab")
+
+
 def _pack_q4_0(np, values):
     raw = bytearray()
     for index in range(0, len(values), 32):
@@ -785,7 +808,7 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
 
     monkeypatch.setattr(shard, "_qwen_state", state)
 
-    def generate(ranges, limit):
+    def generate(ranges, limit, prompt="aaaaaa"):
         stores = [{} for _ in ranges]
         replies = []
         token = None
@@ -798,7 +821,7 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
                     "model_digest": "sha256:" + "a" * 64,
                     "layer_start": start, "layer_end": end,
                     "phase": "prefill" if step == 0 else "decode",
-                    "step": step, "max_tokens": limit, "prompt": "aaaaaa",
+                    "step": step, "max_tokens": limit, "prompt": prompt,
                     "token": token if start == 0 and step > 0 else None, "activation": activation,
                 })
                 activation = result.get("activation")
@@ -821,6 +844,11 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
     first = {"ancap": "shard", "run": "invalid-qwen", "model": model,
              "model_digest": "sha256:" + "a" * 64, "layer_start": 0, "layer_end": 18,
              "phase": "prefill", "step": 0, "max_tokens": 3, "prompt": "aaaa"}
+    for invalid_prompt, message in (("x", "unrepresentable shard prompt"), ("a" * 129, "prefill token limit")):
+        monkeypatch.setattr(shard, "RUNS", {})
+        with pytest.raises(ValueError, match=message):
+            shard.run_job({**first, "prompt": invalid_prompt})
+        assert shard.RUNS == {}
     for invalid in (-1, True, 1.5, "1", spec["vocab"]):
         monkeypatch.setattr(shard, "RUNS", {})
         shard.run_job(first)
@@ -840,6 +868,7 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
     assert generate([(0, 18), (18, 36)], 1) == [(1, "b", True)]
     # Exercise the actual probe against the synthetic Qwen tensor fixture.
     # This is not a trained GGUF or a device-to-device benchmark.
+    monkeypatch.setattr(compute_shard_probe, "PROMPT", "aaaaaa")
     report = compute_shard_probe.compare_layouts(model, "sha256:" + "a" * 64, 18, 3)
     assert report["status"] == "match"
     assert report["full"]["generated_tokens"] == report["split"]["generated_tokens"] == 3
@@ -902,7 +931,7 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
     for ranges in ([(0, 36)], [(0, 18), (18, 36)]):
         generated = iter([0, 1, 2])
         monkeypatch.setattr(shard, "_next_token", lambda *_args: next(generated))
-        assert generate(ranges, 3) == [(0, "", False), (1, "Ж", False), (2, "Ж", True)]
+        assert generate(ranges, 3, prompt="Ж") == [(0, "", False), (1, "Ж", False), (2, "Ж", True)]
 
 
 def test_qwen_detokenize_keeps_utf8_across_token_boundaries_and_omits_eos():
