@@ -40,7 +40,11 @@ and literal answers such as "shard" or "done" without interpreting them as
 legacy control markers. Empty or whitespace-only final output remains no
 answer; older agents retain the legacy ambiguous text path. The exact
 field requires an updated agent and coordinator/API. Updated agents
-bound incoming prefill to 128 rows (decode to one). Failed
+bound incoming prefill to 128 rows (decode to one). Only the first
+decode shard accepts a non-null token ID; it must be an integer within the
+supported range before weight access and within the actual Qwen vocabulary
+before embedding. Invalid IDs cannot wrap to negative NumPy indices or
+silently convert strings, booleans or floats. Failed
 computation discards its KV state; finish releases it and idle provider
 polls expire abandoned state after ten minutes without a successful step.
 The serialized worker retains at most one packed model/range cache,
