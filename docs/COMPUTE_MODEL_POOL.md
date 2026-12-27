@@ -155,3 +155,11 @@ prevents overflow of finite float32 squares or sums from silently making
 a row zero. Nonfinite normalization input, weights, scale or output fail
 the run. Synthetic extreme-value and full/split tests exercise this path;
 trained-model precision and performance still require measurement.
+
+Backend CI's database-free `test-unit` job installs the separately
+hash-pinned Linux/Python 3.11 NumPy wheel before running unit tests.
+Numerical shard tests must import NumPy in this job rather than silently
+skip. Other environments may still run structural tests without NumPy.
+The test lock is not an API image or node-agent dependency. These are
+CPU synthetic regression tests, not evidence of trained-model accuracy,
+multiple physical devices or GPU performance.
