@@ -1,5 +1,6 @@
 """Shard runtime keeps tokenizer pieces and loads only assigned tensors."""
 
+import math
 import struct
 from types import SimpleNamespace
 from pathlib import Path
@@ -819,6 +820,14 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
     assert report["status"] == "match"
     assert report["full"]["generated_tokens"] == report["split"]["generated_tokens"] == 3
     assert report["split"]["relayed_activation_bytes"] > 0
+    # Large finite embeddings must not collapse to zero at RMSNorm. The
+    # runtime still selects the same positive head in full and split layouts.
+    original_embed = tensors["token_embd.weight"].copy()
+    tensors["token_embd.weight"] *= np.float32(1e29)
+    with np.errstate(over="raise", invalid="raise", divide="raise"):
+        assert generate([(0, 36)], 3) == expected
+        assert generate([(0, 18), (18, 36)], 3) == expected
+    tensors["token_embd.weight"] = original_embed
     tensors["output.weight"][[1, 2]] = tensors["output.weight"][[2, 1]]
     assert generate([(0, 36)], 3) == [(2, "", True)]
     assert generate([(0, 18), (18, 36)], 3) == [(2, "", True)]
@@ -990,3 +999,46 @@ def test_dense_and_quantized_terminal_scores_reject_nonfinite_values(monkeypatch
         bad_hidden[0, 0] = invalid
         with pytest.raises(ValueError, match="nonfinite shard computation"):
             shard._next_token(np, bad_hidden, finite, width)
+
+
+def test_qwen_rmsnorm_preserves_large_finite_rows_and_tiny_epsilon():
+    np = _numpy()
+    largest = np.finfo(np.float32).max
+    rows = np.array([[largest, -largest, 0, largest / 2],
+                     [1e19, -1e19, 1e19, 1e19],
+                     [1, -2, 3, -4],
+                     [0, 0, 0, 0],
+                     [1e-30, -1e-30, 0, 0]], dtype=np.float32)
+    weight = np.array([1, 0.5, -2, 3], dtype=np.float32)
+    for eps in (1e-6, 1e-100):
+        expected = np.array([
+            [float(v) / math.sqrt(math.fsum(float(x) ** 2 for x in row) / len(row) + eps)
+             * float(w) for v, w in zip(row, weight)]
+            for row in rows
+        ], dtype=np.float32)
+        with np.errstate(over="raise", invalid="raise", divide="raise"):
+            actual = shard._np_rmsnorm(np, rows, weight, eps)
+        assert actual.dtype == np.float32
+        np.testing.assert_allclose(actual, expected, rtol=2e-6, atol=0)
+        assert np.isfinite(actual).all()
+        assert np.any(actual[0] != 0)
+
+
+def test_qwen_rmsnorm_rejects_nonfinite_input_or_weight():
+    np = _numpy()
+    rows = np.array([[1, 2]], dtype=np.float32)
+    weight = np.ones(2, dtype=np.float32)
+    for bad in (np.nan, np.inf, -np.inf):
+        damaged = rows.copy()
+        damaged[0, 0] = bad
+        with pytest.raises(ValueError, match="nonfinite shard computation"):
+            shard._np_rmsnorm(np, damaged, weight, 1e-6)
+        damaged_weight = weight.copy()
+        damaged_weight[0] = bad
+        with pytest.raises(ValueError, match="nonfinite shard computation"):
+            shard._np_rmsnorm(np, rows, damaged_weight, 1e-6)
+    # Finite weights can still overflow the final weighted result.
+    oversized = np.array([np.finfo(np.float32).max, 1], dtype=np.float32)
+    with np.errstate(over="ignore"):
+        with pytest.raises(ValueError, match="nonfinite shard computation"):
+            shard._np_rmsnorm(np, np.array([[1, 0]], dtype=np.float32), oversized, 1e-6)

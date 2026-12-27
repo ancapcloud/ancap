@@ -148,3 +148,10 @@ device test, GPU/VRAM pooling benchmark, proof of model quality or a
 comparison against Ollama's implementation. Trained-model results,
 separate-device latency, and measured peak memory remain unverified
 until those experiments are actually performed.
+
+The Qwen worker accumulates RMS normalization squares in float64, then
+returns normalized activations in their original float32 precision. This
+prevents overflow of finite float32 squares or sums from silently making
+a row zero. Nonfinite normalization input, weights, scale or output fail
+the run. Synthetic extreme-value and full/split tests exercise this path;
+trained-model precision and performance still require measurement.

@@ -718,8 +718,20 @@ def _qwen_spec(meta, model):
 
 def _np_rmsnorm(np, rows, weight, eps):
     weight = _as_f32(np, weight)
-    scale = np.sqrt(np.mean(rows * rows, axis=-1, keepdims=True) + eps)
-    return (rows / scale) * weight
+    _require_finite(np, rows)
+    _require_finite(np, weight)
+    # Float32 squares or their sum can overflow for finite activations.
+    # Accumulate in float64 without materializing a matrix of squared values;
+    # keep the division wide enough for a very small positive epsilon too.
+    squared_sum = np.einsum("...i,...i->...", rows, rows, dtype=np.float64)
+    scale = np.sqrt(squared_sum / rows.shape[-1] + eps)
+    _require_finite(np, scale)
+    if np.any(scale <= 0):
+        raise ValueError("invalid shard normalization scale")
+    normalized = (rows / scale[..., None]).astype(rows.dtype, copy=False)
+    result = normalized * weight
+    _require_finite(np, result)
+    return result
 
 
 def _matrix(np, weight, inn, out):
