@@ -9,6 +9,7 @@ relays activations. Nodes talk only to ANCAP. Public chat stays free.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import timedelta
 from time import monotonic
@@ -244,6 +245,10 @@ def workers_for(nodes, model: str):
 async def _exchange_shard(node, job):
     from app.services import pc_provider
 
+    # A finish acknowledgement is best-effort; do not hold a provider slot
+    # for the full inference-hop window just to release abandoned KV state.
+    if job.get("phase") == "finish":
+        return await pc_provider.exchange(node, job, timeout=5)
     return await pc_provider.exchange(node, job)
 
 
@@ -266,6 +271,7 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
     started = monotonic()
     completed_steps = 0
     first_step = None
+    attempted = []
     try:
         for phase in ("prefill", "decode"):
             steps = 1 if phase == "prefill" else max(0, max_tokens - 1)
@@ -288,6 +294,11 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                         model_digest=digest,
                         step=0 if phase == "prefill" else index_in_phase + 1,
                     )
+                    if phase == "prefill":
+                        # Track even a hop whose reply is lost: the worker may
+                        # already have created its KV state. Uncontacted nodes
+                        # cannot have state for this fresh run ID.
+                        attempted.append(shard)
                     try:
                         result = await send(shard["node"], job)
                     except (TimeoutError, ConnectionError):
@@ -350,7 +361,7 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
             record_run(completed_steps, monotonic() - started, first_step)
         return text
     finally:
-        for shard in shards:
+        async def finish(shard):
             try:
                 await send(
                     shard["node"],
@@ -365,7 +376,11 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                 )
             except Exception:
                 # Finish is best-effort cache cleanup after the answer is already decided.
-                continue
+                pass
+
+        # Distinct nodes have independent provider slots. A silent node must
+        # not delay every other node's cleanup or multiply the wait by shard count.
+        await asyncio.gather(*(finish(shard) for shard in attempted))
 
 
 async def run_prompt(session, model: str, prompt: str, *, optional: bool = True) -> str | None:
