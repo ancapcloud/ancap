@@ -773,7 +773,7 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
                     "layer_start": start, "layer_end": end,
                     "phase": "prefill" if step == 0 else "decode",
                     "step": step, "max_tokens": limit, "prompt": "aaaaaa",
-                    "token": token, "activation": activation,
+                    "token": token if start == 0 and step > 0 else None, "activation": activation,
                 })
                 activation = result.get("activation")
             token = result["token"]
@@ -789,6 +789,24 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
             })
         assert all(not store for store in stores)
         return replies
+
+    # The first range must reject an ID outside the actual (three-token)
+    # vocabulary before NumPy can wrap it or index a nonexistent row.
+    first = {"ancap": "shard", "run": "invalid-qwen", "model": model,
+             "model_digest": "sha256:" + "a" * 64, "layer_start": 0, "layer_end": 18,
+             "phase": "prefill", "step": 0, "max_tokens": 3, "prompt": "aaaa"}
+    for invalid in (-1, True, 1.5, "1", spec["vocab"]):
+        monkeypatch.setattr(shard, "RUNS", {})
+        shard.run_job(first)
+        with pytest.raises(ValueError, match="invalid shard token ID"):
+            shard.run_job({**first, "phase": "decode", "step": 1, "token": invalid})
+        assert shard.RUNS == {}
+    monkeypatch.setattr(shard, "RUNS", {})
+    shard.run_job(first)
+    valid = shard.run_job({**first, "phase": "decode", "step": 1, "token": spec["vocab"] - 1})
+    assert shard.decode_activation(valid["activation"])
+    shard.run_job({**first, "phase": "finish"})
+    assert shard.RUNS == {}
 
     expected = [(1, "b", False), (1, "bb", False), (1, "bbb", True)]
     assert generate([(0, 36)], 3) == expected
@@ -851,3 +869,37 @@ def test_qwen_detokenize_flushes_only_at_boundaries_and_isolates_runs():
     assert state["pending_utf8"] == b""
     with pytest.raises(ValueError, match="invalid generated token"):
         shard._detokenize(meta, 5, {}, done=True)
+
+
+def test_decode_token_ids_are_strict_and_invalid_run_is_released(monkeypatch):
+    monkeypatch.setattr(shard, "RUNS", {})
+    shard.run_job(_tiny_job("other"))
+    for invalid in (-1, True, False, 1.0, "1", None, shard.TINY_VOCAB, 2**40):
+        shard.run_job(_tiny_job())
+        with pytest.raises(ValueError, match="invalid shard token ID"):
+            shard.run_job(_tiny_job(phase="decode", step=1, token=invalid))
+        assert set(shard.RUNS) == {"other"}
+    shard.run_job(_tiny_job())
+    result = shard.run_job(_tiny_job(phase="decode", step=1, token=shard.TINY_VOCAB - 1))
+    assert shard.decode_activation(result["activation"])
+    shard.run_job(_tiny_job(phase="finish"))
+    shard.run_job(_tiny_job("other", phase="finish"))
+    assert shard.RUNS == {}
+
+
+def test_only_first_decode_shard_can_receive_nonnull_token(monkeypatch):
+    monkeypatch.setattr(shard, "RUNS", {})
+    with pytest.raises(ValueError, match="unexpected shard token ID"):
+        shard.run_job(_tiny_job(token=1))
+    assert shard.RUNS == {}
+    # A later range receives activations only, including during decode.
+    job = _tiny_job(layer_start=1, activation=shard.encode_activation([[0.1] * shard.TINY_WIDTH]))
+    shard.run_job(job)
+    with pytest.raises(ValueError, match="unexpected shard token ID"):
+        shard.run_job({**job, "phase": "decode", "step": 1, "token": 1})
+    assert shard.RUNS == {}
+    shard.run_job(job)
+    result = shard.run_job({**job, "phase": "decode", "step": 1, "token": None})
+    assert shard.decode_activation(result["activation"])
+    shard.run_job({**job, "phase": "finish"})
+    assert shard.RUNS == {}

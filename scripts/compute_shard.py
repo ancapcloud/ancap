@@ -32,6 +32,7 @@ SHARD_RUN_IDLE_SECONDS = 600
 MAX_ACTIVE_SHARD_RUNS = 2
 MAX_SHARD_STEPS = 48
 MAX_PREFILL_ROWS = 128
+MAX_QWEN_VOCAB = 262144
 # Bound the temporary decoded float32 weight tile, not total process memory.
 PACKED_TILE_BYTES = 8 * 1024**2
 
@@ -145,6 +146,12 @@ def _tiny_block(rows, layer, cache):
     return [[a + b for a, b in zip(x, y)] for x, y in zip(residual, output)]
 
 
+def _checked_token_id(token, vocab):
+    if type(token) is not int or not 0 <= token < vocab:
+        raise ValueError("invalid shard token ID")
+    return token
+
+
 def _tiny_tokens(prompt):
     raw = (prompt or "a").encode("utf-8")[:64] or b"a"
     return [byte % TINY_VOCAB for byte in raw]
@@ -167,7 +174,7 @@ def _run_tiny(job, state):
             rows = [_tiny_embed(token) for token in tokens]
             state["tokens"] = tokens
         else:
-            token = int(job["token"])
+            token = _checked_token_id(job.get("token"), TINY_VOCAB)
             rows = [_tiny_embed(token)]
             state.setdefault("tokens", []).append(token)
     else:
@@ -697,7 +704,7 @@ def _qwen_spec(meta, model):
     eos = meta.get("tokenizer.ggml.eos_token_id")
     bos = meta.get("tokenizer.ggml.bos_token_id", -1)
     if (
-        not isinstance(tokens, list) or not 1 <= len(tokens) <= 262144
+        not isinstance(tokens, list) or not 1 <= len(tokens) <= MAX_QWEN_VOCAB
         or type(eos) is not int or not 0 <= eos < len(tokens)
         or type(bos) is not int or not -1 <= bos < len(tokens)
     ):
@@ -1001,8 +1008,8 @@ def _qwen_state(model, layer_start=0, layer_end=None, *, path, identity):
     return cached
 
 
-def _embed_rows(np, embed, tokens, width):
-    ids = [int(token) for token in tokens]
+def _embed_rows(np, embed, tokens, width, vocab):
+    ids = [_checked_token_id(token, vocab) for token in tokens]
     if isinstance(embed, PackedTensor):
         if embed.shape[-1] == width:
             return np.stack([embed.rows(token, token + 1)[0] for token in ids], axis=0)
@@ -1067,8 +1074,8 @@ def _run_qwen(job, state):
         if phase == "prefill":
             tokens = _tokenize(meta, job.get("prompt") or "")
         else:
-            tokens = [int(job["token"])]
-        rows = _embed_rows(np, embed, tokens, spec["width"])
+            tokens = [job.get("token")]
+        rows = _embed_rows(np, embed, tokens, spec["width"], spec["vocab"])
     else:
         decoded = decode_activation(job["activation"])
         rows = np.asarray(decoded, dtype=np.float32)
@@ -1174,6 +1181,13 @@ def run_job(job: dict) -> dict:
             raise ValueError("shard decode without active prefill")
         if step != state["next_step"] or limit != state["limit"] or step >= limit or state.get("done"):
             raise ValueError("unexpected shard step")
+        # Only the first shard of a decode step consumes a token. Reject
+        # malformed IDs before loading weights or modifying attention caches;
+        # Qwen also checks the actual vocabulary before indexing embeddings.
+        if start == 0 and phase == "decode":
+            _checked_token_id(job.get("token"), TINY_VOCAB if model == "ancap-tiny" else MAX_QWEN_VOCAB)
+        elif job.get("token") is not None:
+            raise ValueError("unexpected shard token ID")
         if start > 0:
             rows, _width = activation_shape(job.get("activation"))
             if (phase == "decode" and rows != 1) or rows > MAX_PREFILL_ROWS:
