@@ -226,7 +226,7 @@ def test_gguf_metadata_rejects_impossible_lengths_before_reading_payload():
     class GuardedBytes(bytes):
         def __getitem__(self, index):
             if isinstance(index, slice) and index.stop is not None and index.stop > len(self):
-                raise AssertionError("out-of-bounds metadata slice")
+                raise IndexError("out-of-bounds metadata slice")
             return super().__getitem__(index)
 
     with pytest.raises(ValueError, match="truncated GGUF string"):
