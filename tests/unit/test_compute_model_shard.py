@@ -175,6 +175,7 @@ def test_cancelled_shard_run_cleans_contacted_nodes_and_preserves_cancellation()
                 return {"text": "done"}
             contacted.set()
             await asyncio.Event().wait()
+            raise AssertionError("cancelled prefill resumed unexpectedly")
 
         task = asyncio.create_task(run_sharded(_planned_three_shards(), "hello", exchange=exchange))
         await asyncio.wait_for(contacted.wait(), timeout=1)
