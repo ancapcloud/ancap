@@ -239,3 +239,15 @@ checked with vocabulary padding reconstructed following the
 151,936 entries including 271 padding entries, and 151,387 merges apiece.
 This is validation of reconstructed metadata, not of a downloaded GGUF,
 a trained checkpoint or comprehensive tokenizer compatibility.
+
+The local GGUF reader rejects impossible header counts, truncated scalar
+or string fields, and array counts that cannot fit even their minimum
+encoded size before iterating or slicing. Array element types must be
+known even for zero elements. The reader permits nested arrays up to
+32 levels as a local recursion safeguard; the
+[GGUF format](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md)
+permits nesting, so this is a runtime limit, not a format requirement.
+Tests cover malformed lengths and valid GGUF v2/v3 scalar fields and a
+synthetic 151,936-entry string array. This does not impose a total RAM
+budget on large otherwise valid files or validate all unassigned tensor
+payloads.

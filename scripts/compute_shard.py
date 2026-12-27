@@ -411,54 +411,65 @@ def _read_gguf(path: Path, keep=None):
 def _parse_gguf(np, blob, keep=None):
     if blob[:4] != b"GGUF":
         raise ValueError("not a GGUF file")
+    if len(blob) < 24:
+        raise ValueError("truncated GGUF header")
     version, n_tensors, n_kv = struct.unpack_from("<IQQ", blob, 4)
     if version not in (2, 3):
         raise ValueError("unsupported GGUF")
     offset = 24
+    # Even empty names and the smallest scalar values need these bytes.
+    # Reject impossible counts before iterating or collecting descriptors.
+    if n_kv * 13 + n_tensors * 32 > len(blob) - offset:
+        raise ValueError("invalid GGUF header counts")
+
+    def require_bytes(pos, size, error="truncated GGUF metadata"):
+        if pos < 0 or size < 0 or size > len(blob) - pos:
+            raise ValueError(error)
+
+    def unpack(fmt, pos):
+        require_bytes(pos, struct.calcsize(fmt))
+        return struct.unpack_from(fmt, blob, pos)
 
     def read_str(pos):
-        (length,) = struct.unpack_from("<Q", blob, pos)
+        (length,) = unpack("<Q", pos)
         pos += 8
+        require_bytes(pos, length, "truncated GGUF string")
         text = blob[pos : pos + length].decode("utf-8")
         return text, pos + length
 
-    def read_value(pos, kind):
-        if kind == 0:
-            return blob[pos], pos + 1
-        if kind == 1:
-            return struct.unpack_from("<b", blob, pos)[0], pos + 1
-        if kind == 2:
-            return struct.unpack_from("<H", blob, pos)[0], pos + 2
-        if kind == 3:
-            return struct.unpack_from("<h", blob, pos)[0], pos + 2
-        if kind == 4:
-            return struct.unpack_from("<I", blob, pos)[0], pos + 4
-        if kind == 5:
-            return struct.unpack_from("<i", blob, pos)[0], pos + 4
-        if kind == 6:
-            return struct.unpack_from("<f", blob, pos)[0], pos + 4
-        if kind == 7:
-            value = blob[pos]
-            if value not in (0, 1):
-                raise ValueError("invalid GGUF boolean")
-            return bool(value), pos + 1
+    scalar_formats = {
+        0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i",
+        6: "<f", 7: "<B", 10: "<Q", 11: "<q", 12: "<d",
+    }
+    # For variable-sized values, count only the mandatory length/type fields.
+    minimum_bytes = {kind: struct.calcsize(fmt) for kind, fmt in scalar_formats.items()}
+    minimum_bytes.update({8: 8, 9: 12})
+
+    def read_value(pos, kind, depth=0):
+        if kind in scalar_formats:
+            fmt = scalar_formats[kind]
+            (value,) = unpack(fmt, pos)
+            if kind == 7:
+                if value not in (0, 1):
+                    raise ValueError("invalid GGUF boolean")
+                value = bool(value)
+            return value, pos + minimum_bytes[kind]
         if kind == 8:
             return read_str(pos)
         if kind == 9:
-            (inner,) = struct.unpack_from("<I", blob, pos)
-            (count,) = struct.unpack_from("<Q", blob, pos + 4)
+            if depth >= 32:
+                raise ValueError("GGUF array nesting limit")
+            inner, count = unpack("<IQ", pos)
             pos += 12
+            if inner not in minimum_bytes:
+                raise ValueError("unknown GGUF array element type")
+            if count > (len(blob) - pos) // minimum_bytes[inner]:
+                raise ValueError("invalid GGUF array length")
             items = []
             for _ in range(count):
-                value, pos = read_value(pos, inner)
+                value, pos = read_value(pos, inner, depth + 1)
                 items.append(value)
             return items, pos
-        if kind == 10:
-            return struct.unpack_from("<Q", blob, pos)[0], pos + 8
-        if kind == 11:
-            return struct.unpack_from("<q", blob, pos)[0], pos + 8
-        if kind == 12:
-            return struct.unpack_from("<d", blob, pos)[0], pos + 8
         raise ValueError("unknown GGUF value")
 
     meta = {}
@@ -466,7 +477,7 @@ def _parse_gguf(np, blob, keep=None):
         key, offset = read_str(offset)
         if key in meta:
             raise ValueError("duplicate GGUF metadata key")
-        (kind,) = struct.unpack_from("<I", blob, offset)
+        (kind,) = unpack("<I", offset)
         offset += 4
         meta[key], offset = read_value(offset, kind)
     infos = []
@@ -476,15 +487,15 @@ def _parse_gguf(np, blob, keep=None):
         if name in names:
             raise ValueError("duplicate GGUF tensor name")
         names.add(name)
-        (n_dims,) = struct.unpack_from("<I", blob, offset)
+        (n_dims,) = unpack("<I", offset)
         offset += 4
         if not 1 <= n_dims <= 4:
             raise ValueError("invalid GGUF tensor rank")
-        dims = list(struct.unpack_from("<" + "Q" * n_dims, blob, offset))
+        dims = list(unpack("<" + "Q" * n_dims, offset))
         if not all(dims):
             raise ValueError("invalid GGUF tensor dimensions")
         offset += 8 * n_dims
-        kind, data_off = struct.unpack_from("<IQ", blob, offset)
+        kind, data_off = unpack("<IQ", offset)
         offset += 12
         infos.append((name, dims, kind, data_off))
     align = meta.get("general.alignment", 32)

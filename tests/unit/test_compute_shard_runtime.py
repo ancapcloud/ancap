@@ -209,6 +209,82 @@ def test_gguf_boolean_encoding_is_strict():
                 shard._parse_gguf(None, blob)
 
 
+def test_gguf_metadata_rejects_impossible_lengths_before_reading_payload():
+    def string(raw):
+        return struct.pack("<Q", len(raw)) + raw
+
+    def metadata(value):
+        return b"GGUF" + struct.pack("<IQQ", 3, 0, 1) + string(b"x") + value
+
+    # An empty array still has to declare a known element type.
+    bad = metadata(struct.pack("<IIQ", 9, 99, 0))
+    bad += bytes(-len(bad) % 32)
+    with pytest.raises(ValueError, match="unknown GGUF array element type"):
+        shard._parse_gguf(None, bad)
+
+    # Guard the slice itself, not just the later data-section alignment check.
+    class GuardedBytes(bytes):
+        def __getitem__(self, index):
+            if isinstance(index, slice) and index.stop is not None and index.stop > len(self):
+                raise AssertionError("out-of-bounds metadata slice")
+            return super().__getitem__(index)
+
+    with pytest.raises(ValueError, match="truncated GGUF string"):
+        shard._parse_gguf(None, GuardedBytes(metadata(struct.pack("<IQ", 8, 2**64 - 1))))
+
+    for kind, width in ((0, 1), (7, 1), (8, 8), (9, 12), (12, 8)):
+        value = metadata(struct.pack("<IIQ", 9, kind, 2**64 - 1))
+        with pytest.raises(ValueError, match="invalid GGUF array length"):
+            shard._parse_gguf(None, value + bytes(width))
+
+    for tensors, kv in ((2**64 - 1, 0), (0, 2**64 - 1), (3, 3)):
+        with pytest.raises(ValueError, match="invalid GGUF header counts"):
+            shard._parse_gguf(None, b"GGUF" + struct.pack("<IQQ", 3, tensors, kv) + bytes(32))
+
+    with pytest.raises(ValueError, match="truncated GGUF header"):
+        shard._parse_gguf(None, b"GGUF")
+    with pytest.raises(ValueError, match="truncated GGUF metadata"):
+        shard._parse_gguf(None, metadata(struct.pack("<I", 12) + b"\x00" * 4))
+
+    nested = metadata(struct.pack("<IIQ", 9, 9, 1) + struct.pack("<IQ", 0, 1) + b"\x2a")
+    nested += bytes(-len(nested) % 32)
+    assert shard._parse_gguf(None, nested) == ({"x": [[42]]}, {})
+    empty = metadata(struct.pack("<IIQ", 9, 8, 0))
+    empty += bytes(-len(empty) % 32)
+    assert shard._parse_gguf(None, empty) == ({"x": []}, {})
+    deep = metadata(struct.pack("<I", 9) + struct.pack("<IQ", 9, 1) * 33 + struct.pack("<IQ", 0, 0))
+    deep += bytes(-len(deep) % 32)
+    with pytest.raises(ValueError, match="GGUF array nesting limit"):
+        shard._parse_gguf(None, deep)
+
+
+def test_gguf_metadata_preserves_valid_scalars_and_large_string_array():
+    def string(raw):
+        return struct.pack("<Q", len(raw)) + raw
+
+    fields = [
+        (0, "B", 255), (1, "b", -128), (2, "H", 65535), (3, "h", -32768),
+        (4, "I", 2**32 - 1), (5, "i", -2**31), (6, "f", 0.125),
+        (10, "Q", 2**64 - 1), (11, "q", -2**63), (12, "d", -0.125),
+    ]
+    n_strings = 151936  # representative Qwen2.5 tokenizer table size
+    tokens = [f"токен_{i}" for i in range(n_strings)]
+    for version in (2, 3):
+        data = bytearray(b"GGUF" + struct.pack("<IQQ", version, 0, len(fields) + 2))
+        expected = {}
+        for kind, fmt, value in fields:
+            key = str(kind)
+            data += string(key.encode()) + struct.pack("<I" + fmt, kind, value)
+            expected[key] = value
+        data += string(b"empty") + struct.pack("<I", 8) + string(b"")
+        expected["empty"] = ""
+        data += string(b"tokens") + struct.pack("<IIQ", 9, 8, n_strings)
+        data += b"".join(string(token.encode("utf-8")) for token in tokens)
+        expected["tokens"] = tokens
+        data += bytes(-len(data) % 32)
+        assert shard._parse_gguf(None, bytes(data)) == (expected, {})
+
+
 def test_qwen_ordinary_text_pretokenization_boundaries():
     # Expected pieces independently evaluated from the published Qwen2.5
     # Unicode pre-tokenizer expression. No model weights or network needed.
