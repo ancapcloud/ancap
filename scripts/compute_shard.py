@@ -13,7 +13,7 @@ import json
 import math
 import mmap
 import os
-import re
+import unicodedata
 import struct
 import time
 from pathlib import Path
@@ -907,6 +907,77 @@ def _bpe(piece, ranks):
         parts = parts[:best] + [parts[best] + parts[best + 1]] + parts[best + 2 :]
 
 
+def _qwen_pieces(text):
+    """Split ordinary text by the Qwen2.5 pre-tokenizer's ordered rules.
+
+    The upstream pattern uses Unicode Letter/Number/White_Space properties
+    which the Python standard-library regex engine does not expose.
+    This scanner implements those boundaries without an agent dependency.
+    """
+    categories = [unicodedata.category(char) for char in text]
+    letters = [category.startswith("L") for category in categories]
+    numbers = [category.startswith("N") for category in categories]
+    spaces = [
+        category in ("Zs", "Zl", "Zp") or char in "\t\n\v\f\r\x85"
+        for char, category in zip(text, categories)
+    ]
+    n = len(text)
+    pos = 0
+
+    def punctuation(index):
+        return not (spaces[index] or letters[index] or numbers[index])
+
+    while pos < n:
+        start = pos
+        # Case-insensitive apostrophe contractions have first priority.
+        if text[pos] == "'":
+            for suffix in ("s", "t", "re", "ve", "m", "ll", "d"):
+                end = pos + 1 + len(suffix)
+                if text[pos + 1:end].casefold() == suffix:
+                    pos = end
+                    break
+            if pos != start:
+                yield text[start:pos]
+                continue
+        # A letter run may carry exactly one non-letter/non-number prefix,
+        # except for a CR or LF. Numbers always occupy individual pieces.
+        if letters[pos] or (
+            not numbers[pos] and text[pos] not in "\r\n"
+            and pos + 1 < n and letters[pos + 1]
+        ):
+            if not letters[pos]:
+                pos += 1
+            while pos < n and letters[pos]:
+                pos += 1
+        elif numbers[pos]:
+            pos += 1
+        # A punctuation/symbol run may carry one ASCII space and trailing
+        # CR/LF characters.
+        elif punctuation(pos) or (
+            text[pos] == " " and pos + 1 < n and punctuation(pos + 1)
+        ):
+            if text[pos] == " ":
+                pos += 1
+            while pos < n and punctuation(pos):
+                pos += 1
+            while pos < n and text[pos] in "\r\n":
+                pos += 1
+        else:
+            # Whitespace containing CR/LF ends at the last such character.
+            # Otherwise preserve a final space for the next piece when a
+            # non-space follows, just like the upstream negative lookahead.
+            last_newline = -1
+            while pos < n and spaces[pos]:
+                if text[pos] in "\r\n":
+                    last_newline = pos
+                pos += 1
+            if last_newline >= start:
+                pos = last_newline + 1
+            elif pos < n and pos - start > 1:
+                pos -= 1
+        yield text[start:pos]
+
+
 def _tokenize(meta, prompt):
     tokens = meta.get("tokenizer.ggml.tokens") or []
     merges = meta.get("tokenizer.ggml.merges") or []
@@ -916,12 +987,7 @@ def _tokenize(meta, prompt):
     ranks = {
         tuple(pair.split(" ", 1)): i for i, pair in enumerate(merges) if " " in pair
     }
-    text = prompt or ""
-    pieces = re.findall(
-        r"'s|'t|'re|'ve|'m|'ll|'d| ?\w+| ?[^\s\w]+|\s+",
-        text,
-        flags=re.UNICODE,
-    ) or [" "]
+    pieces = _qwen_pieces(prompt or " ")
     ids = []
     bos = _qwen_bos(meta, len(tokens))
     if bos >= 0:
