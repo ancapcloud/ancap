@@ -437,7 +437,10 @@ def _parse_gguf(np, blob, keep=None):
         if kind == 6:
             return struct.unpack_from("<f", blob, pos)[0], pos + 4
         if kind == 7:
-            return bool(blob[pos]), pos + 1
+            value = blob[pos]
+            if value not in (0, 1):
+                raise ValueError("invalid GGUF boolean")
+            return bool(value), pos + 1
         if kind == 8:
             return read_str(pos)
         if kind == 9:
@@ -667,6 +670,20 @@ def _dequant_q6_k(np, blob, offset, count):
     return out
 
 
+def _qwen_bos(meta, vocab_size):
+    # Qwen2.5's byte-BPE tokenizer does not insert BOS by default.
+    # A configured token ID is not a request to insert it; GGUF has
+    # a separate boolean flag for that purpose.
+    bos = meta.get("tokenizer.ggml.bos_token_id", -1)
+    add_bos = meta.get("tokenizer.ggml.add_bos_token", False)
+    if (
+        type(bos) is not int or not -1 <= bos < vocab_size
+        or type(add_bos) is not bool or (add_bos and bos < 0)
+    ):
+        raise ValueError("missing or invalid shard BOS metadata")
+    return bos if add_bos else -1
+
+
 def _qwen_spec(meta, model):
     # The coordinator partitions a fixed layer count for these two model tags.
     # A matching file digest alone does not establish a supported architecture.
@@ -702,13 +719,12 @@ def _qwen_spec(meta, model):
     theta = number("rope.freq_base", 0, 1_000_000_000)
     tokens = meta.get("tokenizer.ggml.tokens")
     eos = meta.get("tokenizer.ggml.eos_token_id")
-    bos = meta.get("tokenizer.ggml.bos_token_id", -1)
     if (
         not isinstance(tokens, list) or not 1 <= len(tokens) <= MAX_QWEN_VOCAB
         or type(eos) is not int or not 0 <= eos < len(tokens)
-        or type(bos) is not int or not -1 <= bos < len(tokens)
     ):
         raise ValueError("missing or invalid shard tokenizer metadata")
+    bos = _qwen_bos(meta, len(tokens))
     return {
         "layers": layers, "width": width, "heads": heads, "kv_heads": kv_heads,
         "eps": eps, "theta": theta, "eos": eos, "bos": bos,
@@ -907,8 +923,8 @@ def _tokenize(meta, prompt):
         flags=re.UNICODE,
     ) or [" "]
     ids = []
-    bos = meta.get("tokenizer.ggml.bos_token_id")
-    if isinstance(bos, int) and bos >= 0:
+    bos = _qwen_bos(meta, len(tokens))
+    if bos >= 0:
         ids.append(bos)
     for piece in pieces:
         encoded = "".join(BYTE_ENCODER[byte] for byte in piece.encode("utf-8"))

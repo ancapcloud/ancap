@@ -179,3 +179,14 @@ rejects prompts exceeding the existing 128-token prefill row bound
 the input. The run is discarded on these failures; callers can still use
 the existing failure/retry/fallback policy. This is not a new context
 window, full Qwen tokenizer compatibility, or a chat-template change.
+
+For Qwen2.5, the BOS token ID alone no longer triggers prefix insertion.
+The GGUF `tokenizer.ggml.add_bos_token` boolean enables it explicitly;
+absent/false means no prefix, matching the official [1.5B tokenizer
+configuration](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/tokenizer_config.json)
+and [3B tokenizer configuration](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/tokenizer_config.json).
+An enabled flag requires a valid ID. The GGUF reader rejects invalid
+boolean encodings instead of treating arbitrary nonzero bytes as true
+([GGUF format](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md)).
+This fixes BOS handling only; it is not full tokenizer or chat-template
+compatibility.

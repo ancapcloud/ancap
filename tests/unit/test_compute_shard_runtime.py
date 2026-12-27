@@ -99,7 +99,7 @@ def test_qwen_tokenizer_rejects_missing_pieces_and_overlong_prompts():
     with pytest.raises(ValueError, match="prefill token limit"):
         shard._tokenize(meta, "a" * 129)
     # A configured BOS consumes a prefill row, including when its ID is zero.
-    bos = {**meta, "tokenizer.ggml.bos_token_id": 0}
+    bos = {**meta, "tokenizer.ggml.bos_token_id": 0, "tokenizer.ggml.add_bos_token": True}
     assert shard._tokenize(bos, "b" * 127) == [0] + [1] * 127
     with pytest.raises(ValueError, match="prefill token limit"):
         shard._tokenize(bos, "b" * 128)
@@ -112,6 +112,54 @@ def test_qwen_tokenizer_rejects_missing_pieces_and_overlong_prompts():
     # even when its constituent bytes are present.
     with pytest.raises(ValueError, match="unrepresentable shard prompt"):
         shard._tokenize({**meta, "tokenizer.ggml.tokens": ["a", "b"]}, "ab")
+
+
+def test_qwen_bos_insertion_depends_on_boolean_not_token_id():
+    meta = {"tokenizer.ggml.tokens": ["a", "b", "eos"],
+            "tokenizer.ggml.bos_token_id": 0, "tokenizer.ggml.eos_token_id": 2}
+    for model, layers in (("qwen2.5:3b", 36), ("qwen2.5:1.5b", 28)):
+        for flag, expected in ((None, [1]), (False, [1]), (True, [0, 1])):
+            settings = dict(meta)
+            if flag is not None:
+                settings["tokenizer.ggml.add_bos_token"] = flag
+            spec = shard._qwen_spec(_qwen_metadata(**settings, **{"qwen2.block_count": layers}), model)
+            assert spec["bos"] == (0 if flag else -1)
+            assert shard._tokenize(settings, "b") == expected
+        # An available but disabled BOS must not consume one of 128 rows.
+        assert shard._tokenize(meta, "b" * 128) == [1] * 128
+    for changes in (
+        {"tokenizer.ggml.add_bos_token": 1},
+        {"tokenizer.ggml.add_bos_token": "false"},
+        {"tokenizer.ggml.add_bos_token": None},
+        {"tokenizer.ggml.add_bos_token": True, "tokenizer.ggml.bos_token_id": -1},
+        {"tokenizer.ggml.add_bos_token": True, "tokenizer.ggml.bos_token_id": 3},
+        {"tokenizer.ggml.bos_token_id": True},
+    ):
+        invalid = {**meta, **changes}
+        with pytest.raises(ValueError, match="BOS metadata"):
+            shard._qwen_spec(_qwen_metadata(**invalid), "qwen2.5:3b")
+        with pytest.raises(ValueError, match="BOS metadata"):
+            shard._tokenize(invalid, "b")
+    missing = {**meta, "tokenizer.ggml.add_bos_token": True}
+    del missing["tokenizer.ggml.bos_token_id"]
+    with pytest.raises(ValueError, match="BOS metadata"):
+        shard._tokenize(missing, "b")
+
+
+def test_gguf_boolean_encoding_is_strict():
+    key = b"tokenizer.ggml.add_bos_token"
+    prefix = b"GGUF" + struct.pack("<IQQ", 3, 0, 1)
+    prefix += struct.pack("<Q", len(key)) + key + struct.pack("<I", 7)
+    for value in (0, 1, 2, 255):
+        blob = prefix + bytes([value])
+        blob += bytes(-len(blob) % 32)
+        if value in (0, 1):
+            meta, tensors = shard._parse_gguf(None, blob)
+            assert meta[key.decode()] is bool(value)
+            assert tensors == {}
+        else:
+            with pytest.raises(ValueError, match="invalid GGUF boolean"):
+                shard._parse_gguf(None, blob)
 
 
 def _pack_q4_0(np, values):
@@ -844,6 +892,18 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
     first = {"ancap": "shard", "run": "invalid-qwen", "model": model,
              "model_digest": "sha256:" + "a" * 64, "layer_start": 0, "layer_end": 18,
              "phase": "prefill", "step": 0, "max_tokens": 3, "prompt": "aaaa"}
+    # Real first-range prefill must receive exactly the configured number
+    # of rows, rather than inserting the known BOS ID unconditionally.
+    for flag, rows in ((False, 4), (True, 5)):
+        meta["tokenizer.ggml.bos_token_id"] = 1
+        meta["tokenizer.ggml.add_bos_token"] = flag
+        monkeypatch.setattr(shard, "RUNS", {})
+        result = shard.run_job(first)
+        assert len(shard.decode_activation(result["activation"])) == rows
+        shard.run_job({**first, "phase": "finish"})
+        assert shard.RUNS == {}
+    del meta["tokenizer.ggml.bos_token_id"]
+    del meta["tokenizer.ggml.add_bos_token"]
     for invalid_prompt, message in (("x", "unrepresentable shard prompt"), ("a" * 129, "prefill token limit")):
         monkeypatch.setattr(shard, "RUNS", {})
         with pytest.raises(ValueError, match=message):
