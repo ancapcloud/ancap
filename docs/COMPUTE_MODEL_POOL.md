@@ -163,3 +163,11 @@ skip. Other environments may still run structural tests without NumPy.
 The test lock is not an API image or node-agent dependency. These are
 CPU synthetic regression tests, not evidence of trained-model accuracy,
 multiple physical devices or GPU performance.
+
+The Qwen worker rejects nonfinite projected queries, keys and values
+and raw attention scores before causal masking. Future prefill positions
+use negative infinity, not a finite sentinel that could outrank a valid
+very negative score. Synthetic grouped-head tests compare the first
+token with an independent visible-value reference and batched prefill
+with incremental attention; invalid runs discard partial KV state.
+This does not establish trained-model numerical parity.

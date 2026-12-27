@@ -882,6 +882,18 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
     assert shard.RUNS == {}
     down[0, 0] = original
 
+    # Finite projections can overflow the raw attention dot product.
+    # A failed prefill must discard its partial KV/weight state.
+    q_key, k_key = "blk.0.attn_q.weight", "blk.0.attn_k.weight"
+    original_q, original_k = tensors[q_key], tensors[k_key]
+    tensors[q_key] = np.full_like(original_q, 1e20)
+    tensors[k_key] = np.full_like(original_k, 1e20)
+    with np.errstate(over="ignore", invalid="ignore"):
+        with pytest.raises(ValueError, match="nonfinite shard computation"):
+            shard.run_job(terminal)
+    assert shard.RUNS == {}
+    tensors[q_key], tensors[k_key] = original_q, original_k
+
     # Force byte pieces of a multibyte character through the actual terminal
     # path. The weights/attention are still synthetic; only token IDs are fixed.
     meta["tokenizer.ggml.tokens"] = [
@@ -1066,3 +1078,43 @@ def test_qwen_rmsnorm_rejects_nonfinite_input_or_weight():
     with np.errstate(over="ignore"):
         with pytest.raises(ValueError, match="nonfinite shard computation"):
             shard._np_rmsnorm(np, np.array([[1, 0]], dtype=np.float32), oversized, 1e-6)
+
+
+def test_qwen_attention_never_attends_to_future_tokens_below_mask_sentinel():
+    np = _numpy()
+    spec = {"width": 4, "heads": 2, "kv_heads": 1, "eps": 1e-6, "theta": 10000.0}
+    # A finite, large negative first-token attention score (< -1e9)
+    # used to lose to the finite causal-mask sentinel for the future token.
+    tensors = {
+        "blk.0.attn_norm.weight": np.ones(4, dtype=np.float32),
+        "blk.0.attn_q.weight": np.array([[1e5, 0, 0, 0], [0, 0, 0, 0],
+                                         [1e5, 0, 0, 0], [0, 0, 0, 0]], dtype=np.float32),
+        "blk.0.attn_k.weight": np.array([[-1e5, 0, 0, 0], [0, 0, 0, 0]], dtype=np.float32),
+        "blk.0.attn_v.weight": np.eye(4, dtype=np.float32)[:2],
+        "blk.0.attn_output.weight": np.eye(4, dtype=np.float32),
+        "blk.0.ffn_norm.weight": np.ones(4, dtype=np.float32),
+        "blk.0.ffn_gate.weight": np.zeros((4, 4), dtype=np.float32),
+        "blk.0.ffn_up.weight": np.zeros((4, 4), dtype=np.float32),
+        "blk.0.ffn_down.weight": np.zeros((4, 4), dtype=np.float32),
+    }
+    rows = np.eye(4, dtype=np.float32)[:2]
+    batch_cache = {}
+    batch = shard._qwen_block(np, rows, tensors, 0, spec, batch_cache)
+    # Independent first-token reference: its only visible value has weight 1.
+    first_value = float(rows[0, 0]) / math.sqrt(0.25 + spec["eps"])
+    np.testing.assert_allclose(batch[0], [1 + first_value, 0, first_value, 0], rtol=2e-6)
+    sequential_cache = {}
+    sequential = np.concatenate([
+        shard._qwen_block(np, row[None, :], tensors, 0, spec, sequential_cache)
+        for row in rows
+    ], axis=0)
+    np.testing.assert_allclose(batch, sequential, rtol=2e-6, atol=1e-6)
+    assert batch_cache["pos"] == sequential_cache["pos"] == 2
+
+    # A nonfinite raw score in a masked column must not become a finite
+    # apparently valid answer just because the mask overwrites it.
+    tensors["blk.0.attn_q.weight"] *= np.float32(1e15)
+    tensors["blk.0.attn_k.weight"][:] = [[0, 1e20, 0, 0], [0, 0, 0, 0]]
+    with np.errstate(over="ignore", invalid="ignore"):
+        with pytest.raises(ValueError, match="nonfinite shard computation"):
+            shard._qwen_block(np, rows, tensors, 0, spec, {})
