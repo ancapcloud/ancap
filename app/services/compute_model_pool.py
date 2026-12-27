@@ -311,9 +311,21 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                         completed_steps += 1
                         if first_step is None:
                             first_step = monotonic() - started
-                        piece = answer.strip()
-                        if piece and piece not in ("shard", "done"):
-                            text = piece if phase == "prefill" else answer
+                        if "terminal_text" in result:
+                            exact = result["terminal_text"]
+                            if not isinstance(exact, str) or len(exact) > 12000:
+                                if failed is not None:
+                                    failed.append(shard["node"])
+                                return None
+                            # This field is real cumulative model text, never a
+                            # nonterminal control sentinel or a trimmed prefix.
+                            text = exact
+                        else:
+                            # Older agents substitute "shard" for an empty
+                            # answer, so preserve the legacy interpretation.
+                            piece = answer.strip()
+                            if piece and piece not in ("shard", "done"):
+                                text = piece if phase == "prefill" else answer
                     else:
                         activation = result.get("activation")
                         try:
@@ -331,10 +343,12 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                         row_count, width = rows, cols
                 if phase == "prefill":
                     break
-        if text and exchange is None:
+        if not text or not text.strip():
+            return None
+        if exchange is None:
             from app.services.compute_reporting import record_run
             record_run(completed_steps, monotonic() - started, first_step)
-        return text or None
+        return text
     finally:
         for shard in shards:
             try:

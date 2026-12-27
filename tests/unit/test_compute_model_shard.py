@@ -198,3 +198,54 @@ def test_trained_shard_plan_requires_and_transmits_digest():
     planned["model_digest"] = "sha256:" + "a" * 64
     assert asyncio.run(run_sharded(planned, "hello", exchange=exchange)) == "answer"
     assert all(job["model_digest"] == planned["model_digest"] for _, job in calls)
+
+
+def test_exact_terminal_text_keeps_control_words_whitespace_and_empty_prefix():
+    for answers, expected in (
+        (["shard"], "shard"),
+        (["done"], "done"),
+        (["  answer\n"], "  answer\n"),
+        (["", "Ж", "Ж🙂"], "Ж🙂"),
+        ([""], None),
+        ([" \n"], None),
+    ):
+        steps, failed = [], []
+
+        async def exchange(node, job):
+            if job["phase"] == "finish":
+                return {"text": "done"}
+            if node == "c":
+                i = job["step"]
+                steps.append(i)
+                exact = answers[i]
+                return {
+                    "text": exact.strip() or "shard",  # legacy transport
+                    "terminal_text": exact,
+                    "token": i,
+                    "done": i == len(answers) - 1,
+                }
+            return {"activation": encode_activation([[1.0, 2.0]])}
+
+        assert asyncio.run(run_sharded(_planned_three_shards(), "hello", exchange=exchange, failed=failed)) == expected
+        assert steps == list(range(len(answers)))
+        assert failed == []
+
+
+def test_invalid_exact_terminal_text_discards_partial_answer():
+    for invalid in (None, 42, "a" * 12001):
+        failed = []
+
+        async def exchange(node, job):
+            if job["phase"] == "finish":
+                return {"text": "done"}
+            if node == "c":
+                return {
+                    "text": "partial",
+                    "terminal_text": invalid if job["step"] else "partial",
+                    "token": 1,
+                    "done": job["step"] > 0,
+                }
+            return {"activation": encode_activation([[1.0, 2.0]])}
+
+        assert asyncio.run(run_sharded(_planned_three_shards(), "hello", exchange=exchange, failed=failed)) is None
+        assert failed == ["c"]

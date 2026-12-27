@@ -486,6 +486,15 @@ def _provider_execute(client, job):
             "token": result.get("token"),
             "done": result.get("done"),
         }
+        if (
+            type(result.get("token")) is int
+            and type(result.get("done")) is bool
+            and result.get("activation") is None
+            and isinstance(result.get("text"), str)
+        ):
+            # Keep the legacy text sentinel separate from the exact cumulative
+            # terminal output, including an empty incomplete UTF-8 prefix.
+            payload["terminal_text"] = result["text"][:12000]
         client.post("provider/" + key, json=payload, timeout=60).raise_for_status()
         return
     prompt = job["prompt"]
