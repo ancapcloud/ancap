@@ -213,3 +213,15 @@ with an independent scan. A local comparison using published Qwen2.5
 1.5B tokenizer ranks also matched the previous loop on 2,500 generated
 pieces. This is a tokenizer-stage optimization, not a trained-model
 inference benchmark or a change to the 128-token prefill limit.
+
+Qwen2.5 end-of-generation detection now honors the configured GGUF EOS
+and the exact vocabulary entries `<|im_end|>` and `<|endoftext|>`.
+Both supported Instruct sizes publish these two stop IDs in their
+[1.5B generation configuration](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/blob/main/generation_config.json)
+and [3B generation configuration](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/blob/main/generation_config.json).
+[llama.cpp](https://github.com/ggml-org/llama.cpp/blob/9835ebd03ce75497e8c6ab04397d1ef4a5c47ebe/src/llama-vocab.cpp)
+recognizes those exact vocabulary entries as EOG as well. A generated
+stop ID terminates without rendering the control token, including when
+a pending UTF-8 suffix must be flushed. Literal marker text assembled
+from ordinary tokens does not trigger termination. This is not a general
+special-token parser, chat template or proof of trained inference.

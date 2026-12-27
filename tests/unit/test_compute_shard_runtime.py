@@ -896,15 +896,16 @@ def test_q32_batched_decode_matches_independent_scalar_values(monkeypatch):
 
 
 def test_qwen_output_limit_counts_generated_steps_not_prompt_tokens():
+    meta = {"tokenizer.ggml.tokens": ["a", "b", "eos"], "tokenizer.ggml.eos_token_id": 2}
     for prompt_tokens in ([], [0] * 128):
         state = {"next_step": 0, "limit": 3, "tokens": prompt_tokens}
-        assert not shard._qwen_generation_done(state, 1, 2)
-        assert shard._qwen_generation_done(state, 2, 2)
+        assert not shard._qwen_generation_done(state, 1, meta)
+        assert shard._qwen_generation_done(state, 2, meta)
         state["next_step"] = 1
-        assert not shard._qwen_generation_done(state, 1, 2)
+        assert not shard._qwen_generation_done(state, 1, meta)
         state["next_step"] = 2
-        assert shard._qwen_generation_done(state, 1, 2)
-    assert shard._qwen_generation_done({"next_step": 0, "limit": 1}, 1, 2)
+        assert shard._qwen_generation_done(state, 1, meta)
+    assert shard._qwen_generation_done({"next_step": 0, "limit": 1}, 1, meta)
 
 
 def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
@@ -1073,6 +1074,46 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
         generated = iter([0, 1, 2])
         monkeypatch.setattr(shard, "_next_token", lambda *_args: next(generated))
         assert generate(ranges, 3, prompt="Ж") == [(0, "", False), (1, "Ж", False), (2, "Ж", True)]
+
+    # GGUF may use either Qwen EOG as the configured EOS. Force the other
+    # through the real terminal path before the output limit; never render it.
+    meta["tokenizer.ggml.tokens"] = ["a", "<|endoftext|>", "<|im_end|>"]
+    for eos, alternate in ((1, 2), (2, 1)):
+        meta["tokenizer.ggml.eos_token_id"] = eos
+        for ranges in ([(0, 36)], [(0, 18), (18, 36)]):
+            generated = iter([0, alternate, 0, 0])
+            monkeypatch.setattr(shard, "_next_token", lambda *_args: next(generated))
+            assert generate(ranges, 4, prompt="a") == [(0, "a", False), (alternate, "a", True)]
+
+
+def test_qwen_both_eog_ids_stop_and_are_not_rendered():
+    # Compact vocabulary with the official Qwen EOG spellings; IDs are
+    # intentionally different from the production vocabulary.
+    tokens = ["a", "<|endoftext|>", "<|im_end|>", "<|", "endoftext|>", "<|im_start|>",
+              shard.BYTE_ENCODER[0xD0], "custom-eos"]
+    for eos in (1, 2, 7):
+        meta = {"tokenizer.ggml.tokens": tokens, "tokenizer.ggml.eos_token_id": eos}
+        state = {"next_step": 0, "limit": 8}
+        for token in {1, 2, eos}:
+            assert shard._qwen_generation_done(state, token, meta)
+            output = {}
+            assert shard._detokenize(meta, 0, output, done=False) == "a"
+            assert shard._detokenize(meta, token, output, done=True) == "a"
+            incomplete = {}
+            assert shard._detokenize(meta, 6, incomplete, done=False) == ""
+            assert shard._detokenize(meta, token, incomplete, done=True) == "�"
+            assert incomplete["pending_utf8"] == b""
+        # Text assembled from ordinary vocabulary pieces is not a stop ID.
+        output = {}
+        for token in (3, 4, 5):
+            assert not shard._qwen_generation_done(state, token, meta)
+            shard._detokenize(meta, token, output, done=False)
+        assert output["text"] == "<|endoftext|><|im_start|>"
+        for invalid in (-1, True, 1.5, "1", len(tokens)):
+            with pytest.raises(ValueError, match="invalid generated token"):
+                shard._qwen_generation_done(state, invalid, meta)
+            with pytest.raises(ValueError, match="invalid generated token"):
+                shard._detokenize(meta, invalid, {}, done=True)
 
 
 def test_qwen_detokenize_keeps_utf8_across_token_boundaries_and_omits_eos():

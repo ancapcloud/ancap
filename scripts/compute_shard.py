@@ -1038,15 +1038,27 @@ def _tokenize(meta, prompt):
     return ids
 
 
+def _qwen_is_eog(meta, token):
+    """Recognize the configured EOS and Qwen2.5's two EOG vocabulary entries."""
+    tokens = meta.get("tokenizer.ggml.tokens") or []
+    if type(token) is not int or not 0 <= token < len(tokens):
+        raise ValueError("invalid generated token")
+    # Both supported Qwen2.5 Instruct sizes stop on im_end and endoftext.
+    # GGUF provides a single EOS ID; llama.cpp also recognizes these exact
+    # vocabulary entries. Never search decoded output or user prompt text.
+    return token == meta.get("tokenizer.ggml.eos_token_id") or tokens[token] in (
+        "<|im_end|>", "<|endoftext|>",
+    )
+
+
 def _detokenize(meta, token, state, *, done):
     """Append a byte-BPE token, keeping an incomplete UTF-8 suffix run-local."""
     tokens = meta.get("tokenizer.ggml.tokens") or []
-    if not (0 <= token < len(tokens)):
-        raise ValueError("invalid generated token")
+    eog = _qwen_is_eog(meta, token)
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     decoder.setstate((state.get("pending_utf8", b""), 0))
-    if token == meta.get("tokenizer.ggml.eos_token_id"):
-        # EOS is a control token, not part of the answer.
+    if eog:
+        # EOG is a control token, not part of the answer.
         piece = decoder.decode(b"", final=True)
     else:
         raw = str(tokens[token])
@@ -1193,11 +1205,11 @@ def _next_token(np, hidden, head, width):
     return int(np.argmax(scores))
 
 
-def _qwen_generation_done(state, token, eos):
+def _qwen_generation_done(state, token, meta):
     # Each successful terminal step emits exactly one token, including prefill.
     # The first shard's prompt tokens are not an output budget, and a terminal
     # shard usually has no local tokenizer state at all.
-    return token == eos or state["next_step"] + 1 >= state["limit"]
+    return _qwen_is_eog(meta, token) or state["next_step"] + 1 >= state["limit"]
 
 
 def _run_qwen(job, state):
@@ -1241,7 +1253,7 @@ def _run_qwen(job, state):
             np, rows, tensors["output_norm.weight"], spec["eps"]
         )
         token = _next_token(np, hidden, tensors.get("output.weight", embed), spec["width"])
-        done = _qwen_generation_done(state, token, spec["eos"])
+        done = _qwen_generation_done(state, token, meta)
         text = _detokenize(meta, token, state, done=done)
         return {"text": text, "activation": None, "token": token, "done": done}
     packed = encode_activation(rows.tolist())
