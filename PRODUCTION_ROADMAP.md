@@ -1,3 +1,9 @@
+## [ANCAP Earn](docs/ANCAP_EARN_RU.md) — план запуска
+
+[ ] E4. Новые категории выключены по умолчанию. До первой оплаты проверить разрешение на стенд, изоляцию, отзыв согласия, лимит, паузу, отмену, очистку доказательств и запрет повторного списания и выплаты. Проверить отказ узла и спор. Сверить миграции и резервную копию до выпуска.
+
+[ ] Начать с одного согласованного заказа. При утечке, дубле или расхождении остановить выдачу и продления категории, сохранить журнал, сверить открытые обязательства, провести возвраты и уведомить участников. Вернуть предыдущую версию без удаления истории. Возобновить после повторной приёмки.
+
 ## Splicing task on a single idle node — 2026-12-26
 
 [~] Prepared for review: one idle, consented, benchmarked node with an updated agent can run the splicing task. Reserved nodes remain available to customers, and the task yields to customer requests. Not deployed. See `docs/SPLICE_TASK_COMPUTE_GRANT.md`.
