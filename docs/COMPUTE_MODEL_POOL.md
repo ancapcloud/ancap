@@ -44,7 +44,11 @@ bound incoming prefill to 128 rows (decode to one). Only the first
 decode shard accepts a non-null token ID; it must be an integer within the
 supported range before weight access and within the actual Qwen vocabulary
 before embedding. Invalid IDs cannot wrap to negative NumPy indices or
-silently convert strings, booleans or floats. Failed
+silently convert strings, booleans or floats. Qwen rejects nonfinite
+embedding/layer outputs, terminal hidden values and every output-logit
+tile before selecting a token; invalid scores cannot be turned into an
+apparently valid token by argmax. This is a finite-value check, not a
+model-accuracy guarantee. Failed
 computation discards its KV state; finish releases it and idle provider
 polls expire abandoned state after ten minutes without a successful step.
 The serialized worker retains at most one packed model/range cache,
