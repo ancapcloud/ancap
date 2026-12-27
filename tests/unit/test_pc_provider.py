@@ -64,7 +64,7 @@ async def test_generate_cleanup_logs_redis_failure_and_keeps_cancel(monkeypatch,
     redis.__aenter__.return_value = redis
     redis.set.return_value = True
     redis.getdel.return_value = None
-    redis.delete.side_effect = pc.RedisError("cleanup failed")
+    redis.eval.side_effect = pc.RedisError("cleanup failed")
     monkeypatch.setattr(pc, "broker", lambda: redis)
     original_sleep = asyncio.sleep
 
@@ -78,8 +78,8 @@ async def test_generate_cleanup_logs_redis_failure_and_keeps_cancel(monkeypatch,
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-    redis.delete.assert_awaited()
-    redis.eval.assert_awaited()
+    redis.delete.assert_not_awaited()
+    redis.eval.assert_awaited_once()
     assert "pc_provider cleanup failed" in caplog.text
 
 
@@ -194,3 +194,118 @@ async def test_reply_accepts_only_first_answer_for_current_provider_slot(monkeyp
     values.pop(context)
     assert not await pc.reply(node, job, "expired answer")
     assert values == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shard", [False, True])
+async def test_consumed_answer_cannot_be_replaced_during_cleanup(monkeypatch, shard):
+    import json
+
+    node = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    worker = pc.Worker(node.id, node.owner_id)
+    key = worker.key
+    values = {}
+    redis = AsyncMock()
+    redis.__aenter__.return_value = redis
+    monkeypatch.setattr(pc, "broker", lambda: redis)
+    accepted = []
+    first = json.dumps({"text": "first"}) if shard else "first"
+
+    async def set_value(k, value, *, ex, nx=False):
+        if nx and k in values:
+            return None
+        values[k] = value
+        return True
+
+    async def poll(k, *, remove=False):
+        value = values.pop(k, None) if remove else values.get(k)
+        if k.endswith(":answer") and value:
+            # Race: the reader observed the first answer, but cleanup has
+            # not run yet. The same node retries the reply.
+            accepted.append(await pc.reply(node, values[key], "duplicate"))
+        return value
+
+    async def delete(*keys):
+        for k in keys:
+            values.pop(k, None)
+        if key in values:
+            # Race between payload/answer deletion and slot release.
+            accepted.append(await pc.reply(node, values[key], "late"))
+        return 1
+
+    async def eval_script(script, count, *args):
+        if "'getdel'" in script:
+            slot, payload, expected = args
+            return values.pop(payload, None) if values.get(slot) == expected else None
+        if "'set'" in script:
+            slot, answer, expected, box = args
+            if values.get(slot) == expected:
+                return await set_value(answer, box, nx=True, ex=60)
+            return None
+        if count == 1:  # Previous implementation's separate slot release.
+            slot, expected = args
+            if values.get(slot) == expected:
+                values.pop(slot)
+            return 1
+        assert count == 3
+        slot, payload, answer, expected = args
+        assert "redis.call('del',KEYS[2],KEYS[3])" in script
+        assert "redis.call('get',KEYS[1])==ARGV[1]" in script
+        if values.get(slot) == expected:
+            values.pop(slot)
+        values.pop(payload, None)
+        values.pop(answer, None)
+        accepted.append(await pc.reply(node, expected, "late"))
+        return 1
+
+    async def worker_poll(_seconds):
+        request = await pc.take(node)
+        assert request is not None
+        assert await pc.reply(node, request["id"], first)
+
+    redis.set.side_effect = set_value
+    redis.get.side_effect = poll
+
+    async def getdel(k):
+        return await poll(k, remove=True)
+
+    redis.getdel.side_effect = getdel
+    redis.delete.side_effect = delete
+    redis.eval.side_effect = eval_script
+    monkeypatch.setattr(pc.asyncio, "sleep", worker_poll)
+    if shard:
+        assert await pc.exchange(node, {"ancap": "shard", "phase": "decode"}) == {"text": "first"}
+    else:
+        assert await pc.generate(worker, pc.MODEL, "prompt") == "first"
+    assert accepted == [False, False]
+    assert values == {}
+
+
+@pytest.mark.asyncio
+async def test_release_preserves_successor_and_clears_only_old_job():
+    node = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    key, old, new = pc.agent_key(node), str(uuid4()), str(uuid4())
+    old_context, new_context = f"{key}:{old}", f"{key}:{new}"
+    values = {
+        key: new, old_context: "old prompt", old_context + ":answer": "old answer",
+        new_context: "new prompt", new_context + ":answer": "new answer",
+    }
+    redis = AsyncMock()
+
+    def release(script, count, slot, payload, answer, expected):
+        assert (count, slot, payload, answer, expected) == (
+            3, key, old_context, old_context + ":answer", old,
+        )
+        assert "redis.call('get',KEYS[1])==ARGV[1]" in script
+        assert "redis.call('del',KEYS[2],KEYS[3])" in script
+        if values.get(slot) == expected:
+            values.pop(slot)
+        values.pop(payload, None)
+        values.pop(answer, None)
+        return 2
+
+    redis.eval.side_effect = release
+    await pc._release(redis, key, old, old_context)
+    assert values == {
+        key: new, new_context: "new prompt", new_context + ":answer": "new answer",
+    }
