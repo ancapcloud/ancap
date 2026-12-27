@@ -225,3 +225,17 @@ stop ID terminates without rendering the control token, including when
 a pending UTF-8 suffix must be flushed. Literal marker text assembled
 from ordinary tokens does not trigger termination. This is not a general
 special-token parser, chat template or proof of trained inference.
+
+The Qwen byte-BPE table is checked before loading assigned weight tensors:
+the vocabulary must contain unique nonempty strings, and the explicit
+ordered merge table must contain unique pairs of nonempty vocabulary
+entries with a vocabulary entry for each concatenated result. Both tables
+are bounded by the existing Qwen vocabulary-size limit. The same check
+is used when encoding a prompt. Malformed or missing metadata cannot
+silently overwrite a token ID or merge rank. Synthetic fixtures may use
+an explicit empty merge table. Both official Qwen2.5 tokenizer JSONs were
+checked with vocabulary padding reconstructed following the
+[llama.cpp converter](https://github.com/ggml-org/llama.cpp/blob/9835ebd03ce75497e8c6ab04397d1ef4a5c47ebe/conversion/base.py):
+151,936 entries including 271 padding entries, and 151,387 merges apiece.
+This is validation of reconstructed metadata, not of a downloaded GGUF,
+a trained checkpoint or comprehensive tokenizer compatibility.

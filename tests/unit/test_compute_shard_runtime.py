@@ -104,7 +104,7 @@ def test_qwen_tokenizer_rejects_missing_pieces_and_overlong_prompts():
     with pytest.raises(ValueError, match="prefill token limit"):
         shard._tokenize(bos, "b" * 128)
     for vocabulary in (["a"], ["a", "<unk>"]):
-        missing = {"tokenizer.ggml.tokens": vocabulary}
+        missing = {"tokenizer.ggml.tokens": vocabulary, "tokenizer.ggml.merges": []}
         for prompt in ("ab", "Ж"):
             with pytest.raises(ValueError, match="unrepresentable shard prompt"):
                 shard._tokenize(missing, prompt)
@@ -114,8 +114,55 @@ def test_qwen_tokenizer_rejects_missing_pieces_and_overlong_prompts():
         shard._tokenize({**meta, "tokenizer.ggml.tokens": ["a", "b"]}, "ab")
 
 
+def test_qwen_tokenizer_rejects_ambiguous_vocab_and_merge_metadata():
+    valid = {"tokenizer.ggml.tokens": ["a", "b", "ab", "[PAD3]", "<|im_end|>"],
+             "tokenizer.ggml.merges": ["a b"], "tokenizer.ggml.eos_token_id": 4}
+    assert shard._tokenize(valid, "ab") == [2]
+    assert shard._qwen_spec(_qwen_metadata(**valid), "qwen2.5:3b")["vocab"] == 5
+    for changes in (
+        {"tokenizer.ggml.tokens": ["a", "b", "ab", "a", "<|im_end|>"]},
+        {"tokenizer.ggml.tokens": ["a", "b", "ab", 3, "<|im_end|>"]},
+        {"tokenizer.ggml.tokens": ["a", "b", "ab", "", "<|im_end|>"]},
+        {"tokenizer.ggml.merges": None},
+        {"tokenizer.ggml.merges": "a b"},
+        {"tokenizer.ggml.merges": ["a b", "a b"]},
+        {"tokenizer.ggml.merges": ["ab"]},
+        {"tokenizer.ggml.merges": ["a  b"]},
+        {"tokenizer.ggml.merges": [" a"]},
+        {"tokenizer.ggml.merges": ["a "]},
+        {"tokenizer.ggml.merges": [42]},
+        {"tokenizer.ggml.merges": ["a b", "x b"]},
+        {"tokenizer.ggml.merges": ["a b", "b a"]},
+    ):
+        invalid = {**valid, **changes}
+        # Even an unrelated otherwise representable prompt cannot silently
+        # use a partial or ambiguous tokenizer table.
+        with pytest.raises(ValueError):
+            shard._tokenize(invalid, "a")
+        with pytest.raises(ValueError):
+            shard._qwen_spec(_qwen_metadata(**invalid), "qwen2.5:3b")
+    missing = {**valid}
+    del missing["tokenizer.ggml.merges"]
+    with pytest.raises(ValueError, match="tokenizer merges"):
+        shard._tokenize(missing, "a")
+
+
+def test_qwen_bad_tokenizer_is_rejected_before_assigned_weights(tmp_path, monkeypatch):
+    calls = []
+    meta = _qwen_metadata(**{"tokenizer.ggml.tokens": ["a", "b", "a"]})
+
+    def read(_path, keep):
+        calls.append(keep("blk.0.attn_q.weight"))
+        return meta, {}
+
+    monkeypatch.setattr(shard, "_read_gguf", read)
+    with pytest.raises(ValueError, match="duplicate shard tokenizer vocabulary"):
+        shard._load_qwen("qwen2.5:3b", 0, 1, path=tmp_path / "bad.gguf")
+    assert calls == [False]
+
+
 def test_qwen_bos_insertion_depends_on_boolean_not_token_id():
-    meta = {"tokenizer.ggml.tokens": ["a", "b", "eos"],
+    meta = {"tokenizer.ggml.tokens": ["a", "b", "eos"], "tokenizer.ggml.merges": [],
             "tokenizer.ggml.bos_token_id": 0, "tokenizer.ggml.eos_token_id": 2}
     for model, layers in (("qwen2.5:3b", 36), ("qwen2.5:1.5b", 28)):
         for flag, expected in ((None, [1]), (False, [1]), (True, [0, 1])):
@@ -477,7 +524,7 @@ def _qwen_metadata(**changes):
         "qwen2.attention.head_count_kv": 2, "qwen2.feed_forward_length": 11008,
         "qwen2.attention.layer_norm_rms_epsilon": 1e-6,
         "qwen2.rope.freq_base": 1_000_000.0, "tokenizer.ggml.tokens": ["a", "b", "eos"],
-        "tokenizer.ggml.eos_token_id": 2, **changes,
+        "tokenizer.ggml.eos_token_id": 2, "tokenizer.ggml.merges": [], **changes,
     }
 
 

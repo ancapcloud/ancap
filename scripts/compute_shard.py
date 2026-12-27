@@ -685,6 +685,33 @@ def _qwen_bos(meta, vocab_size):
     return bos if add_bos else -1
 
 
+def _qwen_tokenizer_tables(meta):
+    """Validate the byte-BPE vocabulary and ordered merge table."""
+    tokens = meta.get("tokenizer.ggml.tokens")
+    merges = meta.get("tokenizer.ggml.merges")
+    if not isinstance(tokens, list) or not 1 <= len(tokens) <= MAX_QWEN_VOCAB:
+        raise ValueError("missing or invalid shard tokenizer vocabulary")
+    if not isinstance(merges, list) or len(merges) > MAX_QWEN_VOCAB:
+        raise ValueError("missing or invalid shard tokenizer merges")
+    index = {}
+    for i, token in enumerate(tokens):
+        if type(token) is not str or not token or token in index:
+            raise ValueError("invalid or duplicate shard tokenizer vocabulary entry")
+        index[token] = i
+    ranks = {}
+    for rank, merge in enumerate(merges):
+        if type(merge) is not str or merge.count(" ") != 1:
+            raise ValueError("invalid shard tokenizer merge")
+        left, right = merge.split(" ")
+        pair = (left, right)
+        if not left or not right or pair in ranks:
+            raise ValueError("invalid or duplicate shard tokenizer merge")
+        if left not in index or right not in index or left + right not in index:
+            raise ValueError("unrepresentable shard prompt token in tokenizer merge")
+        ranks[pair] = rank
+    return index, ranks
+
+
 def _qwen_spec(meta, model):
     # The coordinator partitions a fixed layer count for these two model tags.
     # A matching file digest alone does not establish a supported architecture.
@@ -725,6 +752,7 @@ def _qwen_spec(meta, model):
         or type(eos) is not int or not 0 <= eos < len(tokens)
     ):
         raise ValueError("missing or invalid shard tokenizer metadata")
+    _qwen_tokenizer_tables(meta)
     bos = _qwen_bos(meta, len(tokens))
     return {
         "layers": layers, "width": width, "heads": heads, "kv_heads": kv_heads,
@@ -1008,14 +1036,8 @@ def _qwen_pieces(text):
 
 
 def _tokenize(meta, prompt):
-    tokens = meta.get("tokenizer.ggml.tokens") or []
-    merges = meta.get("tokenizer.ggml.merges") or []
-    if not tokens:
-        raise ValueError("tokenizer missing")
-    index = {token: i for i, token in enumerate(tokens)}
-    ranks = {
-        tuple(pair.split(" ", 1)): i for i, pair in enumerate(merges) if " " in pair
-    }
+    index, ranks = _qwen_tokenizer_tables(meta)
+    tokens = meta["tokenizer.ggml.tokens"]
     pieces = _qwen_pieces(prompt or " ")
     ids = []
     bos = _qwen_bos(meta, len(tokens))
