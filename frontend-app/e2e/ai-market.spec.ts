@@ -884,3 +884,46 @@ test("agency drafts fill two steps, clear stale approvals and never purchase on 
   await expect(consent).not.toBeChecked();
   expect(quotes).toBe(0);
 });
+
+for (const refund of [false, true]) test("business report confirms one reservation and " + (refund ? "refunds" : "delivers"), async ({page}) => {
+  let reservations = 0;
+  let executions = 0;
+  const slug = refund ? "agency-lead-review" : "agency-cart-review";
+  const evidence = "Public observations from a test shop on mobile";
+  const run = {id:"b21354ec-667f-418c-92b8-d2b627cbc446", workflow_slug:slug, status:"quoted", inputs:{evidence},
+    price:{amount:"490.00",currency:"ACP"},receipt:{proof:{require_model_result:true,pricing_basis:{amount:"4.90",currency:"EUR"},payment_intent_status:""}}};
+  await page.route("**/v1/**", route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const ok = (json:unknown) => route.fulfill({ json });
+    if (path.endsWith("/users/me")) return ok({id:"buyer", email:"buyer@example.test",display_name:"Buyer"});
+    if (path.endsWith("/workflow-store/runs") && req.method()==="POST") {
+      expect(req.postDataJSON()).toMatchObject({workflow_slug:slug,require_model_result:true,inputs:{evidence}});
+      return ok(run);
+    }
+    if (path.endsWith("/payment-intents")) {
+      reservations++;
+      expect(req.headers()["idempotency-key"]).toBe("report-"+run.id);
+      run.status="paid";
+      return ok({run,reserved:true});
+    }
+    if (path.endsWith("/execute")) {
+      executions++;
+      run.status=refund?"failed":"completed";
+      run.receipt.proof.payment_intent_status=refund?"refunded":"captured";
+      return ok({item:{...run,result:refund?{}:{deliverable:{findings:"Mobile button missing"}}}});
+    }
+    return ok([]);
+  });
+  await page.goto("/ai/reports");
+  if(refund) await page.getByRole("button",{name:"AI Sales"}).click();
+  await page.getByLabel(/Public data only/).fill(evidence);
+  await page.getByRole("button",{name:/Review quote/}).click();
+  const pay = page.getByRole("button",{name:/Pay and run/});
+  await expect(pay).toBeDisabled();
+  expect(reservations).toBe(0);
+  await page.getByLabel(/I approve AI/).check();
+  await pay.click();
+  await expect(page.getByText(refund?"Reservation refunded":"Mobile button missing")).toBeVisible();
+  expect([reservations,executions]).toEqual([1,1]);
+});

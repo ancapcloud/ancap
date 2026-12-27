@@ -61,6 +61,7 @@ from app.schemas import (
     WorkflowTemplatesResponse,
 )
 from app.services.ledger import append_event, balance_for_account, get_or_create_account, is_ledger_invariant_halted
+from app.services.agency_reports import REPORTS, complete_report, valid_evidence
 from app.services.llm import execute_paid_workflow_with_llm
 from app.services.mail import can_receive_system_email, send_email
 from app.services.notifications import create_notification
@@ -636,6 +637,12 @@ def _build_workflow_run_record(
     repeated_from_status: str | None = None,
 ) -> WorkflowRunRecord:
     from app.services.market_economy import quote_catalog_acp, catalog_currency
+
+    if template.slug in REPORTS:
+        if not require_model_result or payment_currency != "ACP" or not valid_evidence(inputs):
+            raise HTTPException(422, "Reports require model-only ACP checkout and 20–4000 characters of evidence")
+        if catalog_currency() != "EUR":
+            raise HTTPException(409, "Agency reports require EUR pricing")
 
     quoted_amount, usd_sticker, oracle_spot = quote_catalog_acp(
         template.price.amount,
@@ -2282,7 +2289,8 @@ async def execute_workflow_run(
     }
     receipt_json["proof"] = proof
     row.receipt_json = receipt_json
-    if _requires_model(row) and (llm_result.fallback_used or llm_result.status != "succeeded"):
+    invalid_report = row.workflow_slug in REPORTS and not complete_report(row.workflow_slug, row.result_json)
+    if _requires_model(row) and (llm_result.fallback_used or llm_result.status != "succeeded" or invalid_report):
         row.result_json = {"status": "failed", "reason": "model_result_unavailable"}
         await _append_status_transition_and_broadcast(row, WorkflowRunStatus.running, WorkflowRunStatus.failed)
         await _refund_reserved_workflow_payment(session, row, "Required model result unavailable")

@@ -57,6 +57,7 @@ export default function AiHubPage() {
   const t = copy[lang];
   const links = [
     ["/ai/models", t.models],
+    ["/ai/reports", lang === "ru" ? "Отчёты для бизнеса · Качество и продажи" : "Business reports · Quality & Sales"],
     ["/ai/workflows", t.workflows],
     ["/ai/studio", t.studio],
     ["/computer-help", t.help],

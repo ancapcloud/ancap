@@ -244,6 +244,7 @@ export default function AIModels() {
     <main className="mx-auto max-w-6xl px-4 py-10 sm:py-14">
       <Link href="/ai/workflows" className={muted}>← {c.workflows}</Link>
       <MarketBanner />
+      <Link href="/ai/reports" className="my-4 block rounded-xl border border-emerald-500/40 p-4">{lang === "ru" ? "Заказать разбор корзины или оценку заказов · €4,90" : "Get a checkout review or lead assessment · €4.90"}</Link>
       <DataScopeControl value={scope} change={setScope} />
       {allowExternal && user && <ComputeNodes key={"compute:" + user.id} />}
       {user && <a className="mt-4 inline-block underline" href="#orders">{paid[lang].orders} ↓</a>}
