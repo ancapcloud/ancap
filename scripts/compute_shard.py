@@ -907,15 +907,24 @@ def _tokenize(meta, prompt):
         flags=re.UNICODE,
     ) or [" "]
     ids = []
-    unk = index.get("<unk>", 0)
+    bos = meta.get("tokenizer.ggml.bos_token_id")
+    if isinstance(bos, int) and bos >= 0:
+        ids.append(bos)
     for piece in pieces:
         encoded = "".join(BYTE_ENCODER[byte] for byte in piece.encode("utf-8"))
         for token in _bpe(encoded, ranks):
-            ids.append(index.get(token, unk))
-    bos = meta.get("tokenizer.ggml.bos_token_id")
-    if isinstance(bos, int) and bos >= 0:
-        ids = [bos] + ids
-    return ids[:128] or [int(bos or 1)]
+            # Byte-level BPE must represent every input piece. Substituting
+            # an unknown token (or arbitrary ID zero) changes the user's input.
+            if token not in index:
+                raise ValueError("unrepresentable shard prompt token")
+            ids.append(index[token])
+            # Do not silently run inference on only the first 128 tokens.
+            # The existing relay row bound includes any configured BOS.
+            if len(ids) > MAX_PREFILL_ROWS:
+                raise ValueError("shard prompt exceeds prefill token limit")
+    if not ids:
+        raise ValueError("empty shard prompt token sequence")
+    return ids
 
 
 def _detokenize(meta, token, state, *, done):
