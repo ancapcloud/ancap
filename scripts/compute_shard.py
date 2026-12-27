@@ -816,6 +816,10 @@ def _qwen_block(np, rows, tensors, layer, spec, cache):
     pos0 = int(cache.get("pos") or 0)
     q = _rope(np, q, heads, pos0, spec["theta"])
     k = _rope(np, k, kv_heads, pos0, spec["theta"])
+    # Do not keep invalid projected values in the run-local KV cache.
+    _require_finite(np, q)
+    _require_finite(np, k)
+    _require_finite(np, v)
     cache.setdefault("k", []).append(k)
     cache.setdefault("v", []).append(v)
     cache["pos"] = pos0 + rows.shape[0]
@@ -829,9 +833,14 @@ def _qwen_block(np, rows, tensors, layer, spec, cache):
         kh = keys[:, kv * dim : (kv + 1) * dim]
         vh = vals[:, kv * dim : (kv + 1) * dim]
         scores = (qh @ kh.T) / math.sqrt(dim)
+        # Reject invalid raw scores before the causal mask can hide them.
+        _require_finite(np, scores)
         visible = keys.shape[0] - rows.shape[0]
         for i in range(rows.shape[0]):
-            scores[i, visible + i + 1 :] = -1e9
+            # A finite sentinel can outrank very negative visible scores.
+            # Every row has at least its own token visible, so softmax
+            # assigns exactly zero probability to future positions.
+            scores[i, visible + i + 1 :] = -np.inf
         weights = np.exp(scores - scores.max(axis=-1, keepdims=True))
         weights = weights / weights.sum(axis=-1, keepdims=True)
         attended[:, head * dim : (head + 1) * dim] = weights @ vh
