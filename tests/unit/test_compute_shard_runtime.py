@@ -795,5 +795,59 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
     assert generate([(0, 18), (18, 36)], 3) == expected
     assert generate([(0, 18), (18, 36)], 1) == [(1, "b", True)]
     tensors["output.weight"][[1, 2]] = tensors["output.weight"][[2, 1]]
-    assert generate([(0, 36)], 3) == [(2, "eos", True)]
-    assert generate([(0, 18), (18, 36)], 3) == [(2, "eos", True)]
+    assert generate([(0, 36)], 3) == [(2, "", True)]
+    assert generate([(0, 18), (18, 36)], 3) == [(2, "", True)]
+
+
+    # Force byte pieces of a multibyte character through the actual terminal
+    # path. The weights/attention are still synthetic; only token IDs are fixed.
+    meta["tokenizer.ggml.tokens"] = [
+        shard.BYTE_ENCODER[0xD0], shard.BYTE_ENCODER[0x96], "<|im_end|>",
+    ]
+    for ranges in ([(0, 36)], [(0, 18), (18, 36)]):
+        generated = iter([0, 1, 2])
+        monkeypatch.setattr(shard, "_next_token", lambda *_args: next(generated))
+        assert generate(ranges, 3) == [(0, "", False), (1, "Ж", False), (2, "Ж", True)]
+
+
+def test_qwen_detokenize_keeps_utf8_across_token_boundaries_and_omits_eos():
+    expected = "Привет 世界 🙂"
+    encoded = expected.encode("utf-8")
+    # Independent byte values from the expected Unicode string, one per token.
+    meta = {"tokenizer.ggml.tokens": [shard.BYTE_ENCODER[b] for b in encoded] + ["<|im_end|>"],
+            "tokenizer.ggml.eos_token_id": len(encoded)}
+    state = {}
+    for i in range(len(encoded)):
+        result = shard._detokenize(meta, i, state, done=False)
+        assert result == encoded[:i + 1].decode("utf-8", errors="ignore")
+        assert len(state["pending_utf8"]) <= 3
+    assert shard._detokenize(meta, len(encoded), state, done=True) == expected
+    assert state["pending_utf8"] == b""
+
+
+def test_qwen_detokenize_flushes_only_at_boundaries_and_isolates_runs():
+    # 0xD0, 0x96 are the two UTF-8 bytes of Cyrillic Ж.
+    meta = {"tokenizer.ggml.tokens": [shard.BYTE_ENCODER[0xD0], shard.BYTE_ENCODER[0x96],
+                                     "A", "界", "<|endoftext|>"],
+            "tokenizer.ggml.eos_token_id": 4}
+    first, second = {}, {}
+    assert shard._detokenize(meta, 0, first, done=False) == ""
+    assert first["pending_utf8"] == b"\xd0"
+    assert shard._detokenize(meta, 2, second, done=False) == "A"
+    assert shard._detokenize(meta, 1, first, done=True) == "Ж"
+    assert shard._detokenize(meta, 4, second, done=True) == "A"
+    assert shard._detokenize(meta, 4, {}, done=True) == ""
+    # A true incomplete sequence at EOS or the generation limit is replaced once.
+    state = {}
+    assert shard._detokenize(meta, 0, state, done=False) == ""
+    assert shard._detokenize(meta, 4, state, done=True) == "�"
+    assert shard._detokenize(meta, 0, {}, done=True) == "�"
+    state = {}
+    assert shard._detokenize(meta, 0, state, done=False) == ""
+    assert shard._detokenize(meta, 2, state, done=True) == "�A"
+    state = {}
+    assert shard._detokenize(meta, 0, state, done=False) == ""
+    assert shard._detokenize(meta, 3, state, done=False) == "�界"
+    assert state["pending_utf8"] == b""
+    with pytest.raises(ValueError, match="invalid generated token"):
+        shard._detokenize(meta, 5, {}, done=True)
