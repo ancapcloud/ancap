@@ -1,6 +1,8 @@
 """Shard runtime keeps tokenizer pieces and loads only assigned tensors."""
 
+import builtins
 import math
+import os
 import struct
 from types import SimpleNamespace
 from pathlib import Path
@@ -12,10 +14,32 @@ from scripts import compute_shard_probe
 
 
 def _numpy():
+    if os.environ.get("ANCAP_REQUIRE_SHARD_NUMPY") == "1":
+        import numpy
+
+        return numpy
     return pytest.importorskip(
         "numpy",
         reason="optional shard-runtime dependency; node agents install numpy",
     )
+
+
+def test_required_numpy_cannot_silently_skip(monkeypatch):
+    monkeypatch.setenv("ANCAP_REQUIRE_SHARD_NUMPY", "1")
+    original_import = builtins.__import__
+
+    def missing_numpy(name, *args, **kwargs):
+        if name == "numpy":
+            raise ModuleNotFoundError("test missing numpy")
+        return original_import(name, *args, **kwargs)
+
+    def unexpected_skip(*args, **kwargs):
+        raise AssertionError("Required numerical tests may not skip")
+
+    monkeypatch.setattr(builtins, "__import__", missing_numpy)
+    monkeypatch.setattr(pytest, "importorskip", unexpected_skip)
+    with pytest.raises(ModuleNotFoundError, match="test missing numpy"):
+        _numpy()
 
 
 def _write_gguf(path: Path):
