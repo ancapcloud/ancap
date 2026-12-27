@@ -195,6 +195,54 @@ def test_qwen_bpe_does_not_merge_across_number_or_letter_boundaries():
     assert shard._tokenize(meta, "ab") == [7]
 
 
+def test_qwen_bpe_heap_preserves_rank_and_leftmost_tie_order():
+    import itertools
+    import random
+
+    def reference(piece, ranks):
+        parts = list(piece)
+        while True:
+            candidates = [
+                (ranks[pair], i)
+                for i, pair in enumerate(zip(parts, parts[1:]))
+                if pair in ranks
+            ]
+            if not candidates:
+                return parts
+            _, i = min(candidates)
+            parts[i:i + 2] = ["".join(parts[i:i + 2])]
+
+    # Include overlapping candidates, ties, stale adjacency and repeated
+    # symbols. Some synthetic ranked merges can become available out of order.
+    words = ["".join(chars) for count in (1, 2, 3) for chars in itertools.product("ab", repeat=count)]
+    pairs = list(itertools.product(words, repeat=2))
+    rng = random.Random(2026)
+    for _ in range(32):
+        ranks = {pair: rng.randrange(20) for pair in rng.sample(pairs, 64)}
+        for count in range(7):
+            for chars in itertools.product("ab", repeat=count):
+                piece = "".join(chars)
+                assert shard._bpe(piece, ranks) == reference(piece, ranks)
+    assert shard._bpe("aaa", {("a", "a"): 0}) == ["aa", "a"]
+
+
+def test_qwen_bpe_long_piece_checks_only_linear_number_of_pairs():
+    class CountingRanks(dict):
+        lookups = 0
+
+        def get(self, pair, default=None):
+            self.lookups += 1
+            return super().get(pair, default)
+
+    # Qwen carries double-space and larger repeated-space tokens.
+    ranks = CountingRanks({("Ġ" * (2**i), "Ġ" * (2**i)): i for i in range(7)})
+    piece = "Ġ" * 8000
+    expected = ["Ġ" * 128] * 62 + ["Ġ" * 64]
+    assert shard._bpe(piece, ranks) == expected
+    # Initial adjacent pairs plus at most two new pairs per merge.
+    assert ranks.lookups <= 3 * len(piece)
+
+
 def _pack_q4_0(np, values):
     raw = bytearray()
     for index in range(0, len(values), 32):

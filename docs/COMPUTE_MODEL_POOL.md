@@ -203,3 +203,13 @@ on 27,764 representative generated text cases. The Python Unicode data
 version may differ from other tokenizer libraries. This does not implement
 the upstream NFC normalizer, special-token parsing or chat template, or
 establish actual trained-model tokenizer parity.
+
+The word-local byte-BPE merge loop now keeps ranked adjacent candidates
+in a heap, invalidating stale entries after a merge. It preserves the
+existing lowest-rank, leftmost-tie order; only the two neighboring pairs
+need new lookups. The unit test bounds pair lookups to three per input
+symbol on an 8,000-symbol repeated-space piece and compares short cases
+with an independent scan. A local comparison using published Qwen2.5
+1.5B tokenizer ranks also matched the previous loop on 2,500 generated
+pieces. This is a tokenizer-stage optimization, not a trained-model
+inference benchmark or a change to the 128-token prefill limit.
