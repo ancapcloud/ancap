@@ -34,7 +34,12 @@ of the terminal shard do not change this output budget. The terminal
 Qwen shard keeps incomplete UTF-8 bytes across byte-BPE tokens and omits
 EOS from cumulative answer text. An actually incomplete suffix at the
 end is replaced once, rather than corrupting each partial token. This
-does not establish full tokenizer compatibility. Updated agents
+does not establish full tokenizer compatibility. Updated agents send a
+separate exact terminal-text field: the API and coordinator preserve spaces
+and literal answers such as "shard" or "done" without interpreting them as
+legacy control markers. Empty or whitespace-only final output remains no
+answer; older agents retain the legacy ambiguous text path. The exact
+field requires an updated agent and coordinator/API. Updated agents
 bound incoming prefill to 128 rows (decode to one). Failed
 computation discards its KV state; finish releases it and idle provider
 polls expire abandoned state after ten minutes without a successful step.
