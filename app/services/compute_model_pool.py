@@ -315,6 +315,9 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                             type(token) is not int or not 0 <= token <= 2**31 - 1
                             or type(done) is not bool or not isinstance(answer, str)
                             or result.get("activation") is not None
+                            # The worker must finalize its UTF-8 suffix and
+                            # acknowledge stopping on the last allowed token.
+                            or (completed_steps + 1 >= max_tokens and done is not True)
                         ):
                             if failed is not None:
                                 failed.append(shard["node"])
@@ -345,6 +348,10 @@ async def run_sharded(planned, prompt: str, exchange=None, failed=None) -> str |
                                 (row_count is not None and rows != row_count)
                                 or (width is not None and cols != width)
                                 or result.get("token") is not None
+                                # Intermediate replies carry activations only;
+                                # legacy explicit False and missing/None are valid.
+                                or (result.get("done") is not None and result.get("done") is not False)
+                                or result.get("terminal_text") is not None
                             ):
                                 raise ValueError("inconsistent activation shape")
                         except (ValueError, TypeError, RecursionError, OverflowError):

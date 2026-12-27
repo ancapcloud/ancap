@@ -30,8 +30,14 @@ Updated agents require ordered prefill/decode step numbers and stable run
 bindings, allow at most two active local shard runs and 48 generation steps
 per run. Qwen stops at EOS or the agreed number of generated tokens,
 including the token emitted during prefill; prompt length and the position
-of the terminal shard do not change this output budget. The terminal
-Qwen shard keeps incomplete UTF-8 bytes across byte-BPE tokens and omits
+of the terminal shard do not change this output budget. The coordinator
+requires the terminal node to acknowledge completion on the final
+permitted step, even for the older text-only terminal transport. A
+nonempty partial answer with `done=false` at that boundary is rejected:
+the coordinator cannot assume that the worker finalized its byte suffix.
+Intermediate nodes may omit `done` or send null/false, but cannot claim
+completion or return exact terminal text alongside activations. The
+terminal Qwen shard keeps incomplete UTF-8 bytes across byte-BPE tokens and omits
 EOS from cumulative answer text. An actually incomplete suffix at the
 end is replaced once, rather than corrupting each partial token. This
 does not establish full tokenizer compatibility. Updated agents send a
