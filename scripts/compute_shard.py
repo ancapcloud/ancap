@@ -1023,7 +1023,13 @@ def _embed_rows(np, embed, tokens, width, vocab):
     return table[np.asarray(ids, dtype=np.int32)]
 
 
+def _require_finite(np, values):
+    if not np.isfinite(values).all():
+        raise ValueError("nonfinite shard computation")
+
+
 def _next_token(np, hidden, head, width):
+    _require_finite(np, hidden)
     vector = hidden[-1]
     if isinstance(head, PackedTensor):
         best = 0
@@ -1031,6 +1037,7 @@ def _next_token(np, hidden, head, width):
         vocab = int(head.shape[0])
         for start, end in _packed_ranges(head, width, vocab):
             scores = head.rows(start, end) @ vector
+            _require_finite(np, scores)
             local = int(np.argmax(scores))
             score = float(scores[local])
             if best_score is None or score > best_score:
@@ -1040,7 +1047,9 @@ def _next_token(np, hidden, head, width):
     table = _as_f32(np, head)
     if table.shape[-1] != width and table.shape[0] == width:
         table = table.T
-    return int(np.argmax(vector @ table.T))
+    scores = vector @ table.T
+    _require_finite(np, scores)
+    return int(np.argmax(scores))
 
 
 def _qwen_generation_done(state, token, eos):
@@ -1081,9 +1090,11 @@ def _run_qwen(job, state):
         rows = np.asarray(decoded, dtype=np.float32)
         if rows.shape[1] != spec["width"]:
             raise ValueError("activation width mismatch")
+    _require_finite(np, rows)
     caches = state.setdefault("layers", {})
     for layer in range(start, end):
         rows = _qwen_block(np, rows, tensors, layer, spec, caches.setdefault(layer, {}))
+        _require_finite(np, rows)
     if end == spec["layers"]:
         hidden = _np_rmsnorm(
             np, rows, tensors["output_norm.weight"], spec["eps"]

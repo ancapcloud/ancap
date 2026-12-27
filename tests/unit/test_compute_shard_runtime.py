@@ -817,6 +817,31 @@ def test_qwen_synthetic_full_and_split_generation_budget(monkeypatch, tmp_path):
     assert generate([(0, 18), (18, 36)], 3) == [(2, "", True)]
 
 
+    # An invalid terminal score must not become an apparently valid token,
+    # even when an earlier valid generation step has populated the KV state.
+    terminal = {**first, "run": "nonfinite-qwen", "layer_end": 36}
+    monkeypatch.setattr(shard, "RUNS", {})
+    tensors["output.weight"][[1, 2]] = tensors["output.weight"][[2, 1]]
+    original_head = tensors["output.weight"].copy()
+    previous = shard.run_job(terminal)
+    tensors["output.weight"][0, 0] = np.nan
+    with pytest.raises(ValueError, match="nonfinite shard computation"):
+        shard.run_job({**terminal, "phase": "decode", "step": 1, "token": previous["token"]})
+    assert shard.RUNS == {}
+    tensors["output.weight"] = original_head
+    tensors["token_embd.weight"][0, 0] = np.nan
+    with pytest.raises(ValueError, match="nonfinite shard computation"):
+        shard.run_job(terminal)
+    assert shard.RUNS == {}
+    tensors["token_embd.weight"][0, 0] = 1
+    down = tensors["blk.0.ffn_down.weight"]
+    original = down[0, 0]
+    down[0, 0] = np.nan
+    with pytest.raises(ValueError, match="nonfinite shard computation"):
+        shard.run_job(terminal)
+    assert shard.RUNS == {}
+    down[0, 0] = original
+
     # Force byte pieces of a multibyte character through the actual terminal
     # path. The weights/attention are still synthetic; only token IDs are fixed.
     meta["tokenizer.ggml.tokens"] = [
@@ -903,3 +928,58 @@ def test_only_first_decode_shard_can_receive_nonnull_token(monkeypatch):
     assert shard.decode_activation(result["activation"])
     shard.run_job({**job, "phase": "finish"})
     assert shard.RUNS == {}
+
+
+def test_packed_token_selection_checks_every_tile_without_numpy(monkeypatch):
+    # Exercise the actual tiled selection loop in the mandatory CI job.
+    import math
+
+    class Tile:
+        def __init__(self, scores):
+            self.scores = scores
+
+        def __matmul__(self, _vector):
+            return self.scores
+
+    def finite(values):
+        return SimpleNamespace(all=lambda: all(
+            math.isfinite(number) for row in values
+            for number in (row if isinstance(row, list) else [row])
+        ))
+
+    np = SimpleNamespace(isfinite=finite, argmax=lambda scores: max(range(len(scores)), key=scores.__getitem__))
+    head = shard.PackedTensor(b"", [32, 4], 2)
+    monkeypatch.setattr(shard, "PACKED_TILE_BYTES", 32 * 4 * 2)
+    scores = [[1.0, 3.0], [3.0, 2.0]]
+    monkeypatch.setattr(shard.PackedTensor, "rows", lambda self, start, end: Tile(scores[start // 2]))
+    hidden = [[1.0] * 32]
+    assert shard._next_token(np, hidden, head, 32) == 1
+    for invalid in (float("nan"), float("inf"), -float("inf")):
+        scores[1] = [2.0, invalid]
+        with pytest.raises(ValueError, match="nonfinite shard computation"):
+            shard._next_token(np, hidden, head, 32)
+
+
+def test_dense_and_quantized_terminal_scores_reject_nonfinite_values(monkeypatch):
+    np = _numpy()
+    width = 32
+    hidden = np.ones((1, width), dtype=np.float32)
+    finite = np.ones((4, width), dtype=np.float32)
+    finite[0] = 0
+    assert shard._next_token(np, hidden, finite, width) == 1
+    monkeypatch.setattr(shard, "PACKED_TILE_BYTES", width * 4 * 2)
+    packed_row = struct.pack("<e", 1.0) + bytes([0x99] * 16)
+    packed = shard.PackedTensor(packed_row * 4, [width, 4], 2)
+    assert shard._next_token(np, hidden, packed, width) == 0
+    for invalid in (float("nan"), float("inf"), -float("inf")):
+        bad_dense = finite.copy()
+        bad_dense[-1, 0] = invalid
+        bad_row = struct.pack("<e", invalid) + bytes([0x99] * 16)
+        bad_packed = shard.PackedTensor(packed_row * 3 + bad_row, [width, 4], 2)
+        for head in (bad_dense, bad_packed):
+            with pytest.raises(ValueError, match="nonfinite shard computation"):
+                shard._next_token(np, hidden, head, width)
+        bad_hidden = hidden.copy()
+        bad_hidden[0, 0] = invalid
+        with pytest.raises(ValueError, match="nonfinite shard computation"):
+            shard._next_token(np, bad_hidden, finite, width)
