@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import codecs
 import hashlib
+import heapq
 import json
 import math
 import mmap
@@ -892,19 +893,47 @@ BYTE_DECODER = {char: byte for byte, char in BYTE_ENCODER.items()}
 
 def _bpe(piece, ranks):
     parts = list(piece)
-    if len(parts) < 2:
+    n = len(parts)
+    if n < 2:
         return parts
-    while True:
-        best = None
-        best_rank = 10**9
-        for index in range(len(parts) - 1):
-            rank = ranks.get((parts[index], parts[index + 1]))
-            if rank is not None and rank < best_rank:
-                best = index
-                best_rank = rank
-        if best is None:
-            return parts
-        parts = parts[:best] + [parts[best] + parts[best + 1]] + parts[best + 2 :]
+    # Keep the original left-to-right positions as tie breakers. Updating
+    # only neighbors of a merge avoids rescanning every remaining symbol.
+    previous = list(range(-1, n - 1))
+    following = list(range(1, n + 1))
+    revisions = [0] * n
+    candidates = []
+
+    def queue(left):
+        if left < 0:
+            return
+        right = following[left]
+        if right >= n:
+            return
+        rank = ranks.get((parts[left], parts[right]))
+        if rank is not None:
+            heapq.heappush(candidates, (rank, left, right, revisions[left], revisions[right]))
+
+    for left in range(n - 1):
+        queue(left)
+
+    while candidates:
+        _, left, right, left_revision, right_revision = heapq.heappop(candidates)
+        # A previous merge may have removed or changed either symbol.
+        if (
+            not parts[left] or not parts[right] or following[left] != right
+            or revisions[left] != left_revision or revisions[right] != right_revision
+        ):
+            continue
+        parts[left] += parts[right]
+        parts[right] = ""
+        revisions[left] += 1
+        following[left] = following[right]
+        if following[left] < n:
+            previous[following[left]] = left
+        queue(previous[left])
+        queue(left)
+
+    return [part for part in parts if part]
 
 
 def _qwen_pieces(text):
