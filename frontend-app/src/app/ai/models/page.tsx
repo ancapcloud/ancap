@@ -14,6 +14,8 @@ import { paid } from "./paid";
 import { WorkflowMarket } from "./WorkflowMarket";
 import { Workflow } from "./Workflow";
 import { LocalComparison } from "./LocalComparison";
+import { OfferComparison, offerComparisonCopy } from "./OfferComparison";
+import { maxComparedOffers, toggleOfferSnapshot, type OfferSnapshot } from "./offerSnapshots";
 import { ComputeNodes } from "./ComputeNodes";
 import { workflowText } from "./workflowText";
 import { BuyerAccess } from "./BuyerAccess";
@@ -226,6 +228,8 @@ export default function AIModels() {
   const [revision, refresh] = useState(0);
   const [runtimeFilter, setRuntimeFilter] = useState<"all" | "hosted" | "local">("all");
   const [sortKey, setSortKey] = useState<"price" | "latency" | "freshness">("price");
+  const [selectedOffers, setSelectedOffers] = useState<OfferSnapshot[]>([]);
+  const compareText = offerComparisonCopy[lang];
   const [result, setResult] = useState<{ key: string; rows: Offer[] | null; error: boolean } | null>(null);
   const query = `/ai-models?offset=${offset}&limit=${size + 1}&runtime=${runtimeFilter}&sort=${sortKey}`;
   const resultKey = JSON.stringify([query, revision]);
@@ -261,7 +265,10 @@ export default function AIModels() {
         <section id="catalog" className="min-w-0 scroll-mt-24">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-xl font-semibold">{c.public}</h2>
-            <button className={button} onClick={() => refresh(n => n + 1)}>{c.refresh}</button>
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedOffers.length > 0 && <a className="text-sm underline" href="#offer-comparison">{compareText.title} ({selectedOffers.length})</a>}
+              <button className={button} onClick={() => refresh(n => n + 1)}>{c.refresh}</button>
+            </div>
           </div>
           <p className={muted + " mb-4"}>{c.catalogLead}</p>
           <div className="mb-4 flex flex-wrap gap-3 text-sm">
@@ -287,6 +294,7 @@ export default function AIModels() {
               {rows.slice(0, size).map(row => {
                 const cost = row.per_request;
                 const stale = row.check_fresh === false;
+                const inComparison = selectedOffers.some(item => item.id === row.id);
                 const orderable = Boolean(allowExternal && row.paid_available && !stale);
                 return <article className={card} key={row.id}>
                   <h3 className="break-all text-lg font-semibold">{row.model}</h3>
@@ -303,6 +311,12 @@ export default function AIModels() {
                     <div className="flex flex-wrap justify-between gap-1"><dt>{c.share}</dt><dd>{formatAcp(cost.provider_acp)} ACP</dd></div>
                   </dl>
                   <p className={muted}>{c.checked} · {row.latency_ms} {c.ms}<br />{new Date(row.checked_at).toLocaleString(lang)}</p>
+                  <button type="button" className={button + " mt-3"} aria-pressed={inComparison}
+                    disabled={!inComparison && selectedOffers.length >= maxComparedOffers}
+                    onClick={() => {
+                      const selectedAt = new Date().toISOString();
+                      setSelectedOffers(items => toggleOfferSnapshot(items, row, selectedAt));
+                    }}>{inComparison ? compareText.remove : compareText.add}</button>
                   {allowExternal && !user && orderable && <Link className={primary + " mt-4 inline-block"} href="/login?next=%2Fai%2Fmodels%23catalog">{c.loginOrder}</Link>}
                   {user && owned.includes(row.id) && <p className={muted + " mt-4"}>{c.ownOffer}</p>}
                   {user && !owned.includes(row.id) && !orderable && <p className={muted + " mt-4"}>{stale ? c.checkExpired : c.notOpen}</p>}
@@ -314,6 +328,9 @@ export default function AIModels() {
             {offset > 0 && <button className={button} onClick={() => { setOffset(offset - size); refresh(n => n + 1); }}>{c.prev}</button>}
             {rows && rows.length > size && <button className={button} onClick={() => { setOffset(offset + size); refresh(n => n + 1); }}>{c.next}</button>}
           </div>
+          <OfferComparison selected={selectedOffers}
+            remove={id => setSelectedOffers(items => items.filter(item => item.id !== id))}
+            clear={() => setSelectedOffers([])} />
           {allowExternal && user && rows && <Workflow ownerId={user.id} key={"workflow:" + user.id} offers={rows.slice(0,size).filter(row => row.paid_available && row.check_fresh !== false && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
           <LocalComparison key={"comparison:" + (user?.id || "guest")} />
         </section>
