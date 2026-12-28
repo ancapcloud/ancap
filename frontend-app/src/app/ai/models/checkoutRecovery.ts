@@ -14,9 +14,23 @@ export type SubmittedSubscription={
   id:string;recipeId:string;intervalHours:number;perRun:string;capAcp:string;
 };
 
+// The API has positive Decimal amounts with at most two significant
+// fractional digits. Compare decimal cents without Number rounding or
+// accepting non-decimal string coercions (hex, exponent, whitespace).
+function cents(value:unknown):string|null{
+  if(typeof value!=="string"&&typeof value!=="number")return null;
+  const raw=String(value);
+  if(raw.length>64||raw.trim()!==raw)return null;
+  const m=/^([0-9]+)(?:\.([0-9]+))?$/.exec(raw);
+  if(!m)return null;
+  const fraction=m[2]??"";
+  if(/[1-9]/.test(fraction.slice(2)))return null;
+  const result=(m[1]+fraction.padEnd(2,"0").slice(0,2)).replace(/^0+/,"");
+  return result&&result.length<=14?result:null;
+}
 function matchesAmount(value:unknown,expected:string){
-  return (typeof value==="number"||typeof value==="string"&&value.trim()!=="")&&
-    Number.isFinite(Number(value))&&Number(value)===Number(expected);
+  const wanted=cents(expected);
+  return wanted!==null&&cents(value)===wanted;
 }
 
 export function matchesSubmittedSubscription(value:unknown,expected:SubmittedSubscription):boolean{

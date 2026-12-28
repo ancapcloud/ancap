@@ -72,6 +72,13 @@ for (const kind of ["workflow","recipe"]) {
       await page.getByLabel("Instruction 1").fill("Draft");
       await page.getByLabel("Instruction 2").fill("Verify");
     }
+    if(kind==="recipe"){
+      await expect(warning.getByRole("button",{name:"Check submitted order"})).toBeEnabled();
+      expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem("ancap-recipe-submitted-v1:buyer")||"null"))).toEqual({kind:"order",quoteId:"attempted"});
+      await page.reload();
+      await expect(warning).toContainText("attempted");
+      await page.getByText("Inspect steps",{exact:true}).click();
+    }
     const check=warning.getByRole("button",{name:"Check submitted order"});
     if(kind==="workflow")await consent.check();
     await expect(reserve).toBeDisabled();
@@ -90,7 +97,10 @@ for (const kind of ["workflow","recipe"]) {
       await expect(page.getByLabel("Instruction 1")).toHaveValue("");
       await expect(consent).not.toBeChecked();
       expect(await page.evaluate(()=>sessionStorage.getItem("ancap-workflow-submitted-quote-v1:buyer"))).toBeNull();
-    }else await expect(reserve).toHaveCount(0);
+    }else{
+      await expect(reserve).toHaveCount(0);
+      expect(await page.evaluate(()=>sessionStorage.getItem("ancap-recipe-submitted-v1:buyer"))).toBeNull();
+    }
     expect([quotes,executions,reads,subscriptions]).toEqual([2,1,3,0]);
     if(kind==="workflow"){
       await page.getByLabel("Step 1").selectOption("alpha");
@@ -107,6 +117,19 @@ for (const kind of ["workflow","recipe"]) {
       await consent.check();
       await reserve.click();
       await expect(page.getByRole("alert").filter({hasText:"Paid Workflow submission is disabled."})).toBeVisible();
+      await expect(reserve).toBeDisabled();
+      expect([quotes,executions,reads,subscriptions]).toEqual([3,1,3,0]);
+    }else{
+      await page.getByText("Inspect steps",{exact:true}).click();
+      await page.evaluate(()=>{
+        const original=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(key,value){
+          if(key.startsWith("ancap-recipe-submitted-v1:"))throw Error("Storage denied");
+          original.call(this,key,value);
+        };
+      });
+      await approve();
+      await expect(page.getByRole("alert").filter({hasText:"Paid submission is disabled."})).toBeVisible();
       await expect(reserve).toBeDisabled();
       expect([quotes,executions,reads,subscriptions]).toEqual([3,1,3,0]);
     }

@@ -31,7 +31,7 @@ test("inspected recipe terms must match each quote before execution",async({page
     if(path.endsWith("/quote/workflow")){
       executions++;
       expect(req.postDataJSON()).toMatchObject({steps,confirmed_acp:"27.00",recipe_id:"draft"});
-      return ok({});
+      return ok({quote_id:"quote",status:"reserved"});
     }
     return ok([]);
   });

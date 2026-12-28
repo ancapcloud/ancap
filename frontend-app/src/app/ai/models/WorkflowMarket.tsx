@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useLayoutEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from "react";
 import Link from "next/link";
 import {useLanguage} from "@/components/LanguageProvider";
 import {apiFetch} from "@/lib/api";
@@ -8,6 +8,7 @@ import {formatAcp} from "./formatAcp";
 import {workflowMarket} from "./workflowMarketCopy";
 import {paid} from "./paid";
 import {matchesSubmittedOrder,matchesSubmittedSubscription,findSubmittedSubscription,type SubmittedSubscription} from "./checkoutRecovery";
+import {restoreRecipeSubmission,persistRecipeSubmission,clearRecipeSubmission,type RecipeSubmission} from "./recipeRecovery";
 import {matchesRecipeQuote,validRecipeTerms,validRecipeTotal,type RecipeOfferTerm} from "./recipeTerms";
 
 type Rating={rating:number|null;paid:number;refunded:number};
@@ -26,7 +27,8 @@ const rating=(x:Rating)=>x.rating==null?"—":x.rating+"% ("+x.paid+"/"+(x.paid+
 const root="/ai-models/";
 const post=(path:string,data:unknown)=>apiFetch(root+path,{method:"POST",body:JSON.stringify(data)});
 
-export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revision:number;changed:()=>void}){
+export function WorkflowMarket({ownerId,revision,changed}:{ownerId:string|null;revision:number;changed:()=>void}){
+  const signed=!!ownerId;
   const {lang}=useLanguage();
   const t=workflowMarket[lang];
   const c=paid[lang];
@@ -46,6 +48,27 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
   const [quoteFailed,setQuoteFailed]=useState(false);
   const [pendingQuote,setPendingQuote]=useState<string|null>(null);
   const [pendingSubscription,setPendingSubscription]=useState<SubmittedSubscription|null>(null);
+  const [recoveryReady,setRecoveryReady]=useState(false);
+  const [recoveryBlocked,setRecoveryBlocked]=useState(false);
+  const restoreRecovery=useCallback(()=>{
+    if(!ownerId){setRecoveryReady(false);return false;}
+    const r=restoreRecipeSubmission(ownerId);
+    const submission=r.status==="pending"?r.submission:null;
+    setPendingQuote(submission?.kind==="order"?submission.quoteId:null);
+    setPendingSubscription(submission?.kind==="subscription"?submission.subscription:null);
+    setRecoveryBlocked(r.status==="blocked");setRecoveryReady(true);
+    return r.status==="empty";
+  },[ownerId]);
+  useLayoutEffect(()=>{restoreRecovery();},[restoreRecovery]);
+  function remember(submission:RecipeSubmission){
+    if(!ownerId||!persistRecipeSubmission(ownerId,submission)){
+      if(restoreRecovery())setRecoveryBlocked(true);
+      return false;
+    }
+    if(submission.kind==="order")setPendingQuote(submission.quoteId);
+    else setPendingSubscription(submission.subscription);
+    return true;
+  }
   const [input,setInput]=useState("");
   const [detail,show]=useState<{pair:boolean;models:string[];id:string;publication:string|null;steps:Step[];terms:RecipeOfferTerm[];total:string|null}|null>(null);
   const [tail,setTail]=useState<Tail|null>(null);
@@ -109,7 +132,7 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     try{
       const order=await apiFetch(root+"orders/"+encodeURIComponent(pendingQuote),{cache:"no-store"});
       if(!active.current)return;
-      if(!matchesSubmittedOrder(order,pendingQuote))throw Error();
+      if(!ownerId||!matchesSubmittedOrder(order,pendingQuote)||!clearRecipeSubmission(ownerId,{kind:"order",quoteId:pendingQuote}))throw Error();
       setPendingQuote(null);show(null);setInput("");setTail(null);changed();
       document.getElementById("orders")?.scrollIntoView();
     }catch{ /* Keep the lock until the exact order is found. */ }
@@ -121,7 +144,7 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     try{
       const data=await apiFetch(root+"subscriptions",{cache:"no-store"});
       if(!active.current)return;
-      if(!findSubmittedSubscription(data,pendingSubscription))throw Error();
+      if(!ownerId||!findSubmittedSubscription(data,pendingSubscription)||!clearRecipeSubmission(ownerId,{kind:"subscription",subscription:pendingSubscription}))throw Error();
       setPendingSubscription(null);show(null);setInput("");setTail(null);changed();
       const schedules=document.getElementById("workflow-market-schedules") as HTMLDetailsElement|null;
       if(schedules){schedules.open=true;schedules.scrollIntoView();}
@@ -129,7 +152,7 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     finally{if(active.current)setBusy(false);}
   }
   function purchase(item:Item,steps:Step[],automatic:boolean){
-    if(busy||pendingQuote||pendingSubscription)return;
+    if(!ownerId||busy||!recoveryReady||recoveryBlocked||pendingQuote||pendingSubscription||!restoreRecovery())return;
     const terms=detail?.terms;
     if(!detail||detail.id!==item.id||detail.publication!==item.publication||!validRecipeTotal(detail.total)||!validRecipeTerms(steps,terms)){
       setQuoteFailed(true);return;
@@ -146,9 +169,13 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
     void act(async()=>{
       if(automatic){
         const submitted={id:crypto.randomUUID(),recipeId:item.id,intervalHours:interval,perRun,capAcp:limit};
+        const receipt:RecipeSubmission={kind:"subscription",subscription:submitted};
+        if(!active.current||!remember(receipt))return;
         try{
           const result=await post("recipes/"+item.id+"/subscriptions",{request_id:submitted.id,publication:item.publication,interval_hours:interval,runs,per_run:perRun,cap_acp:limit,inspected_offer_terms:terms,compute,confirm_external_review_48h:true});
-          if(!matchesSubmittedSubscription(result,submitted))throw Error();
+          if(!active.current)return;
+          if(!matchesSubmittedSubscription(result,submitted)||!clearRecipeSubmission(ownerId,receipt))throw Error();
+          setPendingSubscription(null);
         }catch{
           if(active.current)setPendingSubscription(submitted);
           changed();
@@ -161,8 +188,14 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
           // The free quote may finish after the Public-only recipe form was discarded.
           if(!active.current)return;
           if(typeof q.id!=="string"||!q.id||q.status!=="current"||!terms||!matchesRecipeQuote(terms,q.offer_terms))throw Error();
-          attemptedQuote=q.id;
-          await post("quotes/"+q.id+"/workflow",{steps,mode:item.mode,recipe_id:item.id,...(item.input_label?{input_text:input.trim()}:{}),confirmed_acp:perRun,compute,confirm_external_review_48h:true});
+          const quoteId:string=q.id;
+          const receipt:RecipeSubmission={kind:"order",quoteId};
+          if(!remember(receipt))return;
+          attemptedQuote=quoteId;
+          const order=await post("quotes/"+encodeURIComponent(quoteId)+"/workflow",{steps,mode:item.mode,recipe_id:item.id,...(item.input_label?{input_text:input.trim()}:{}),confirmed_acp:perRun,compute,confirm_external_review_48h:true});
+          if(!active.current)return;
+          if(!matchesSubmittedOrder(order,quoteId)||!clearRecipeSubmission(ownerId,receipt))throw Error();
+          setPendingQuote(null);
         }catch{
           if(active.current){if(attemptedQuote)setPendingQuote(attemptedQuote);else setQuoteFailed(true);}
           if(attemptedQuote)changed();
@@ -194,6 +227,7 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
       <p>{t.turnover} {formatAcp(network.turnover_acp)} ACP · {t.payouts} {formatAcp(network.payout_acp)} ACP · {t.fees} {formatAcp(network.fee_acp)} ACP</p>
       <p>{t.paid} {network.paid_orders} · {t.refunds} {network.refunded_orders}</p></div>}
     {error&&<p role="alert">{t.error}</p>}
+    {signed&&recoveryBlocked&&<p role="alert">{t.recoveryBlocked}</p>}
     {quoteFailed&&<p role="alert">{c.quoteFailed}</p>}
     {pendingQuote&&<div role="alert" className={panel+" grid gap-2"}>
       <p>{c.submissionUncertain} <span className="break-all">{pendingQuote}</span></p>
@@ -239,12 +273,12 @@ export function WorkflowMarket({signed,revision,changed}:{signed:boolean;revisio
             },false)}>{t.addCompute}</button>
             {tail&&<p className="break-all">Compute + {formatAcp(tail.charge_acp)} ACP · {tail.node_id}{tail.backup_id&&" / "+tail.backup_id} <button className={button} onClick={()=>setTail(null)}>{t.remove}</button></p>}
             {tail&&<p>{t.computePublic}</p>}
-            <button disabled={busy||!!pendingQuote||!!pendingSubscription||!validRecipeTerms(detail.steps,detail.terms)||!validRecipeTotal(detail.total)||!!item.input_label&&!input.trim()} className={button} onClick={()=>purchase(item,detail.steps,false)}>{t.runOnce}</button>
+            <button disabled={busy||!recoveryReady||recoveryBlocked||!!pendingQuote||!!pendingSubscription||!validRecipeTerms(detail.steps,detail.terms)||!validRecipeTotal(detail.total)||!!item.input_label&&!input.trim()} className={button} onClick={()=>purchase(item,detail.steps,false)}>{t.runOnce}</button>
             {!item.input_label&&<>
             <label>{t.interval} <select className={field} disabled={busy} value={interval} onChange={e=>setIntervalHours(Number(e.target.value))}><option value={1}>{t.hourly}</option><option value={24}>{t.daily}</option><option value={168}>{t.weekly}</option></select></label>
             <p>{t.scheduleNote}</p>
             <label>{t.runs} <input className={field+" w-20"} type="number" min={1} max={30} value={runs} onChange={e=>setRuns(Number(e.target.value))}/></label>
-            <button className={button} disabled={busy||!!pendingQuote||!!pendingSubscription||!validRecipeTerms(detail.steps,detail.terms)||!validRecipeTotal(detail.total)||!Number.isInteger(runs)||runs<1||runs>30} onClick={()=>purchase(item,detail.steps,true)}>{t.subscribe} {validRecipeTotal(detail.total)?((Number(detail.total)+Number(tail?.charge_acp||0))*runs).toFixed(2):"—"} ACP</button>
+            <button className={button} disabled={busy||!recoveryReady||recoveryBlocked||!!pendingQuote||!!pendingSubscription||!validRecipeTerms(detail.steps,detail.terms)||!validRecipeTotal(detail.total)||!Number.isInteger(runs)||runs<1||runs>30} onClick={()=>purchase(item,detail.steps,true)}>{t.subscribe} {validRecipeTotal(detail.total)?((Number(detail.total)+Number(tail?.charge_acp||0))*runs).toFixed(2):"—"} ACP</button>
           </>}
             </>}
         </>}

@@ -50,6 +50,12 @@ for(const failure of ["lost response","wrong response"]){
     await expect.poll(()=>submitted).not.toBe("");
     await expect(warning).toContainText(submitted);
     await expect(warning).toBeVisible();
+    await expect(warning.getByRole("button",{name:"Check submitted subscription"})).toBeEnabled();
+    expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem("ancap-recipe-submitted-v1:buyer")||"null"))).toEqual({
+      kind:"subscription",subscription:{id:submitted,recipeId:"draft",intervalHours:24,perRun:"27.00",capAcp:"54.00"}});
+    await page.reload();
+    await expect(warning).toContainText(submitted);
+    await page.getByText("Inspect steps",{exact:true}).click();
     const check=warning.getByRole("button",{name:"Check submitted subscription"});
     for(let i=0;i<5;i++){
       phase=i;
@@ -67,6 +73,21 @@ for(const failure of ["lost response","wrong response"]){
     await expect(warning).toHaveCount(0);
     await expect(page.getByText("draft · Paused",{exact:true})).toBeVisible();
     await expect(page.getByText("Price changed",{exact:true})).toBeVisible();
+    expect([submissions,quotes]).toEqual([1,0]);
+    expect(await page.evaluate(()=>sessionStorage.getItem("ancap-recipe-submitted-v1:buyer"))).toBeNull();
+    await page.getByText("Inspect steps",{exact:true}).click();
+    await page.evaluate(()=>{
+      const original=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(key,value){
+        if(key.startsWith("ancap-recipe-submitted-v1:"))throw Error("Storage denied");
+        original.call(this,key,value);
+      };
+    });
+    page.once("dialog",d=>d.accept());
+    await subscribe.click();
+    await expect(page.getByRole("alert").filter({hasText:"Paid submission is disabled."})).toBeVisible();
+    await expect(subscribe).toBeDisabled();
+    await expect(run).toBeDisabled();
     expect([submissions,quotes]).toEqual([1,0]);
   });
 }

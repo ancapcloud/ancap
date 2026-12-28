@@ -173,4 +173,17 @@ or mismatched response never permits automatic resubmission. Storage
 failure or malformed data disables paid builder submission. No prompt,
 answer, attachment, or credentials are persisted. This is not a global
 account lock, a cross-tab guarantee, or protection after closing/clearing
-the tab; published-recipe and subscription forms are separate.
+the tab.
+
+### Published recipe and subscription tab recovery
+
+Run-once and subscription creation share a separate buyer-scoped guard in
+the current tab. Before the paid POST, it saves the quote ID or the
+subscription request ID, recipe ID, interval, per-run price and cap. It
+restores the guard after reload, prevents both new purchases until an
+exact receipt or matching authenticated lookup confirms the submission,
+and compares subscription decimal cents without numeric coercion. No
+instructions, inputs, answers or credentials are stored. Missing or
+ambiguous results and unavailable storage fail closed. Existing schedule
+execution and cancellation are unchanged. This is not a cross-tab,
+closed-tab or account-wide spending lock.

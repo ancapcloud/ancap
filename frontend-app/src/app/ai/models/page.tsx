@@ -321,7 +321,7 @@ export default function AIModels() {
       {allowExternal && !user && !isLoading && <GuestCompute />}
       {allowExternal && <><SellerGuide signed={!!user} />
       <div id="recipes" className="scroll-mt-24">
-        <WorkflowMarket key={user?.id||"guest"} signed={!!user} revision={updates} changed={()=>updateOrders(n=>n+1)}/>
+        <WorkflowMarket key={user?.id||"guest"} ownerId={user?.id??null} revision={updates} changed={()=>updateOrders(n=>n+1)}/>
       </div></>}
       {user && <PaidOrders key={"orders:" + user.id} revision={updates} />}
     </main>
