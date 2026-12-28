@@ -559,3 +559,39 @@ def test_first_step_quality_failure_requires_review_even_if_last_passes(client, 
     assert result["state"] == "awaiting_review"
     assert not result["progress"]["items"][0]["quality"]["passed"]
     assert result["progress"]["items"][1]["quality"]["passed"]
+
+
+def test_studio_submission_lookup_is_read_only_exact_owner_scoped(client):
+    user, owner = register(client)
+    _, other = register(client)
+    _, automation, definition = create(client, owner)
+    root = f"/v1/workflow-ops/automations/{automation['id']}"
+    publish(client, owner, automation)
+    key = str(uuid4())
+    body = {"idempotency_key": key, "expected_version": 1, "kind": "batch",
+            "rows": [{"project_name": "private first"}, {"project_name": "private second"}],
+            "max_cost_acp": "100"}
+    queued = client.post(root + "/runs", json=body, headers=owner)
+    assert queued.status_code == 202, queued.text
+    original = queued.json()
+    assert original["request_id"] == key and original["version"] == 1 and original["rows"] == 2
+    lookup = root + "/runs/by-request/" + key
+    assert client.get(lookup, headers=other).status_code == 404
+    assert client.get(root + "/runs/by-request/" + str(uuid4()), headers=owner).status_code == 404
+    assert client.get(f"/v1/workflow-ops/automations/{uuid4()}/runs/by-request/{key}", headers=owner).status_code == 404
+    assert client.post(root + "/versions", json={**definition, "name": "Second"}, headers=owner).status_code == 201
+    publish(client, owner, automation, 2)
+    result = client.get(lookup, headers=owner)
+    assert result.status_code == 200 and result.headers["cache-control"] == "private, no-store"
+    found = result.json()
+    assert set(found) == {"id", "request_id", "owner_user_id", "automation_id", "kind", "state", "version", "rows", "max_cost_acp"}
+    assert found["id"] == original["id"] and found["request_id"] == key
+    assert found["automation_id"] == automation["id"] and found["owner_user_id"] == user["id"]
+    assert found["kind"] == "batch" and found["version"] == 1 and found["rows"] == 2
+    assert found["state"] == "queued" and Decimal(found["max_cost_acp"]) == 100
+    assert "private first" not in result.text
+    runs = client.get("/v1/workflow-ops", headers=owner).json()["runs"]
+    assert len(runs) == 1 and Decimal(runs[0]["cost_acp"]) == 0
+    assert "request_id" not in runs[0]
+    assert client.post(f"/v1/workflow-ops/runs/{original['id']}/cancel", headers=owner).status_code == 200
+    assert client.get(lookup, headers=owner).json()["state"] == "cancelled"

@@ -86,3 +86,15 @@ payouts. Costs remain unknown unless reconciled additional costs for the same
 verified subset are supplied with `--costs-acp`. The output is not an audited
 income statement. Keep it separate from the workflow-store baseline above to
 avoid double-counting. Use synthetic fixtures for CI.
+
+### Studio run submission recovery
+
+When a manual or CSV batch run has an ambiguous submission response, the open
+Studio page retains the original request key per authenticated buyer. It blocks
+another manual/batch submission until an owner-scoped, read-only GET confirms
+the exact automation, key, kind, saved revision, row count and ACP cap. A missing
+or failed lookup does not prove a rejection. Explicit pre-enqueue cap/version
+or validation errors can be corrected; no automatic retry is sent. The lookup
+returns minimal submission metadata, never input or output. This is scoped to
+the mounted Studio page, not a cross-tab/reload or account-wide spending lock;
+existing scheduled work and cancellation behavior are unchanged.
