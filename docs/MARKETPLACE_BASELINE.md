@@ -50,6 +50,25 @@ An oversized input has no answer hash, not a misleading truncated hash.
 Exit status 0 requires all facts correct; a pair passes only if both fresh
 answers pass. Status 1 means rejection; status 2 is invalid CLI input/file.
 
+For a complete comparison, put the eight answer files into one directory per
+candidate, using the exact case IDs from `list` plus `.json` as filenames.
+Run the offline report (one to five explicitly supplied candidate directories):
+
+```sh
+python -m scripts.marketplace_acceptance report ./candidate-a ./candidate-b
+```
+
+The report numbers candidates in argument order, includes all expected prompt
+hashes, counts passed, failed, missing and unreadable cases separately, and
+requires both answers of a pair to pass. Incomplete pairs are labelled
+incomplete; any tested failure remains visible in the case counts and
+diagnostics. Paths and answer text are omitted. Missing/unreadable files are
+not model failures or zero scores. All candidates must be complete and pass
+for exit status 0; a complete report with a rejected answer exits 1, an
+incomplete report exits 2. There is no winner or ranking, and no assertion
+that source files actually came from different models. Record model/settings,
+timing, and verified costs separately.
+
 The creator case checks the factual skeleton of two drafts, not editorial
 quality or actual publication. The Web3 case uses fictional events, not live
 investment information. All records and source IDs are synthetic, so a pass

@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -203,6 +204,55 @@ def _read_answer(path: str) -> bytes:
         return file.read(MAX_ANSWER_BYTES + 1)
 
 
+
+def report_candidates(directories: list[str]) -> dict:
+    """Compare separately supplied answers, using the same fixed suite.
+
+    Candidate numbers follow argument order; paths and answer text are never
+    included. Missing/unreadable files are not tested answers. A partial set
+    cannot be compared as if it were a completed suite.
+    """
+    if not 1 <= len(directories) <= 5:
+        raise ValueError("provide one to five candidate directories")
+    candidates = []
+    for index, directory in enumerate(directories, 1):
+        cases = {}
+        for case_id in CASES:
+            path = Path(directory) / f"{case_id}.json"
+            try:
+                if not stat.S_ISREG(path.stat().st_mode):
+                    cases[case_id] = {"status": "unreadable", "result": None}
+                    continue
+                raw = _read_answer(str(path))
+            except FileNotFoundError:
+                cases[case_id] = {"status": "missing", "result": None}
+            except OSError:
+                cases[case_id] = {"status": "unreadable", "result": None}
+            else:
+                result = score(case_id, raw)
+                cases[case_id] = {
+                    "status": "passed" if result["passed"] else "failed",
+                    "result": result,
+                }
+        counts = {status: sum(case["status"] == status for case in cases.values())
+                  for status in ("passed", "failed", "missing", "unreadable")}
+        pairs = {}
+        for audience in AUDIENCES:
+            statuses = (cases[f"{audience}-before"]["status"],
+                        cases[f"{audience}-after"]["status"])
+            pairs[audience] = ("incomplete" if any(status in ("missing", "unreadable") for status in statuses)
+                               else "passed" if statuses == ("passed", "passed") else "failed")
+        complete = counts["missing"] == counts["unreadable"] == 0
+        candidates.append({"candidate": index, "complete": complete,
+                           "passed": complete and counts["failed"] == 0,
+                           "counts": counts, "pairs": pairs, "cases": cases})
+    return {"suite": SUITE_VERSION, "case_ids": list(CASES),
+            "prompt_sha256": {case: hashlib.sha256(prompt(case).encode()).hexdigest() for case in CASES},
+            "complete": all(candidate["complete"] for candidate in candidates),
+            "passed": all(candidate["passed"] for candidate in candidates),
+            "candidates": candidates}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -216,6 +266,8 @@ def main(argv: list[str] | None = None) -> int:
     pair.add_argument("audience", choices=AUDIENCES)
     pair.add_argument("before")
     pair.add_argument("after")
+    report = sub.add_parser("report", help="compare local candidate answer directories (1–5)")
+    report.add_argument("directories", nargs="+")
     args = parser.parse_args(argv)
     if args.command == "list":
         print("\n".join(CASES))
@@ -223,6 +275,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "prompt":
         print(prompt(args.case), end="")
         return 0
+    if args.command == "report":
+        if len(args.directories) > 5:
+            parser.error("report accepts at most five candidate directories")
+        result = report_candidates(args.directories)
+        print(json.dumps(result, indent=2))
+        return 2 if not result["complete"] else 0 if result["passed"] else 1
     try:
         result = (score(args.case, _read_answer(args.answer)) if args.command == "score"
                   else score_pair(args.audience, _read_answer(args.before), _read_answer(args.after)))
