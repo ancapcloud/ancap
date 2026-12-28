@@ -1187,7 +1187,7 @@ export function WorkflowStudio() {
                 {c.addStep}
               </button>
               <DraftCost choices={offers} ids={stepModels} rows={Math.max(1, batchRows.length)} />
-              {paidReady && <Workflow key={JSON.stringify([user?.id,automationId,paidSteps])} offers={paidOffers}
+              {paidReady && user && <Workflow ownerId={user.id} key={JSON.stringify([user?.id,automationId,paidSteps])} offers={paidOffers}
                 preset={paidSteps} done={() => setPaidRevision(n => n + 1)} />}
               {(paidReady || paidRevision > 0) && user && <PaidOrders key={user.id} revision={paidRevision} />}
               <div className="mt-5 space-y-4">

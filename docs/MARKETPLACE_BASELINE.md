@@ -159,3 +159,18 @@ Unavailable or malformed session storage blocks these paid submissions.
 The guard is not an account-wide or cross-tab spending lock, and closing the
 tab or clearing browser storage can discard it. Existing scheduled work and
 cancellation behavior are unchanged.
+
+
+### Workflow builder tab recovery
+
+The free quote remains separate from the paid Workflow submission. Before
+posting from the Workflow builder (including the embedded Studio builder),
+the current tab stores only the exact quote ID under the authenticated
+buyer's session-storage key. A reload or remount restores that unresolved
+ID, and the builder must find the matching order via the buyer-scoped GET
+or receive the exact accepted order response before clearing it. A missing
+or mismatched response never permits automatic resubmission. Storage
+failure or malformed data disables paid builder submission. No prompt,
+answer, attachment, or credentials are persisted. This is not a global
+account lock, a cross-tab guarantee, or protection after closing/clearing
+the tab; published-recipe and subscription forms are separate.

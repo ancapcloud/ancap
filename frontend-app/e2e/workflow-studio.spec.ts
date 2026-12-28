@@ -29,7 +29,7 @@ test("Studio queues only confirmed text instructions and displays the buyer resu
       expect(body.steps).toEqual([{offer_id:"alpha",instruction:"Draft",fallback_id:null},{offer_id:"beta",instruction:"Verify",fallback_id:null}]);
       expect(JSON.stringify(body)).not.toContain("Brand evidence");
       submitted=true;
-      return ok({});
+      return ok({quote_id:"order",status:"reserved"});
     }
     if(path.endsWith("/orders") && submitted) return ok([{quote_id:"order",status:"review",answer:"Verified report",model:"text",charge_acp:"30.00",created_at:"2026-12-01T10:00:00Z"}]);
     return ok([]);
