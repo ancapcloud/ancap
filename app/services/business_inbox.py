@@ -1,3 +1,6 @@
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
 import httpx
 from fastapi import HTTPException
 from sqlalchemy import select, update
@@ -7,7 +10,20 @@ from app.db.models import BusinessInquiry, OrganizationMember, OrgRoleEnum
 from app.schemas.business_inbox import Suggestion
 
 
-def inbox_query(org, filters):
+def berlin_slot(value, now):
+    if value is None:
+        return None
+    try:
+        slot = datetime.fromisoformat(value).replace(tzinfo=ZoneInfo("Europe/Berlin")).astimezone(UTC)
+    except ValueError:
+        raise HTTPException(422, "Ungültiger Termin") from None
+    if not now < slot <= now + timedelta(days=366):
+        raise HTTPException(422, "Termin außerhalb des Buchungszeitraums")
+    return slot
+
+
+def inbox_query(org, filters, now=None):
+    now = now or datetime.now(UTC)
     row = BusinessInquiry
     query = select(row).where(row.org_id == org)
     term = filters.query.strip()
@@ -17,11 +33,15 @@ def inbox_query(org, filters):
             | row.draft.icontains(term, autoescape=True)
             | row.analysis["category"].as_string().icontains(term, autoescape=True)
         )
+    if filters.state == "calendar":
+        return query.where(row.appointment >= now).order_by(row.appointment).offset(filters.offset).limit(51)
     if filters.state == "approved":
         query = query.where(row.approved_by.is_not(None))
     elif filters.state != "all":
         query = query.where(row.approved_by.is_(None))
-        if filters.state == "urgent":
+        if filters.state == "overdue":
+            query = query.where(row.created_at < now - timedelta(hours=24))
+        elif filters.state == "urgent":
             query = query.where(row.analysis["urgency"].as_string() == "Dringend")
         else:
             query = query.where(row.draft == "" if filters.state == "new" else row.draft != "")

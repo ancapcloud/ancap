@@ -24,12 +24,31 @@ class Suggestion(Findings):
 
 class InboxFilter(BaseModel):
     query: str = Field(default="", max_length=120)
-    state: Literal["all", "new", "draft", "approved", "urgent"] = "all"
+    state: Literal["all", "new", "draft", "approved", "urgent", "overdue", "calendar"] = "all"
     offset: int = Field(default=0, ge=0, le=2147483647)
 
 
 class Revision(BaseModel):
     version: int = Field(ge=1)
+
+
+class Appointment(Revision):
+    # Local time in Germany. Business hours exclude ambiguous DST transitions.
+    slot: str | None = Field(pattern=r"^\d{4}-\d{2}-\d{2}T(0[7-9]|1[0-9]):00$")
+
+
+class PlanAction(BaseModel):
+    action: Literal["purchase", "pause", "resume", "cancel"]
+    version: int = Field(ge=0)
+    confirm_acp: int | None = None
+
+
+class PlanStatus(BaseModel):
+    available: bool
+    version: int
+    state: str
+    expires_at: datetime | None
+    imported: int
 
 
 class Approval(Revision):
@@ -41,6 +60,7 @@ class Inquiry(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     created_at: datetime
+    appointment: datetime | None
     message: str
     analysis: Findings | None
     draft: str
