@@ -22,6 +22,12 @@ class Suggestion(Findings):
     draft: str = Field(min_length=1, max_length=4000)
 
 
+class InboxFilter(BaseModel):
+    query: str = Field(default="", max_length=120)
+    state: Literal["all", "new", "draft", "approved", "urgent"] = "all"
+    offset: int = Field(default=0, ge=0, le=2147483647)
+
+
 class Revision(BaseModel):
     version: int = Field(ge=1)
 

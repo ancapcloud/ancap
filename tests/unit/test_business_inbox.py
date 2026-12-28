@@ -58,18 +58,37 @@ def test_inbox_isolation_and_review():
             failed = client.post(url + "/analyze", json={"version": 1})
             assert failed.status_code == 502
             post.return_value = httpx.Response(200, request=request, json={"response":
-                '{"category":"Heizung","urgency":"Unklar","summary":"Defekt","missing":"Ort","draft":"Wo?"}'})
+                '{"category":"Sanitär","urgency":"Dringend","summary":"Defekt","missing":"Ort","draft":"Wo?"}'})
             result = client.post(url + "/analyze", json={"version": 1}).json()
             assert result["draft"] == "Wo?" and result["analysis"]["missing"] == "Ort"
         data = {"version": 2, "draft": "Welcher Ort?"}
         approved = client.post(url + "/approve", json=data)
         stale = client.post(url + "/approve", json=data)
         saved = client.get(path)
-        removed = client.delete(url + "?version=3")
+        def find(state, term="", company=org):
+            return client.post(path.replace(org, company) + "/search", json={"state": state, "query": term}).json()
+
+        assert len(find("approved", "HEIZUNG")) == 1
+        assert not find("approved", company=other)
+        assert not find("all", "%")
+        changed = client.post(url + "/draft", json={"version": 3, "draft": "Bitte Ort angeben."})
+        assert changed.json()["approved_by"] is None
+        assert len(find("draft", "angeben")) == 1
+        assert not find("approved")
+        assert not find("new")
+        urgent = find("urgent", "Sanit")
+        assert len(urgent) == 1
+        removed = client.delete(url + "?version=4")
         empty = client.get(path)
         assert approved.json()["approved_by"] == user
         assert stale.status_code == 409
         assert saved.json()[0]["draft"] == data["draft"]
         assert removed.status_code == 204
         assert empty.json() == []
+        with Session(engine) as db:
+            db.add_all(BusinessInquiry(org_id=org, message=f"Job {n}") for n in range(51))
+            db.commit()
+        first = find("new")
+        second = client.post(path + "/search", json={"state": "new", "offset": 50}).json()
+        assert len(first) == 51 and second == first[50:]
     engine.dispose()

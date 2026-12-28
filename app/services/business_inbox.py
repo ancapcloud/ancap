@@ -7,6 +7,27 @@ from app.db.models import BusinessInquiry, OrganizationMember, OrgRoleEnum
 from app.schemas.business_inbox import Suggestion
 
 
+def inbox_query(org, filters):
+    row = BusinessInquiry
+    query = select(row).where(row.org_id == org)
+    term = filters.query.strip()
+    if term:
+        query = query.where(
+            row.message.icontains(term, autoescape=True)
+            | row.draft.icontains(term, autoescape=True)
+            | row.analysis["category"].as_string().icontains(term, autoescape=True)
+        )
+    if filters.state == "approved":
+        query = query.where(row.approved_by.is_not(None))
+    elif filters.state != "all":
+        query = query.where(row.approved_by.is_(None))
+        if filters.state == "urgent":
+            query = query.where(row.analysis["urgency"].as_string() == "Dringend")
+        else:
+            query = query.where(row.draft == "" if filters.state == "new" else row.draft != "")
+    return query.order_by(row.created_at.desc(), row.id.desc()).offset(filters.offset).limit(51)
+
+
 async def check_access(session, org, user):
     role = await session.scalar(select(OrganizationMember.role).where(
         OrganizationMember.org_id == org, OrganizationMember.user_id == user,

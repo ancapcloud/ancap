@@ -5,8 +5,8 @@ from sqlalchemy import delete, select
 
 from app.api.deps import CommittedDbSession, require_auth
 from app.db.models import BusinessInquiry as Record
-from app.schemas.business_inbox import Approval, Inquiry, InquiryInput, Revision
-from app.services.business_inbox import check_access, revise, suggest
+from app.schemas.business_inbox import Approval, InboxFilter, Inquiry, InquiryInput, Revision
+from app.services.business_inbox import check_access, inbox_query, revise, suggest
 
 
 async def authorize(org: UUID, session: CommittedDbSession, response: Response, user: str = Depends(require_auth)):
@@ -44,6 +44,17 @@ async def analyze(org: UUID, key: UUID, data: Revision, session: CommittedDbSess
     await check_access(session, str(org), user)
     return await revise(session, str(org), str(key), data.version, approved_by=None,
                         draft=result.draft, analysis=result.model_dump(exclude={"draft"}))
+
+
+@router.post("/search", response_model=list[Inquiry])
+async def search(org: UUID, filters: InboxFilter, session: CommittedDbSession):
+    # Keep search terms out of URL logs. Row 51 signals a following page.
+    return (await session.scalars(inbox_query(str(org), filters))).all()
+
+
+@router.post("/{key}/draft", response_model=Inquiry)
+async def save_draft(org: UUID, key: UUID, data: Approval, session: CommittedDbSession):
+    return await revise(session, str(org), str(key), data.version, draft=data.draft, approved_by=None)
 
 
 @router.post("/{key}/approve", response_model=Inquiry)
