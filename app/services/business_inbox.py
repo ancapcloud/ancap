@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 
 from app.config import get_settings
-from app.db.models import BusinessInquiry, OrganizationMember, OrgRoleEnum
+from app.db.models import BusinessInquiry, BusinessReview, OrganizationMember, OrgRoleEnum
 from app.schemas.business_inbox import Suggestion
 
 
@@ -83,10 +83,32 @@ async def suggest(message: str) -> Suggestion:
         raise HTTPException(502, "KI-Analyse fehlgeschlagen") from None
 
 
+async def reopen_inquiry(session, org, key, user, data):
+    item = BusinessInquiry
+    previous = await session.scalar(select(item).where(
+        item.org_id == org, item.id == key, item.version == data.version,
+        item.approved_by.is_not(None),
+    ).with_for_update())
+    if previous is None:
+        raise HTTPException(409, "Keine aktuelle Freigabe. Bitte neu laden.")
+    session.add(BusinessReview(
+        inquiry_id=key, version=previous.version, draft=previous.draft,
+        approved_by=previous.approved_by, approved_at=previous.approved_at,
+        reopened_by=user, reopened_at=datetime.now(UTC), reason=data.reason,
+    ))
+    previous.version += 1
+    previous.approved_by = previous.approved_at = None
+    await session.flush()
+    return previous
+
+
 async def revise(session, org, key, version, **fields):
-    row = await session.scalar(update(BusinessInquiry).where(
+    statement = update(BusinessInquiry).where(
         BusinessInquiry.org_id == org, BusinessInquiry.id == key, BusinessInquiry.version == version,
-    ).values(**fields, version=version + 1).returning(BusinessInquiry))
+    )
+    if "draft" in fields:
+        statement = statement.where(BusinessInquiry.approved_by.is_(None))
+    row = await session.scalar(statement.values(**fields, version=version + 1).returning(BusinessInquiry))
     if row is None:
         raise HTTPException(409, "Bitte neu laden")
     return row

@@ -1,12 +1,15 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CommittedDbSession, require_auth
 from app.db.models import BusinessInquiry as Record
+from app.db.models import BusinessReview
+from app.schemas.business_inbox import Reopen, Review
+from app.services.business_inbox import reopen_inquiry
 from app.schemas.business_inbox import Approval, InboxFilter, Inquiry, InquiryInput, Revision
 from app.schemas.business_inbox import Appointment, PlanAction, PlanStatus
 from app.services.business_inbox import berlin_slot
@@ -41,6 +44,7 @@ async def create(org: UUID, data: InquiryInput, session: CommittedDbSession):
 async def analyze(org: UUID, key: UUID, data: Revision, session: CommittedDbSession, user: str = Depends(require_auth)):
     message = await session.scalar(select(Record.message).where(
         Record.org_id == str(org), Record.id == str(key), Record.version == data.version,
+        Record.approved_by.is_(None),
     ))
     if message is None:
         raise HTTPException(409, "Bitte neu laden")
@@ -83,7 +87,21 @@ async def save_draft(org: UUID, key: UUID, data: Approval, session: CommittedDbS
 
 @router.post("/{key}/approve", response_model=Inquiry)
 async def approve(org: UUID, key: UUID, data: Approval, session: CommittedDbSession, user: str = Depends(require_auth)):
-    return await revise(session, str(org), str(key), data.version, draft=data.draft, approved_by=user)
+    return await revise(session, str(org), str(key), data.version, draft=data.draft,
+                        approved_by=user, approved_at=datetime.now(UTC))
+
+
+@router.post("/{key}/reopen", response_model=Inquiry)
+async def reopen(org: UUID, key: UUID, data: Reopen, session: CommittedDbSession, user: str = Depends(require_auth)):
+    return await reopen_inquiry(session, str(org), str(key), user, data)
+
+
+@router.get("/{key}/history", response_model=list[Review])
+async def history(org: UUID, key: UUID, session: CommittedDbSession, before: int = Query(2147483647, gt=0)):
+    query = select(BusinessReview).join(Record, BusinessReview.inquiry_id == Record.id).where(
+        Record.org_id == str(org), Record.id == str(key), BusinessReview.version < before,
+    ).order_by(BusinessReview.version.desc()).limit(20)
+    return (await session.scalars(query)).all()
 
 
 @router.delete("/{key}", status_code=204)

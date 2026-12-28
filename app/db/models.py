@@ -2546,6 +2546,18 @@ class BusinessPlan(Base):
     notice_key = Column(String(128))
 
 
+class BusinessReview(Base):
+    __tablename__ = "business_reviews"
+    inquiry_id = Column(UUID(as_uuid=False), ForeignKey("business_inquiries.id", ondelete="CASCADE"), primary_key=True)
+    version = Column(Integer, primary_key=True)
+    draft = Column(Text, nullable=False)
+    approved_by = Column(UUID(as_uuid=False), nullable=False)
+    approved_at = Column(DateTime(timezone=True))
+    reopened_by = Column(UUID(as_uuid=False), nullable=False)
+    reopened_at = Column(DateTime(timezone=True), nullable=False)
+    reason = Column(String(500), nullable=False)
+
+
 class BusinessInquiry(Base):
     __tablename__ = "business_inquiries"
     __table_args__ = (UniqueConstraint("org_id", "appointment", name="uq_business_slot"),)
@@ -2557,6 +2569,7 @@ class BusinessInquiry(Base):
     analysis = Column(JSON)
     draft = Column(Text, nullable=False, default="")
     approved_by = Column(UUID(as_uuid=False))
+    approved_at = Column(DateTime(timezone=True))
     version = Column(Integer, nullable=False, default=1)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP"))
 
