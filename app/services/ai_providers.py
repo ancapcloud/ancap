@@ -305,7 +305,7 @@ async def draft_terms(session, owner, body):
     return estimate, terms, min(o.checked_at + TTL for o, _ in pairs)
 
 
-async def catalog(session, offset, limit, *, runtime="all", sort="price"):
+async def catalog(session, offset, limit, *, runtime="all", sort="price", model_query=None):
     # Filtering and ordering must happen before pagination. The UUID is a
     # stable tie-breaker, so the look-ahead row never replaces a page member.
     query = (
@@ -317,6 +317,10 @@ async def catalog(session, offset, limit, *, runtime="all", sort="price"):
         query = query.where(Connection.kind == "pc_qwen")
     elif runtime == "hosted":
         query = query.where(Connection.kind != "pc_qwen")
+    if model_query:
+        # Search only the already-public model name. Bound parameters and
+        # escape literal LIKE metacharacters, including the escape character.
+        query = query.where(Listing.model.icontains(model_query, autoescape=True))
     ordering = {
         "price": Listing.price_eur,
         "latency": Listing.latency_ms.asc().nulls_last(),

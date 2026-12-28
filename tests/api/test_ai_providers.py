@@ -1046,15 +1046,19 @@ def test_catalog_runtime_sort_and_pagination(client):
         ("local", "0.32", 1, 0, "pending"),
         ("local", "0.33", 2, 1500, "published"),
     ]
+    search_tag = "catalog-" + uuid4().hex[:12]
+    names = [f"{search_tag}-other", f"{search_tag}-aXy", f"{search_tag}-A%_/B",
+             f"{search_tag}-a%_/c", f"{search_tag}-a%_/pending", f"{search_tag}-a%_/expired"]
     keys = [make_offer(client, SECRET + str(i))[2] for i in range(len(fixtures))]
 
     async def configure():
         async with SessionLocal.begin() as s:
-            for key, (runtime, price, latency, minutes, status) in zip(keys, fixtures):
+            for key, name, (runtime, price, latency, minutes, status) in zip(keys, names, fixtures):
                 row = await s.get(AIProviderListing, key)
                 conn = await s.get(WorkflowConnection, row.connection_id)
                 if runtime == "local":
                     conn.kind = "pc_qwen"
+                row.model = name
                 row.price_eur = Decimal(price)
                 row.latency_ms = latency
                 row.checked_at = now - timedelta(minutes=minutes)
@@ -1086,6 +1090,21 @@ def test_catalog_runtime_sort_and_pagination(client):
                 ]
     assert client.get(path, headers=headers, params={"runtime": "other"}).status_code == 422
     assert client.get(path, headers=headers, params={"sort": "quality"}).status_code == 422
+
+    # Model search is literal, case-insensitive, public-only, and before paging.
+    for query, matching in ((search_tag.upper(), set(keys[:4])), (f"  {search_tag.upper()}-A%_/  ", set(keys[2:4]))):
+        for runtime in ("all", "local", "hosted"):
+            expected = sorted([row for row in all_rows if row["id"] in matching and
+                               (runtime == "all" or row["runtime"] == runtime)],
+                              key=lambda row: (row["latency_ms"], row["id"]))
+            for offset in range(len(expected)+1):
+                result = client.get(path, headers=headers, params={"q":query,"runtime":runtime,"sort":"latency","offset":offset,"limit":1})
+                assert result.status_code == 200 and result.headers["cache-control"] == "no-store"
+                assert [row["id"] for row in result.json()] == [row["id"] for row in expected[offset:offset+1]]
+    for query in ("Private account label", SECRET, f"{search_tag}-missing"):
+        assert client.get(path, headers=headers, params={"q":query}).json() == []
+    for query in ("", "   ", "x"*81, "a\x00b", "a\x7fb", "a\nb"):
+        assert client.get(path, headers=headers, params={"q":query}).status_code == 422
 
 
 def test_listing_access(client, offer):

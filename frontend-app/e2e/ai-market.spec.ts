@@ -460,6 +460,73 @@ test("catalog sorts and filters before paging through all published offers", asy
 });
 
 
+test("public model search is explicit, global and cleared in restricted scopes", async ({page}) => {
+  const fixtures=Array.from({length:15},(_,i)=>({...offer,id:String(i),model:i>=13?`Qwen %_/ ${i}`:`Other ${i}`,runtime:i===14?"local":"hosted"}));
+  const queries:{q:string|null;offset:number;runtime:string|null;sort:string|null}[]=[];
+  let posts=0, release!:()=>void, started!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const first=new Promise<void>(resolve=>{started=resolve;});
+  await page.route("**/v1/**",async route=>{
+    const req=route.request(), url=new URL(req.url());
+    if(url.pathname.endsWith("/users/me"))return route.fulfill({status:401,json:{}});
+    if(req.method()!=="GET" && url.pathname.includes("/ai-models"))posts++;
+    if(url.pathname.endsWith("/ai-models")){
+      const q=url.searchParams.get("q"),offset=Number(url.searchParams.get("offset")),runtime=url.searchParams.get("runtime"),sort=url.searchParams.get("sort");
+      queries.push({q,offset,runtime,sort});
+      if(q==="held search"){started();await held;}
+      const rows=fixtures.filter(row=>(runtime==="all"||row.runtime===runtime)&&(!q||row.model.toLowerCase().includes(q.toLowerCase())));
+      if(sort==="freshness")rows.reverse();
+      return route.fulfill({json:rows.slice(offset,offset+Number(url.searchParams.get("limit")))});
+    }
+    return route.fulfill({json:{items:[]}});
+  });
+  const cards=page.locator("#catalog article h3"),input=page.getByLabel("Public model name",{exact:true}),search=page.getByRole("button",{name:"Search models",exact:true});
+  const scope=page.getByLabel("Data handling for marketplace orders");
+  await page.goto("/ai/models");
+  await expect(cards).toHaveCount(12);
+  await page.getByRole("button",{name:"Next",exact:true}).click();
+  await expect(cards).toHaveCount(3);
+  const before=queries.length;
+  await input.fill("  QwEn %_/  ");
+  await expect(cards).toHaveCount(3);
+  expect(queries).toHaveLength(before);
+  await search.click();
+  await expect(cards).toHaveText(["Qwen %_/ 13","Qwen %_/ 14"]);
+  expect(queries.at(-1)).toMatchObject({q:"QwEn %_/",offset:0,runtime:"all"});
+  await page.getByLabel("Runtime",{exact:true}).selectOption("local");
+  await expect(cards).toHaveText(["Qwen %_/ 14"]);
+  await page.getByLabel("Sort",{exact:true}).selectOption("freshness");
+  await expect.poll(()=>queries.at(-1)).toMatchObject({q:"QwEn %_/",offset:0,runtime:"local",sort:"freshness"});
+  await input.fill("missing");
+  await search.click();
+  await expect(page.getByText("No published models match this search.")).toBeVisible();
+  await input.fill("held search");
+  await search.click();
+  await first;
+  const afterHeld=queries.length;
+  await scope.selectOption("private");
+  await expect(input).toHaveValue("");
+  await expect(input).toBeDisabled();
+  await expect(search).toBeDisabled();
+  await expect(cards).toHaveText(["Qwen %_/ 14"]);
+  release();
+  await scope.selectOption("local");
+  await expect(cards).toHaveText(["Qwen %_/ 14"]);
+  await scope.selectOption("public");
+  await expect(input).toHaveValue("");
+  await expect(search).toBeDisabled();
+  await expect(cards).toHaveText(["Qwen %_/ 14"]);
+  expect(queries.at(-1)?.q).toBeNull();
+  expect(queries.slice(afterHeld).every(query=>query.q===null)).toBe(true);
+  await input.fill("Qwen");await search.click();
+  await expect(page.getByText("Applied model name: Qwen",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Clear search",exact:true}).click();
+  await expect(input).toHaveValue("");
+  await expect(cards).toHaveText(["Qwen %_/ 14"]);
+  expect(queries.at(-1)?.q).toBeNull();
+  expect(posts).toBe(0);
+});
+
 test("compare public offer snapshots across pages without buying or refreshing them", async ({page}) => {
   await page.setViewportSize({width:375,height:812});
   let modelPosts=0;

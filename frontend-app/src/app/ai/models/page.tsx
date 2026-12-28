@@ -227,11 +227,24 @@ export default function AIModels() {
   const [offset, setOffset] = useState(0);
   const [revision, refresh] = useState(0);
   const [runtimeFilter, setRuntimeFilter] = useState<"all" | "hosted" | "local">("all");
+  const [searchText, setSearchText] = useState("");
+  const [modelQuery, setModelQuery] = useState("");
   const [sortKey, setSortKey] = useState<"price" | "latency" | "freshness">("price");
   const [selectedOffers, setSelectedOffers] = useState<OfferSnapshot[]>([]);
   const compareText = offerComparisonCopy[lang];
   const [result, setResult] = useState<{ key: string; rows: Offer[] | null; error: boolean } | null>(null);
-  const query = `/ai-models?offset=${offset}&limit=${size + 1}&runtime=${runtimeFilter}&sort=${sortKey}`;
+  const activeSearch = allowExternal ? modelQuery : "";
+  const validSearchText = !!searchText.trim() && searchText.trim().length <= 80 && !/[\x00-\x1f\x7f\uD800-\uDFFF]/u.test(searchText.trim());
+  const query = `/ai-models?offset=${offset}&limit=${size + 1}&runtime=${runtimeFilter}&sort=${sortKey}${activeSearch ? `&q=${encodeURIComponent(activeSearch)}` : ""}`;
+  function clearSearch() {
+    setSearchText(""); setModelQuery(""); setOffset(0); refresh(n => n + 1);
+  }
+  function changeScope(next: DataScope) {
+    // Never carry search text into a restricted scope or restore a previous
+    // public search when switching back. An already sent request cannot be unsent.
+    if (next !== "public") clearSearch();
+    setScope(next);
+  }
   const resultKey = JSON.stringify([query, revision]);
   // Never render offers from the previous page/filter under new controls,
   // even in the render before the effect aborts the previous request.
@@ -256,7 +269,7 @@ export default function AIModels() {
       <Link href="/ai/workflows" className={muted}>← {c.workflows}</Link>
       <MarketBanner />
       <Link href="/ai/reports" className="my-4 block rounded-xl border border-emerald-500/40 p-4">{lang === "ru" ? "Заказать разбор корзины или оценку заказов · €4,90" : "Get a checkout review or lead assessment · €4.90"}</Link>
-      <DataScopeControl value={scope} change={setScope} />
+      <DataScopeControl value={scope} change={changeScope} />
       {allowExternal && user && <ComputeNodes key={"compute:" + user.id} />}
       {user && <a className="mt-4 inline-block underline" href="#orders">{paid[lang].orders} ↓</a>}
       {allowExternal && user && <div className="mt-6"><BuyerAccess key={user.id} /></div>}
@@ -271,6 +284,23 @@ export default function AIModels() {
             </div>
           </div>
           <p className={muted + " mb-4"}>{c.catalogLead}</p>
+          <form className="mb-4 space-y-2" onSubmit={event => {
+            event.preventDefault();
+            const value=searchText.trim();
+            if (!allowExternal || !validSearchText) return;
+            setModelQuery(value); setSearchText(value); setOffset(0); refresh(n => n + 1);
+          }}>
+            <label className="block text-sm">{c.modelSearch}
+              <input type="text" className={field} value={searchText} maxLength={80}
+                disabled={!allowExternal} autoComplete="off" onChange={event => setSearchText(event.target.value)} />
+            </label>
+            <p className={muted}>{allowExternal ? c.modelSearchHint : c.modelSearchBlocked}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" className={button} disabled={!allowExternal || !validSearchText}>{c.modelSearchSubmit}</button>
+              <button type="button" className={button} disabled={!allowExternal || (!activeSearch && !searchText)} onClick={clearSearch}>{c.modelSearchClear}</button>
+            </div>
+            {activeSearch && <p className="break-all text-sm" role="status">{c.modelSearchApplied}: {activeSearch}</p>}
+          </form>
           <div className="mb-4 flex flex-wrap gap-3 text-sm">
             <label>{c.runtimeFilter} <select aria-label={c.runtimeFilter} className={field} value={runtimeFilter} onChange={event => { setOffset(0); setRuntimeFilter(event.target.value as "all" | "hosted" | "local"); refresh(n => n + 1); }}>
               <option value="all">{c.runtimeAll}</option>
@@ -286,8 +316,8 @@ export default function AIModels() {
           <p className={muted + " mb-4"}>{c.catalogFilterHint}</p>
           {error ? <p role="alert">{c.error}</p> : !rows ? <p role="status">{c.loading}</p> :
             !rows.length ? <div className={card}>
-              <p>{runtimeFilter !== "all" && offset === 0 ? c.catalogNoMatch : c.empty}</p>
-              <p className={muted + " mt-2"}>{runtimeFilter !== "all" && offset === 0 ? c.catalogResetHint : c.emptyHint}</p>
+              <p>{activeSearch && offset === 0 ? c.modelSearchNone : runtimeFilter !== "all" && offset === 0 ? c.catalogNoMatch : c.empty}</p>
+              <p className={muted + " mt-2"}>{activeSearch && offset === 0 ? c.modelSearchReset : runtimeFilter !== "all" && offset === 0 ? c.catalogResetHint : c.emptyHint}</p>
               {!user && <Link className={primary + " mt-4 inline-block"} href="/login?next=%2Fai%2Fmodels">{c.login}</Link>}
             </div> :
             <div className="grid gap-4 sm:grid-cols-2">
