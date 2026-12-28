@@ -35,13 +35,13 @@ async def refresh(session) -> dict:
     )
     consented = await accepted_owner_ids(session)
     eligible = []
-    online = 0
+    online_ids: set[str] = set()
     for node in rows:
         fresh = bool(node.seen_at and node.seen_at > stamp - WINDOW)
         owner_ok = str(node.owner_id) in consented
         paused = bool(getattr(node, "paused", False))
         if fresh and owner_ok and not paused:
-            online += 1
+            online_ids.add(str(node.id))
         if fresh and owner_ok and not paused and node.id in idle_ids and ready(node):
             eligible.append(node)
         elif getattr(node, "reserve_purpose", None):
@@ -79,7 +79,7 @@ async def refresh(session) -> dict:
         free = [node for node in eligible if not purpose_of(node)]
 
     await session.flush()
-    if online == 0:
+    if not online_ids:
         status = "unknown"
     elif thin:
         status = "thin"
@@ -95,7 +95,8 @@ async def refresh(session) -> dict:
         "reserved": len(reserved),
         "remainder": len(free),
         "eligible": len(eligible),
-        "online": online,
+        "online": len(online_ids),
+        "online_ids": online_ids,
         "waiting_pays_acp": False,
         "takes_busy_owner_machine": False,
         "takes_paused_node": False,
@@ -117,5 +118,13 @@ async def optional_allowed(session) -> bool:
 async def may_take_optional(session, node) -> bool:
     if not node:
         return False
-    allowed = await optional_allowed(session)
-    return allowed and not is_reserved(node)
+    state = await refresh(session)
+    # Sufficient capacity elsewhere does not authorize an offline, paused
+    # or unconsented target. Bind admission to this same locked snapshot.
+    # Providers need not themselves have a reserve benchmark.
+    return (
+        state["status"] == "sufficient"
+        and state["remainder"] > 0
+        and str(node.id) in state["online_ids"]
+        and str(node.id) not in state["reserved_ids"]
+    )
