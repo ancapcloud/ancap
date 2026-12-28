@@ -224,20 +224,27 @@ export default function AIModels() {
   const [owned, setOwned] = useState<string[]>([]);
   const [offset, setOffset] = useState(0);
   const [revision, refresh] = useState(0);
-  const [rows, setRows] = useState<Offer[] | null>(null);
-  const [error, setError] = useState(false);
   const [runtimeFilter, setRuntimeFilter] = useState<"all" | "hosted" | "local">("all");
   const [sortKey, setSortKey] = useState<"price" | "latency" | "freshness">("price");
+  const [result, setResult] = useState<{ key: string; rows: Offer[] | null; error: boolean } | null>(null);
+  const query = `/ai-models?offset=${offset}&limit=${size + 1}&runtime=${runtimeFilter}&sort=${sortKey}`;
+  const resultKey = JSON.stringify([query, revision]);
+  // Never render offers from the previous page/filter under new controls,
+  // even in the render before the effect aborts the previous request.
+  const rows = result?.key === resultKey ? result.rows : null;
+  const error = result?.key === resultKey && result.error;
 
   useEffect(() => {
     const controller = new AbortController();
-    setRows(null);
-    setError(false);
-    apiFetch(`/ai-models?offset=${offset}&limit=${size + 1}`, { cache: "no-store", signal: controller.signal })
-      .then(items => { if (!controller.signal.aborted) setRows(items); })
-      .catch(() => { if (!controller.signal.aborted) setError(true); });
+    apiFetch(query, { cache: "no-store", signal: controller.signal })
+      .then(items => {
+        if (!controller.signal.aborted) setResult({ key: resultKey, rows: items, error: false });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResult({ key: resultKey, rows: null, error: true });
+      });
     return () => controller.abort();
-  }, [offset, revision]);
+  }, [query, resultKey]);
 
   return <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
     <Navigation />
@@ -258,28 +265,26 @@ export default function AIModels() {
           </div>
           <p className={muted + " mb-4"}>{c.catalogLead}</p>
           <div className="mb-4 flex flex-wrap gap-3 text-sm">
-            <label>{c.runtimeFilter} <select aria-label={c.runtimeFilter} className={field} value={runtimeFilter} onChange={event => setRuntimeFilter(event.target.value as "all" | "hosted" | "local")}>
+            <label>{c.runtimeFilter} <select aria-label={c.runtimeFilter} className={field} value={runtimeFilter} onChange={event => { setOffset(0); setRuntimeFilter(event.target.value as "all" | "hosted" | "local"); refresh(n => n + 1); }}>
               <option value="all">{c.runtimeAll}</option>
               <option value="hosted">{c.runtimeHosted}</option>
               <option value="local">{c.runtimeLocal}</option>
             </select></label>
-            <label>{c.sortBy} <select aria-label={c.sortBy} className={field} value={sortKey} onChange={event => setSortKey(event.target.value as "price" | "latency" | "freshness")}>
+            <label>{c.sortBy} <select aria-label={c.sortBy} className={field} value={sortKey} onChange={event => { setOffset(0); setSortKey(event.target.value as "price" | "latency" | "freshness"); refresh(n => n + 1); }}>
               <option value="price">{c.sortPrice}</option>
               <option value="latency">{c.sortLatency}</option>
               <option value="freshness">{c.sortFreshness}</option>
             </select></label>
           </div>
+          <p className={muted + " mb-4"}>{c.catalogFilterHint}</p>
           {error ? <p role="alert">{c.error}</p> : !rows ? <p role="status">{c.loading}</p> :
             !rows.length ? <div className={card}>
-              <p>{c.empty}</p>
-              <p className={muted + " mt-2"}>{c.emptyHint}</p>
+              <p>{runtimeFilter !== "all" && offset === 0 ? c.catalogNoMatch : c.empty}</p>
+              <p className={muted + " mt-2"}>{runtimeFilter !== "all" && offset === 0 ? c.catalogResetHint : c.emptyHint}</p>
               {!user && <Link className={primary + " mt-4 inline-block"} href="/login?next=%2Fai%2Fmodels">{c.login}</Link>}
             </div> :
             <div className="grid gap-4 sm:grid-cols-2">
-              {rows.filter(row => runtimeFilter === "all" || (row.runtime || "hosted") === runtimeFilter)
-                .slice()
-                .sort((a, b) => sortKey === "latency" ? a.latency_ms - b.latency_ms : sortKey === "freshness" ? Date.parse(b.checked_at) - Date.parse(a.checked_at) : Number(a.price_eur) - Number(b.price_eur))
-                .slice(0, size).map(row => {
+              {rows.slice(0, size).map(row => {
                 const cost = row.per_request;
                 const stale = row.check_fresh === false;
                 const orderable = Boolean(allowExternal && row.paid_available && !stale);
@@ -306,8 +311,8 @@ export default function AIModels() {
               })}
             </div>}
           <div className="mt-4 flex gap-3">
-            {offset > 0 && <button className={button} onClick={() => setOffset(offset - size)}>{c.prev}</button>}
-            {rows && rows.length > size && <button className={button} onClick={() => setOffset(offset + size)}>{c.next}</button>}
+            {offset > 0 && <button className={button} onClick={() => { setOffset(offset - size); refresh(n => n + 1); }}>{c.prev}</button>}
+            {rows && rows.length > size && <button className={button} onClick={() => { setOffset(offset + size); refresh(n => n + 1); }}>{c.next}</button>}
           </div>
           {allowExternal && user && rows && <Workflow ownerId={user.id} key={"workflow:" + user.id} offers={rows.slice(0,size).filter(row => row.paid_available && row.check_fresh !== false && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
           <LocalComparison key={"comparison:" + (user?.id || "guest")} />

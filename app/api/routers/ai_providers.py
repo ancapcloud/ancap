@@ -1,3 +1,4 @@
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
@@ -363,6 +364,8 @@ async def catalog(
     response: Response,
     offset: int = Query(0, ge=0),
     limit: int = Query(25, ge=1, le=100),
+    runtime: Literal["all", "hosted", "local"] = "all",
+    sort: Literal["price", "latency", "freshness"] = "price",
 ):
     response.headers["Cache-Control"] = "no-store"
-    return await providers.catalog(session, offset, limit)
+    return await providers.catalog(session, offset, limit, runtime=runtime, sort=sort)
