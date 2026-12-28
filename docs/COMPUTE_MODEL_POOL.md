@@ -89,7 +89,13 @@ across the authenticated node's two model slots, even if a later
 heartbeat changes its preferred model. Only a lease mismatch permits
 checking the other slot; a duplicate reply never does. This
 is not an exactly-once execution guarantee, nor does it interrupt a worker
-that claimed a request before expiry.
+that claimed a request before expiry. The server now authenticates the
+request kind together with its encrypted job context. A customer prompt
+that resembles shard-control JSON remains an ordinary prompt, and changing
+the type label cannot turn it into a control job. Old untyped ordinary
+requests can still be claimed, but ambiguous pre-upgrade shard-looking
+requests are discarded rather than executed; their existing short-lived
+leases expire or are released by the caller. The node-facing API is unchanged.
 The serialized worker retains at most one packed model/range cache,
 evicts it before loading a different assignment, and releases it when no
 active run needs another step with those exact weights. Interleaved
