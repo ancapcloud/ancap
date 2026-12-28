@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ANCAP Business · Anfrage prüfen</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f4;color:#163431;font:16px/1.5 system-ui}main{max-width:1080px;margin:auto;padding:4vw}header,footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}strong{letter-spacing:2px}small,b{color:#11685d}h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.04em;margin:40px 0 0}p{margin:6px 0 24px}article{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:20px}section,form{background:white;border:1px solid #d6e0dd;border-radius:18px;padding:24px}h2{font-size:20px;margin:0 0 18px}label{display:block;font-weight:600;font-size:14px}input,textarea,button{font:inherit;padding:11px 14px;border:1px solid #bccdc9;border-radius:9px}input,textarea{width:100%;margin:5px 0 14px;resize:vertical;font-size:16px}button{cursor:pointer;background:#105d53;color:white;font-weight:600}button[type=button]{color:#105d53;background:white}button:disabled{opacity:.45;cursor:default}#summary{background:#e8f4ef;padding:14px;border-radius:10px;white-space:pre-line;margin-bottom:16px}footer{margin-top:18px}
+</style>
+<main>
+<header><strong>ANCAP / BUSINESS</strong><small>Lokale Demo · Kein Versand</small></header>
+<h1>Vom Auftrag zur Antwort</h1>
+<p>Prüfen Sie die Anfrage und geben Sie den Antworttext frei. Bitte nur erfundene Daten verwenden.</p>
+<article>
+<form id="request">
+<h2>01 &nbsp; Kundenanfrage</h2>
+<label>Nachricht<textarea id="message" rows="6" required maxlength="4000">Guten Tag, wir möchten eine Solaranlage auf unserem Haus installieren. Können Sie uns ein Angebot machen?</textarea></label>
+<label>Einsatzort (optional)<input id="place" maxlength="120" value="Düsseldorf"></label>
+<label>Wunschtermin (optional)<input id="dateText" maxlength="100"></label>
+<footer><button>Entwurf erstellen</button><button type="button" id="clearForm">Leeren</button></footer>
+</form>
+<section>
+<h2>02 &nbsp; Prüfung und Freigabe</h2>
+<div id="summary" aria-live="polite"></div>
+<label>Antwort bearbeiten<textarea id="draft" rows="10" disabled></textarea></label>
+<button id="approve" disabled>Text freigeben</button>
+<footer><b id="status" role="status"></b></footer>
+</section>
+</article>
+<footer><small>Regelbasierte Vorschläge · Ort und Termin werden nur aus den separaten Feldern übernommen.</small></footer>
+</main>
+<script>
+const field = id => document.getElementById(id)
+const form = field('request'), draft = field('draft'), approve = field('approve')
+function invalidate(){
+  draft.value = ''
+  draft.disabled = approve.disabled = true
+  field('summary').textContent = 'Für eine Auswertung bitte einen Entwurf erstellen.'
+  field('status').textContent = ''
+}
+function review(){
+  approve.disabled = !draft.value.trim()
+  field('status').textContent = 'Freigabe ausstehend'
+}
+form.oninput = invalidate
+field('clearForm').onclick = () => {
+  for(const element of form.querySelectorAll('input,textarea')) element.value = ''
+  invalidate()
+  field('message').focus()
+}
+form.onsubmit = event => {
+  event.preventDefault()
+  invalidate()
+  const message = field('message').value.trim()
+  if(!message) {
+    field('summary').textContent = 'Bitte eine Nachricht eingeben.'
+    return
+  }
+  const category = [/solar|photovoltaik|pv-anlage/i,/wasser|sanitär|heizung/i,/elektr|strom/i]
+    .map((pattern,i) => pattern.test(message) ? ['Photovoltaik','Sanitär / Heizung','Elektro'][i] : '').filter(Boolean)
+  const urgent = /dringend|sofort|notfall|heute/i.test(message)
+  const place = field('place').value.trim(), date = field('dateText').value.trim()
+  const questions = []
+  if(!place) questions.push('Wo sollen die Arbeiten stattfinden?')
+  if(!date) questions.push('Welcher Zeitraum passt Ihnen?')
+  if(!category.length) questions.push('Welche Arbeiten sollen wir übernehmen?')
+  field('summary').textContent = [
+    category.join(', ') || 'Gewerk prüfen',
+    urgent ? 'Dringlichkeit prüfen' : 'Kein Dringlichkeitshinweis erkannt',
+    'Ort: '+(place || 'offen')+' · Termin: '+(date || 'offen'),
+    'Rückfragen: '+questions.length
+  ].join('\n')
+  draft.disabled = false
+  draft.value = ['Guten Tag,','vielen Dank für Ihre Anfrage'+(place ? ' zum Einsatzort '+place : '')+'.',
+    date ? 'Ihren Terminwunsch haben wir aufgenommen: '+date+'.' : '',
+    questions.length ? questions.join('\n') : 'Wir prüfen die Angaben und melden uns bei Ihnen.',
+    'Mit freundlichen Grüßen\nIhr Serviceteam'].filter(Boolean).join('\n\n')
+  review()
+}
+draft.oninput = review
+approve.onclick = () => {
+  approve.disabled = true
+  field('status').textContent = 'Text freigegeben · Nicht versendet'
+}
+form.requestSubmit()
+</script>
+</html>

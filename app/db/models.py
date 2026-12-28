@@ -2534,6 +2534,19 @@ class WebhookEventType(str, enum.Enum):
     user_registered = "user.registered"
 
 
+class BusinessInquiry(Base):
+    __tablename__ = "business_inquiries"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
+    org_id = Column(UUID(as_uuid=False), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    message = Column(Text, nullable=False)
+    analysis = Column(JSON)
+    draft = Column(Text, nullable=False, default="")
+    approved_by = Column(UUID(as_uuid=False))
+    version = Column(Integer, nullable=False, default=1)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP"))
+
+
 class Organization(Base):
     __tablename__ = "organizations"
 
