@@ -1,5 +1,6 @@
 "use client";
 
+import { Dictation } from "./Dictation";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Navigation } from "@/components/Navigation";
@@ -124,6 +125,7 @@ function Queue({ org }: { org: string }) {
             <textarea className={input + " my-3 font-normal"} value={message} rows={4} maxLength={4000}
               placeholder="Nachricht hier einfügen …" onChange={e => setMessage(e.target.value)} />
           </label>
+          <Dictation message={message} onInsert={setMessage} />
           <button className={button} disabled={!message.trim()} onClick={() => act("create")}>Anfrage speichern</button>
         </section>}
         <section className={panel}>
