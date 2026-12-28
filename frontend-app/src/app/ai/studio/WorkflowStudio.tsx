@@ -11,7 +11,7 @@ import { ResearchPanel } from "./ResearchPanel";
 import { DraftCost, StepModel, useStepOffers } from "./StepModel";
 import { Workflow } from "../models/Workflow";
 import { PaidOrders } from "../models/PaidOrders";
-import { isRejectedBeforeEnqueue, matchesStudioRun, runRecoveryCopy, type SubmittedStudioRun } from "./runRecovery";
+import { clearStudioRun, isRejectedBeforeEnqueue, matchesStudioRun, persistStudioRun, restoreStudioRun, runRecoveryCopy, type SubmittedStudioRun } from "./runRecovery";
 import { researchPacketCopy, researchClientExportCopy } from "@/locales/researchOps";
 import {
   downloadWorkflowJson,
@@ -149,20 +149,39 @@ export function WorkflowStudio() {
     [studioTemplates, setStudioTemplates] = useState<{ id: string; title: string; summary: string; steps: { slug: string }[]; test_cases: { name?: string; required_text: string[] }[]; note?: string; sellable?: boolean; executes?: boolean }[]>([]),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
-  // Keep the unresolved key across builder selection/tab changes. Scope
-  // both the visible recovery and its synchronous submission guard to the buyer.
+  // Scope pending metadata to the authenticated buyer and this tab session.
+  // Restore before allowing a paid POST; storage failures must fail closed.
   const pendingRunsRef = useRef(new Map<string, SubmittedStudioRun>());
   const [pendingRuns, setPendingRuns] = useState<Record<string, SubmittedStudioRun>>({});
-  const pendingRun = user?.id ? pendingRuns[user.id] : undefined;
+  const [storageState, setStorageState] = useState<{ownerId: string; blocked: boolean} | null>(null);
+  const ownerId = isAuthenticated ? user?.id : undefined;
+  const pendingRun = ownerId ? pendingRuns[ownerId] : undefined;
+  const storageReady = !!ownerId && storageState?.ownerId === ownerId && !storageState.blocked;
   const recovery = runRecoveryCopy[lang];
-  function rememberRun(submitted: SubmittedStudioRun) {
+  useEffect(() => {
+    if (!ownerId) { setStorageState(null); return; }
+    const restored = restoreStudioRun(ownerId);
+    if (restored.status === "pending") {
+      // Preserve object identity for an already active submission.
+      if (!pendingRunsRef.current.has(ownerId)) pendingRunsRef.current.set(ownerId, restored.run);
+      setPendingRuns(Object.fromEntries(pendingRunsRef.current));
+    }
+    setStorageState({ownerId, blocked: restored.status === "blocked"});
+  }, [ownerId]);
+  function rememberRun(submitted: SubmittedStudioRun): boolean {
+    if (!persistStudioRun(submitted)) {
+      setStorageState({ownerId: submitted.ownerId, blocked: true});
+      return false;
+    }
     pendingRunsRef.current.set(submitted.ownerId, submitted);
     setPendingRuns(Object.fromEntries(pendingRunsRef.current));
+    return true;
   }
-  function forgetRun(submitted: SubmittedStudioRun) {
-    if (pendingRunsRef.current.get(submitted.ownerId) !== submitted) return;
+  function forgetRun(submitted: SubmittedStudioRun): boolean {
+    if (pendingRunsRef.current.get(submitted.ownerId) !== submitted || !clearStudioRun(submitted)) return false;
     pendingRunsRef.current.delete(submitted.ownerId);
     setPendingRuns(Object.fromEntries(pendingRunsRef.current));
+    return true;
   }
   const offers = useStepOffers(tab === "builder", user?.id);
   const [stepModels, setStepModels] = useState<string[]>([""]);
@@ -423,14 +442,15 @@ export function WorkflowStudio() {
     const expectedVersion = mode === "test" ? automation?.versions.at(-1)?.version : published?.version;
     if (!expectedVersion || (mode !== "test" && !spendConsent)) return;
     const ownerId = user?.id;
-    if (!ownerId || ownerId !== data.user_id || (mode !== "test" && pendingRunsRef.current.has(ownerId))) return;
+    if (!ownerId || !isAuthenticated || ownerId !== data.user_id ||
+        (mode !== "test" && (!storageReady || pendingRunsRef.current.has(ownerId)))) return;
     const requestId = crypto.randomUUID();
     const submitted: SubmittedStudioRun | null = mode === "test" ? null : {
       requestId, ownerId, automationId, kind: mode, version: expectedVersion,
       rows: Math.max(1, batchRows.length), maxCost,
     };
     setConfirmedRun(null);
-    if (submitted) rememberRun(submitted);
+    if (submitted && !rememberRun(submitted)) throw new Error(recovery.blocked);
     try {
       const response = await request(`/automations/${automationId}/runs`, {
         idempotency_key: requestId,
@@ -450,7 +470,7 @@ export function WorkflowStudio() {
       }
       throw error;
     }
-    if (submitted) forgetRun(submitted);
+    if (submitted && !forgetRun(submitted)) throw new Error(recovery.unresolved);
     setTab("runs");
   }
   async function recoverRun() {
@@ -461,7 +481,7 @@ export function WorkflowStudio() {
       { cache: "no-store" },
     ).catch(() => null);
     if (!matchesStudioRun(response, pendingRun)) throw new Error(recovery.unresolved);
-    forgetRun(pendingRun);
+    if (!forgetRun(pendingRun)) throw new Error(recovery.unresolved);
     setConfirmedRun(null);
     setTab("runs");
   }
@@ -545,6 +565,9 @@ export function WorkflowStudio() {
           >
             {notice}
           </p>
+        )}
+        {ownerId && storageState?.ownerId === ownerId && storageState.blocked && (
+          <p role="status" className="mb-5 break-words rounded-xl border border-[var(--border)] p-4">{recovery.blocked}</p>
         )}
         {pendingRun && isAuthenticated && (
           <section className="mb-5 break-words rounded-xl border border-[var(--border)] p-4" aria-label={recovery.pending}>
@@ -1506,7 +1529,7 @@ export function WorkflowStudio() {
                     <input
                       type="checkbox"
                       checked={spendConsent}
-                      disabled={!published || !!pendingRun}
+                      disabled={!published || !storageReady || !!pendingRun}
                       onChange={(e) => setConfirmedRun(e.target.checked ? runConsentKey : null)}
                     />
                     {c.confirmSpend}
@@ -1516,6 +1539,7 @@ export function WorkflowStudio() {
                       className={button}
                       disabled={
                         busy ||
+                        !storageReady ||
                         !!pendingRun ||
                         !spendConsent ||
                         !maxCost ||

@@ -445,9 +445,24 @@ for (const kind of ["manual", "batch"] as const) {
     await expect(consent).toBeDisabled();
     await expect(queue).toBeDisabled();
     expect(posts).toBe(1);
+    // Only minimal metadata is persisted before POST, never CSV contents.
+    const stored = await page.evaluate(() => JSON.parse(sessionStorage.getItem("ancap-studio-submitted-run-v1:" + "11111111-1111-4111-8111-111111111111") || "null"));
+    expect(stored).toEqual({requestId:key,ownerId:owner,automationId:automation.id,
+      kind,version:1,rows:kind==="batch"?2:1,maxCost:"100"});
     // Navigation within Studio cannot discard the pending request.
     await page.getByRole("button",{name:"Runs & review",exact:true}).click();
     await builder.click();
+    await expect(queue).toBeDisabled();
+    // A real page reload resets the draft, not the unresolved paid request.
+    await page.reload();
+    await expect(check).toBeEnabled();
+    await builder.click();
+    await page.getByRole("button",{name:definition.name,exact:true}).click();
+    await page.getByLabel("Maximum total cost (ACP)").fill("100");
+    if (kind==="batch") await page.locator('input[accept=".csv"]').setInputFiles({
+      name:"rows.csv",mimeType:"text/csv",buffer:Buffer.from("project_name\nFirst\nSecond"),
+    });
+    await expect(consent).toBeDisabled();
     await expect(queue).toBeDisabled();
     for (let attempt=0;attempt<2;attempt++) {
       await check.click();
@@ -459,9 +474,46 @@ for (const kind of ["manual", "batch"] as const) {
     await expect(check).toHaveCount(0);
     expect(checks).toBe(3);
     expect(posts).toBe(1);
+    expect(await page.evaluate(() => sessionStorage.getItem("ancap-studio-submitted-run-v1:" + "11111111-1111-4111-8111-111111111111"))).toBeNull();
     await builder.click();
     await expect(consent).not.toBeChecked();
     await expect(consent).toBeEnabled();
     await expect(queue).toBeDisabled();
   });
 }
+
+test("Studio does not send paid manual runs when the recovery record cannot be saved", async ({page}) => {
+  const definition = {name:"Storage protection",project_id:project.id,steps:[{slug:"token-listing-pack",inputs:{}}],inputs:{},coin_ids:[],require_review:true,connection_ids:[],provider_connection_id:null,test_cases:[]};
+  const automation = {id:"33333333-3333-4333-8333-333333333333",owner_user_id:owner,project_id:project.id,name:definition.name,
+    versions:[{version:1,definition,hash:"first"}],published_version:1,enabled:false,interval_minutes:1440,monthly_budget_acp:"0",spent_acp:"0"};
+  let posts = 0;
+  await page.addInitScript(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key.startsWith("ancap-studio-submitted-run-v1:")) throw new Error("storage write denied");
+      original.call(this,key,value);
+    };
+  });
+  await page.route("**/v1/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    const ok = (json:unknown) => route.fulfill({json});
+    if (path.endsWith("/users/me")) return ok({id:owner,email:"ui@example.test",display_name:"Owner"});
+    if (path.endsWith("/workflow-ops/capabilities")) return ok({workflow_slugs:["token-listing-pack"]});
+    if (path.endsWith("/workflow-store/templates")) return ok({items:[{slug:"token-listing-pack",title:"Listing pack",price:{amount:"10",currency:"ACP"}}]});
+    if (path.endsWith("/workflow-ops")) return ok({user_id:owner,projects:[project],connections:[],automations:[automation],runs:[]});
+    if (path.endsWith("/runs") && route.request().method()==="POST") posts += 1;
+    return ok([]);
+  });
+  await page.goto("/ai/studio");
+  await page.getByRole("button",{name:"Builder",exact:true}).click();
+  await page.getByRole("button",{name:definition.name,exact:true}).click();
+  await page.getByLabel("Maximum total cost (ACP)").fill("100");
+  const consent = page.getByLabel(/I authorize ACP spending/);
+  const queue = page.getByRole("button",{name:"Queue paid run",exact:true});
+  await consent.check();
+  await queue.click();
+  await expect(page.getByRole("status").filter({hasText:"Paid manual and CSV runs are disabled here."}).first()).toBeVisible();
+  await expect(consent).toBeDisabled();
+  await expect(queue).toBeDisabled();
+  expect(posts).toBe(0);
+});
