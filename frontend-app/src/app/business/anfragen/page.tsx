@@ -1,6 +1,7 @@
 "use client";
 
 import { Dictation } from "./Dictation";
+import { MailImport } from "./MailImport";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Navigation } from "@/components/Navigation";
@@ -126,6 +127,7 @@ function Queue({ org }: { org: string }) {
               placeholder="Nachricht hier einfügen …" onChange={e => setMessage(e.target.value)} />
           </label>
           <Dictation message={message} onInsert={setMessage} />
+          <MailImport message={message} onInsert={setMessage} />
           <button className={button} disabled={!message.trim()} onClick={() => act("create")}>Anfrage speichern</button>
         </section>}
         <section className={panel}>
