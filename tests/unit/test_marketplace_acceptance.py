@@ -190,6 +190,141 @@ class MarketplaceAcceptanceTests(unittest.TestCase):
                 suite.main(["report"] + [str(first)] * 6)
             self.assertEqual(excessive.exception.code, 2)
 
+    def _write_observed_candidate(self, folder, currency="EUR", complete=True):
+        path = Path(folder)
+        independent = {"shop-before": shop(12, 20), "shop-after": shop(9, -10),
+                       "creator-before": creator("checklist"), "creator-after": creator("webinar"),
+                       "developer-before": developer("v2", "removed"), "developer-after": developer("v3", "available"),
+                       "web3-before": web3(), "web3-after": web3(True)}
+        for case, raw in independent.items():
+            (path / f"{case}.json").write_bytes(raw)
+        template = suite.measurement_template(str(path))
+        self.assertEqual(template["format"], suite.MEASUREMENT_VERSION)
+        self.assertIsNone(template["currency"])
+        self.assertTrue(all(entry["duration_ms"] is None and entry["cost_minor_units"] is None for entry in template["cases"].values()))
+        for case, raw in independent.items():
+            self.assertEqual(template["cases"][case]["answer_sha256"], hashlib.sha256(raw).hexdigest())
+        template["currency"] = currency
+        for i, entry in enumerate(template["cases"].values()):
+            entry.update(duration_ms=i * 100 + 50, cost_minor_units=i if complete else None)
+        (path / "observations.json").write_text(json.dumps(template), encoding="utf-8")
+        return template
+
+    def test_observations_explicit_complete_and_currency_separation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            a, b = Path(folder) / "candidate-one", Path(folder) / "candidate-two"
+            a.mkdir(); b.mkdir()
+            self._write_observed_candidate(a, "EUR")
+            self._write_observed_candidate(b, "ACP")
+            ordinary = suite.report_candidates([str(a), str(b)])
+            self.assertNotIn("measurements", ordinary["candidates"][0])
+            self.assertNotIn("measurement_format", ordinary)
+            report = suite.report_with_measurements([str(a), str(b)])
+            self.assertTrue(report["passed"])
+            self.assertTrue(report["measurements_complete"])
+            self.assertEqual(report["measurement_source"], "operator_supplied_unverified")
+            for candidate, currency in zip(report["candidates"], ("EUR", "ACP")):
+                observed = candidate["measurements"]
+                self.assertEqual(observed["currency"], currency)
+                self.assertEqual(observed["median_duration_ms"], 400)
+                self.assertEqual(observed["total_cost_minor_units"], 28)
+                self.assertEqual(observed["known_cost_minor_units"], 28)
+                self.assertEqual(observed["costed_cases"], 8)
+                self.assertEqual(observed["timed_cases"], 8)
+                self.assertEqual(observed["cases"]["shop-before"]["cost_minor_units"], 0)
+            self.assertNotIn(folder, json.dumps(report))
+            self.assertNotIn("total_cost_minor_units", {key: value for key, value in report.items() if key != "candidates"})
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(suite.main(["report", "--measurements", str(a), str(b)]), 0)
+
+    def test_observations_reject_stale_hash_and_exclude_missing_or_oversized_answers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            observations = self._write_observed_candidate(path)
+            observations["cases"]["creator-after"]["prompt_sha256"] = "0" * 64
+            (path / "observations.json").write_text(json.dumps(observations), encoding="utf-8")
+            (path / "shop-before.json").write_bytes(shop(12, 200))
+            (path / "developer-before.json").unlink()
+            (path / "web3-after.json").write_bytes(b"x" * (suite.MAX_ANSWER_BYTES + 1))
+            report = suite.report_with_measurements([folder]); observed = report["candidates"][0]["measurements"]
+            self.assertFalse(report["measurements_complete"])
+            self.assertEqual(observed["matched_cases"], 4)
+            for case, status in (("shop-before", "mismatch"), ("creator-after", "mismatch"),
+                                 ("developer-before", "unbound"), ("web3-after", "unbound")):
+                self.assertEqual(observed["cases"][case], {"status": status, "duration_ms": None, "cost_minor_units": None})
+            self.assertIsNone(observed["total_cost_minor_units"])
+            self.assertIsNone(observed["median_duration_ms"])
+            self.assertEqual(observed["known_cost_minor_units"], 1+2+5+6)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(suite.main(["report", "--measurements", folder]), 2)
+
+    def test_observations_partial_timing_without_cost_is_not_zero_cost(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self._write_observed_candidate(folder, None, complete=False)
+            report = suite.report_with_measurements([folder]); observed = report["candidates"][0]["measurements"]
+            self.assertTrue(report["passed"])
+            self.assertFalse(report["measurements_complete"])
+            self.assertEqual(observed["timed_cases"], 8)
+            self.assertEqual(observed["median_duration_ms"], 400)
+            self.assertEqual(observed["costed_cases"], 0)
+            self.assertIsNone(observed["known_cost_minor_units"])
+            self.assertIsNone(observed["total_cost_minor_units"])
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(suite.main(["report", folder]), 0)
+                self.assertEqual(suite.main(["report", "--measurements", folder]), 2)
+
+    def test_measured_failed_answer_keeps_its_observed_time_and_cost(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self._write_observed_candidate(folder)
+            path=Path(folder)
+            raw=shop(12, 200)
+            (path / "shop-before.json").write_bytes(raw)
+            observations=json.loads((path / "observations.json").read_text())
+            observations["cases"]["shop-before"].update(answer_sha256=hashlib.sha256(raw).hexdigest(), cost_minor_units=25)
+            (path / "observations.json").write_text(json.dumps(observations))
+            report=suite.report_with_measurements([folder]); observed=report["candidates"][0]["measurements"]
+            self.assertFalse(report["passed"])
+            self.assertTrue(report["measurements_complete"])
+            self.assertEqual(observed["total_cost_minor_units"], 53)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(suite.main(["report", "--measurements", folder]), 1)
+
+    def test_invalid_observations_are_never_counted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "observations.json"
+            valid = self._write_observed_candidate(folder)
+            invalid = [b'{"format":"wrong","format":"duplicate"}', b'\xff', b'x' * (suite.MAX_MEASUREMENT_BYTES + 1), b'[' * 5000 + b']' * 5000]
+            for field, value in (("duration_ms", True), ("duration_ms", -1), ("duration_ms", 1.5),
+                                 ("duration_ms", suite.MAX_DURATION_MS+1), ("cost_minor_units", "0"),
+                                 ("cost_minor_units", suite.MAX_COST_MINOR+1), ("cost_minor_units", float("nan")),
+                                 ("answer_sha256", "private invalid text")):
+                obj=json.loads(json.dumps(valid));obj["cases"]["shop-before"][field]=value
+                invalid.append(json.dumps(obj).encode())
+            for field,value in (("suite", "wrong"), ("currency", "USD"), ("currency", None), ("cases", {}), ("secret", "private invalid text")):
+                obj={**valid,field:value};invalid.append(json.dumps(obj).encode())
+            for raw in invalid:
+                path.write_bytes(raw)
+                report=suite.report_with_measurements([folder]); observed=report["candidates"][0]["measurements"]
+                self.assertEqual(observed["file_status"], "invalid")
+                self.assertEqual(observed["timed_cases"], 0)
+                self.assertIsNone(observed["known_cost_minor_units"])
+                self.assertNotIn("private invalid text", json.dumps(report))
+            path.unlink()
+            self.assertEqual(suite.report_with_measurements([folder])["candidates"][0]["measurements"]["file_status"], "missing")
+            path.mkdir()
+            self.assertEqual(suite.report_with_measurements([folder])["candidates"][0]["measurements"]["file_status"], "unreadable")
+
+    def test_measurement_template_is_blank_for_missing_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out=io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(suite.main(["measurement-template", folder]), 0)
+            template=json.loads(out.getvalue())
+            self.assertEqual(set(template["cases"]), set(suite.CASES))
+            self.assertTrue(all(entry["answer_sha256"] is None for entry in template["cases"].values()))
+            self.assertFalse((Path(folder) / "observations.json").exists())
+
+
     def test_cli_pair_and_rejected_file(self):
         with tempfile.TemporaryDirectory() as folder:
             first, second = Path(folder) / "first.json", Path(folder) / "second.json"
