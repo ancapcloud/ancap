@@ -166,6 +166,51 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   expect(saved.test_cases).toEqual(definition.test_cases);
 });
 
+test("Studio distinguishes editor changes from saved and published revisions", async ({page}) => {
+  const definition={name:"Editor status report",project_id:project.id,steps:[{slug:"token-listing-pack",inputs:{}}],inputs:{},coin_ids:[],require_review:true,connection_ids:[],provider_connection_id:null,test_cases:[]};
+  const automation={id:"33333333-3333-4333-8333-333333333333",owner_user_id:owner,project_id:project.id,name:definition.name,versions:[{version:1,definition,hash:"first"},{version:2,definition:{...definition,name:"Second saved"},hash:"second"}],published_version:1,enabled:false,interval_minutes:1440,monthly_budget_acp:"0",spent_acp:"0"};
+  const writes:{path:string;body:unknown}[]=[];
+  await page.route("**/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me"))return ok({id:owner,email:"ui@example.test",display_name:"Owner"});
+    if(path.endsWith("/workflow-ops/capabilities"))return ok({workflow_slugs:["token-listing-pack"]});
+    if(path.endsWith("/workflow-store/templates"))return ok({items:[{slug:"token-listing-pack",title:"Listing pack",price:{amount:"10",currency:"ACP"}}]});
+    if(path.endsWith("/workflow-ops"))return ok({user_id:owner,projects:[project],connections:[],automations:[automation],runs:[]});
+    if(route.request().method()==="POST"){
+      const body=route.request().postDataJSON();writes.push({path,body});
+      if(path.endsWith("/versions")){automation.versions.push({version:3,definition:body,hash:"third"});return ok(automation);}
+      if(path.endsWith("/publish")){automation.published_version=body.version;return ok(automation);}
+    }
+    return ok([]);
+  });
+  await page.goto("/ai/studio");
+  await page.getByRole("button",{name:"Builder",exact:true}).click();
+  const status=page.locator("#studio-editor-status");
+  await expect(status).toContainText("New editor draft");
+  await page.getByRole("button",{name:definition.name,exact:true}).click();
+  await expect(status).toContainText("Editor matches saved version 1");
+  const name=page.getByLabel("Automation name");
+  await name.fill("Edited report");
+  await expect(status).toContainText("Unsaved editor changes");
+  await name.fill(definition.name);
+  await expect(status).toContainText("Editor matches saved version 1");
+  await page.getByLabel("Version",{exact:true}).selectOption("2");
+  await expect(status).toContainText("Editor matches saved version 2");
+  await page.getByLabel("Workflow language").selectOption("de");
+  await expect(status).toContainText("Unsaved editor changes");
+  expect(writes).toEqual([]);
+  await page.getByRole("button",{name:"Publish / Select / roll back",exact:true}).click();
+  await expect(page.getByText(/Paid run uses saved published version 2/)).toBeVisible();
+  await expect(status).toContainText("Unsaved editor changes");
+  expect(writes[0].body).toEqual({version:2});
+  await page.getByRole("button",{name:"Save",exact:true}).click();
+  await expect(status).toContainText("Editor matches saved version 3");
+  await expect(page.getByText(/Paid run uses saved published version 2/)).toBeVisible();
+  expect(writes).toHaveLength(2);
+  expect(writes[1].body).toMatchObject({name:"Second saved",inputs:{language:"de"}});
+});
+
 test("manual runs show the published version and require fresh consent", async ({page}) => {
   const definition = { name: "Published report", project_id: project.id, steps: [{slug:"token-listing-pack",inputs:{}}], inputs:{},coin_ids:[],require_review:true,connection_ids:[],provider_connection_id:null,test_cases:[] };
   const automation = { id:"33333333-3333-4333-8333-333333333333",owner_user_id:owner,project_id:project.id,name:definition.name,versions:[{version:1,definition,hash:"first"}, {version:2,definition:{...definition,steps:[...definition.steps,...definition.steps]},hash:"second"}],published_version:1,enabled:false,interval_minutes:1440,monthly_budget_acp:"0",spent_acp:"0" };

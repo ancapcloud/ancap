@@ -9,6 +9,7 @@ import { workflowOpsCopy } from "@/locales/workflowOps";
 import { aiMarket } from "@/locales/aiMarket";
 import { ResearchPanel } from "./ResearchPanel";
 import { VersionComparison } from "./VersionComparison";
+import { editorRevisionStatus } from "./editorRevisionStatus";
 import { DraftCost, StepModel, useStepOffers } from "./StepModel";
 import { Workflow } from "../models/Workflow";
 import { PaidOrders } from "../models/PaidOrders";
@@ -214,7 +215,8 @@ export function WorkflowStudio() {
     [requireReview, setRequireReview] = useState(true),
     [connectionIds, setConnectionIds] = useState<string[]>([]),
     [providerId, setProviderId] = useState(""),
-    [version, setVersion] = useState(1);
+    [version, setVersion] = useState(1),
+    [loadedEditorLanguage, setLoadedEditorLanguage] = useState<string>(lang);
   const [interval, setIntervalMinutes] = useState(1440),
     [budget, setBudget] = useState(""),
     [confirmedSchedule, setConfirmedSchedule] = useState<string | null>(null),
@@ -361,6 +363,7 @@ export function WorkflowStudio() {
     setExtraInputs(d.inputs || {});
     setTask(String(d.inputs?.task_description || ""));
     setReportLanguage(typeof d.inputs?.language === "string" && d.inputs.language ? d.inputs.language : lang);
+    setLoadedEditorLanguage(lang);
     setAssets(d.coin_ids.join(", "));
     setRequireReview(d.require_review);
     setConnectionIds(id ? d.connection_ids : []);
@@ -419,6 +422,7 @@ export function WorkflowStudio() {
         ]
       : []),
   });
+  const editorStatus = automationId ? editorRevisionStatus(definition(), selectedRevision?.definition, loadedEditorLanguage) : "new";
   function canReview(run: Operation) {
     if (run.owner_user_id === data.user_id) return true;
     const a = data.automations.find((a) => a.id === run.automation_id);
@@ -1307,6 +1311,10 @@ export function WorkflowStudio() {
                 {providerId && (
                   <p className="text-xs leading-6">{c.byokNote}</p>
                 )}
+                <div id="studio-editor-status" role="status" className={`mt-4 rounded-xl border p-3 text-sm ${editorStatus === "same" ? "border-[var(--border)]" : "border-amber-500/60"}`}>
+                  <p className="font-semibold">{editorStatus === "new" ? c.editorNew : editorStatus === "same" ? `${c.editorSaved} ${version}` : editorStatus === "changed" ? c.editorChanged : c.editorUnknown}</p>
+                  <p className="mt-1 text-xs leading-6 text-[var(--text-muted)]">{editorStatus === "new" ? c.editorNewNote : c.editorSavedNote}</p>
+                </div>
                 <div className="flex flex-wrap gap-3">
                   <button
                     className={button}
