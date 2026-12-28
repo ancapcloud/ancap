@@ -95,10 +95,9 @@ export function Dictation({ message, onInsert }: { message: string; onInsert: (t
         {listening ? "Aufnahme abbrechen" : "Mikrofon starten"}
       </button>
       <p role="status" className="my-2 text-sm">{listening ? "Bitte sprechen Sie jetzt …" : info}</p>
-      <label>Vorschau
-        <textarea className="w-full rounded-xl border border-slate-300 p-3" rows={5}
-          readOnly={listening} value={note} onChange={e => setNote(e.target.value)} />
-      </label>
+      <label htmlFor="inquiry-dictation-preview">Vorschau</label>
+      <textarea id="inquiry-dictation-preview" className="w-full rounded-xl border border-slate-300 p-3"
+        rows={5} readOnly={listening} value={note} onChange={e => setNote(e.target.value)} />
       <p className="mb-3 text-sm">{combined.length > 4000 ? "Bitte Text kürzen. " : ""}
         {combined.length} / 4000 Zeichen inklusive Anfrage</p>
       <div className="flex flex-wrap gap-4">
