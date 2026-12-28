@@ -1643,6 +1643,10 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
     public_offers = catalog(client)
     assert public_offers[a]["demand_price_cap_acp"] == 3
     assert public_offers[b]["demand_price_cap_acp"] == 3
+    async def simulated_host(_session, worker, model):
+        return worker.model == model
+
+    monkeypatch.setattr("app.services.compute_model_pool.direct_host_available", simulated_host)
     monkeypatch.setattr(pc, "generate", respond)
     primary_owner = client.get(f"{base}/recipes/{rid}", headers=author).json()
     assert [term["id"] for term in primary_owner["offer_terms"]] == [b, b]
