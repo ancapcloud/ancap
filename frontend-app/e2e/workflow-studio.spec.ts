@@ -144,7 +144,11 @@ test("manual runs show the published version and require fresh consent", async (
     if (path.endsWith("/workflow-store/templates")) return ok({items:[{slug:"token-listing-pack",title:"Listing pack",price:{amount:"10",currency:"ACP"}}]});
     if (path.endsWith("/workflow-ops")) return ok({user_id:owner,projects:[project],connections:[],automations:[automation],runs:[]});
     if (path.endsWith("/publish")) {automation.published_version=2; return ok(automation);}
-    if (path.endsWith("/runs") && route.request().method()==="POST") {queued.push(route.request().postDataJSON()); return ok({});}
+    if (path.endsWith("/runs") && route.request().method()==="POST") {
+      const body=route.request().postDataJSON(); queued.push(body);
+      return ok({id:"44444444-4444-4444-8444-444444444444",request_id:body.idempotency_key,owner_user_id:owner,automation_id:automation.id,
+        kind:body.kind,state:"queued",version:body.expected_version,rows:1,max_cost_acp:body.max_cost_acp});
+    }
     return ok([]);
   });
   await page.goto("/ai/studio");
@@ -389,3 +393,75 @@ test("review edits stay isolated to their report", async ({ page }) => {
   expect(reviews[0].path).toMatch(/report-two\/review$/);
   expect(reviews[0].body).toEqual({ decision: "reject", note: "", edited_output: null });
 });
+
+for (const kind of ["manual", "batch"] as const) {
+  test(`Studio ${kind} response loss locks new submissions until the exact run is found`, async ({page}) => {
+    const definition = {name:"Recovery report",project_id:project.id,steps:[{slug:"token-listing-pack",inputs:{}}],inputs:{},coin_ids:[],require_review:true,connection_ids:[],provider_connection_id:null,test_cases:[]};
+    const automation = {id:"33333333-3333-4333-8333-333333333333",owner_user_id:owner,project_id:project.id,name:definition.name,
+      versions:[{version:1,definition,hash:"first"}],published_version:1,enabled:false,interval_minutes:1440,monthly_budget_acp:"0",spent_acp:"0"};
+    const runId = "44444444-4444-4444-8444-444444444444";
+    let key = "", posts = 0, checks = 0;
+    await page.route("**/v1/**", async route => {
+      const path = new URL(route.request().url()).pathname;
+      const ok = (json:unknown) => route.fulfill({json});
+      if (path.endsWith("/users/me")) return ok({id:owner,email:"ui@example.test",display_name:"Owner"});
+      if (path.endsWith("/workflow-ops/capabilities")) return ok({workflow_slugs:["token-listing-pack"]});
+      if (path.endsWith("/workflow-store/templates")) return ok({items:[{slug:"token-listing-pack",title:"Listing pack",price:{amount:"10",currency:"ACP"}}]});
+      if (path.endsWith("/workflow-ops")) return ok({user_id:owner,projects:[project],connections:[],automations:[automation],runs:[]});
+      if (path.endsWith("/runs") && route.request().method()==="POST") {
+        posts += 1;
+        const body = route.request().postDataJSON();
+        expect(body).toMatchObject({kind,expected_version:1,max_cost_acp:"100"});
+        expect(body.rows).toHaveLength(kind==="batch"?2:0);
+        key = body.idempotency_key;
+        // The server could have committed the run before the browser lost the response.
+        return route.abort("failed");
+      }
+      if (path.includes("/runs/by-request/")) {
+        expect(route.request().method()).toBe("GET");
+        expect(path).toContain(`/automations/${automation.id}/runs/by-request/${key}`);
+        checks += 1;
+        if (checks===1) return route.fulfill({status:404,json:{detail:"Run not found"}});
+        return ok({id:runId,request_id:key,owner_user_id:checks===2?"other":owner,automation_id:automation.id,
+          kind,state:"queued",version:1,rows:kind==="batch"?2:1,max_cost_acp:"100.00"});
+      }
+      return ok([]);
+    });
+    await page.goto("/ai/studio");
+    const builder = page.getByRole("button",{name:"Builder",exact:true});
+    await builder.click();
+    await page.getByRole("button",{name:definition.name,exact:true}).click();
+    await page.getByLabel("Maximum total cost (ACP)").fill("100");
+    if (kind==="batch") await page.locator('input[accept=".csv"]').setInputFiles({
+      name:"rows.csv",mimeType:"text/csv",buffer:Buffer.from("project_name\nFirst\nSecond"),
+    });
+    const consent = page.getByLabel(/I authorize ACP spending/);
+    // The file input has the same accessible name and role as the batch action.
+    const queue = page.locator("button").and(page.getByRole("button",{name:kind==="batch"?"Batch CSV":"Queue paid run",exact:true}));
+    await consent.check();
+    await queue.click();
+    const check = page.getByRole("button",{name:"Check submitted run",exact:true});
+    await expect(check).toBeEnabled();
+    await expect(consent).toBeDisabled();
+    await expect(queue).toBeDisabled();
+    expect(posts).toBe(1);
+    // Navigation within Studio cannot discard the pending request.
+    await page.getByRole("button",{name:"Runs & review",exact:true}).click();
+    await builder.click();
+    await expect(queue).toBeDisabled();
+    for (let attempt=0;attempt<2;attempt++) {
+      await check.click();
+      await expect(check).toBeEnabled();
+      await expect(queue).toBeDisabled();
+      expect(posts).toBe(1);
+    }
+    await check.click();
+    await expect(check).toHaveCount(0);
+    expect(checks).toBe(3);
+    expect(posts).toBe(1);
+    await builder.click();
+    await expect(consent).not.toBeChecked();
+    await expect(consent).toBeEnabled();
+    await expect(queue).toBeDisabled();
+  });
+}

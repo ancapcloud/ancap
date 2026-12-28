@@ -1,5 +1,5 @@
 """Authenticated project, workflow and execution management."""
-from uuid import uuid4
+from uuid import UUID, uuid4
 from datetime import timedelta
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -228,6 +228,15 @@ async def pause_schedule(row_id: str, session: DbSession, user_id: str = Depends
     return ops.public_automation(row)
 
 
+def _run_submission_metadata(row):
+    # The request key is returned only to this run's authenticated owner.
+    snapshot = row.snapshot_json or {}
+    return {"id": str(row.id), "request_id": row.request_key, "owner_user_id": str(row.owner_user_id),
+            "automation_id": str(row.automation_id), "kind": row.kind, "state": row.state,
+            "version": snapshot.get("version"), "rows": len(snapshot.get("rows") or []),
+            "max_cost_acp": str(row.max_cost_acp)}
+
+
 @router.post("/automations/{row_id}/runs", status_code=202)
 async def enqueue_run(row_id: str, body: EnqueueRequest, response: Response, session: DbSession, user_id: str = Depends(require_auth)):
     response.headers["Cache-Control"] = "private, no-store"
@@ -238,7 +247,28 @@ async def enqueue_run(row_id: str, body: EnqueueRequest, response: Response, ses
         existing = (await session.execute(select(WorkflowOperationRun).where(WorkflowOperationRun.owner_user_id == user_id, WorkflowOperationRun.request_key == body.idempotency_key))).scalar_one_or_none()
         if existing is None:
             raise HTTPException(429, "Wait for queued work to complete")
-    return access.public_run(await ops.enqueue(session, user_id, row, body))
+    operation = await ops.enqueue(session, user_id, row, body)
+    result = access.public_run(operation)
+    if operation.kind in ("manual", "batch"):
+        result.update(_run_submission_metadata(operation))
+    return result
+
+
+@router.get("/automations/{row_id}/runs/by-request/{request_id}")
+async def get_run_submission(row_id: UUID, request_id: UUID, response: Response, session: DbSession, user_id: str = Depends(require_auth)):
+    """Read-only confirmation of the authenticated buyer's exact Studio submission."""
+    response.headers["Cache-Control"] = "private, no-store"
+    row = (await session.execute(select(WorkflowOperationRun).where(
+        WorkflowOperationRun.owner_user_id == user_id,
+        WorkflowOperationRun.automation_id == str(row_id),
+        WorkflowOperationRun.request_key == str(request_id),
+        WorkflowOperationRun.kind.in_(("manual", "batch")),
+    ))).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(404, "Run not found")
+    # Do not expose the request key in shared project/run lists or return
+    # input, output, context, credentials or other buyers' records here.
+    return _run_submission_metadata(row)
 
 
 @router.get("/runs/{row_id}")
