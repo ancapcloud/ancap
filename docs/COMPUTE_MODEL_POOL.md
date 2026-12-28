@@ -4,7 +4,11 @@ ANCAP chat and model runs use joined consented nodes as one system.
 
 If one node can host the model, the coordinator picks the host with the
 lower ping. Routing, marketplace match, and listing order keep that ping
-preference.
+preference. A full CPU host must have the model's estimated RAM need
+available after deducting the owner's configured spare-RAM reserve (or
+the existing default). A raw free-memory reading alone is insufficient.
+The existing GPU admission rule is unchanged; it is not a VRAM sizing
+guarantee.
 
 If no single node has enough measured resources, the coordinator assigns
 contiguous layer shards of that same model to consented nodes that report

@@ -96,7 +96,6 @@ def can_host(node, model: str | None) -> bool:
     cpu = metrics.get("cpu_percent")
     if total is None or used is None or cpu is None:
         return False
-    free = total - used
     gpu_count = _int(metrics.get("gpu_count")) or 0
     gpu_percent = metrics.get("gpu_percent")
     gpu_ok = bool(
@@ -105,7 +104,9 @@ def can_host(node, model: str | None) -> bool:
         and not isinstance(gpu_percent, bool)
         and gpu_percent < 85
     )
-    cpu_ok = cpu < 70 and free >= ram_need(model)
+    # Full CPU placement must leave the owner's configured RAM reserve
+    # untouched, just as every layer shard does. GPU admission is unchanged.
+    cpu_ok = cpu < 70 and spare_ram_mb(node) >= ram_need(model)
     return gpu_ok or cpu_ok
 
 

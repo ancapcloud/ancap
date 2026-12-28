@@ -295,3 +295,42 @@ def test_capacity_fallback_does_not_expand_eight_shard_limit():
     nodes = [_node(f"n-{i}", 628, latency=i + 1) for i in range(9)]
     assert sum(spare_ram_mb(n) for n in nodes) > 3072 + 512
     assert plan_from_nodes(nodes, "qwen2.5:3b") is None
+
+
+def test_cpu_full_host_preserves_owner_ram_reserve():
+    near = _node("near", 4090, latency=1)
+    near.ceiling_ram_spare_mb = 1024
+    assert spare_ram_mb(near) == 3066
+    assert not can_host(near, "qwen2.5:3b")
+    assert plan_from_nodes([near], "qwen2.5:3b") is None
+    enough = _node("enough", 4096, latency=10)
+    enough.ceiling_ram_spare_mb = 1024
+    assert spare_ram_mb(enough) == 3072
+    assert can_host(enough, "qwen2.5:3b")
+    plan = plan_from_nodes([near, enough], "qwen2.5:3b")
+    assert plan["mode"] == "single"
+    assert plan["nodes"] == [enough]
+    assert plan["combined_ram_mb"] == 3072
+
+    peer = _node("peer", 3172, latency=20)
+    peer.ceiling_ram_spare_mb = 1024
+    sharded = plan_from_nodes([near, peer], "qwen2.5:3b")
+    assert sharded["mode"] == "sharded"
+    assert sharded["nodes"] == [near, peer]
+    assert all(s["need_ram_mb"] <= s["spare_ram_mb"] for s in sharded["shards"])
+
+
+def test_cpu_full_host_does_not_count_invalid_memory_measurement():
+    node = _node("invalid", 4096)
+    node.metrics["ram_used_mb"] = -1
+    assert spare_ram_mb(node) == 0
+    assert not can_host(node, "qwen2.5:3b")
+
+
+def test_cpu_reserve_threshold_does_not_change_existing_gpu_host_rule():
+    gpu = _node("gpu", 700, cpu=20)
+    gpu.metrics.update(gpu_count=1, gpu_percent=10)
+    assert spare_ram_mb(gpu) < ram_need("qwen2.5:3b")
+    assert can_host(gpu, "qwen2.5:3b")
+    gpu.metrics["gpu_percent"] = 85
+    assert not can_host(gpu, "qwen2.5:3b")
