@@ -8,7 +8,7 @@ from app.db.models import BusinessInquiry as Lead
 from app.db.models import Organization as Company
 from app.db.models import OrganizationMember, OrgRoleEnum
 from app.services.business_inbox import revise
-from app.services.rate_limit import enforce_rate_limit
+from app.services.rate_limit import build_rate_limit_key, enforce_rate_limit
 
 
 async def owner(session, org, user):
@@ -18,7 +18,7 @@ async def owner(session, org, user):
 
 
 async def receive(session, token, data, ip):
-    await enforce_rate_limit(key="business:sender:" + ip, limit=10, window_seconds=600)
+    await enforce_rate_limit(key=build_rate_limit_key(scope="business:sender", ip=ip), limit=10, window_seconds=600)
     org = await session.scalar(select(Company.id).where(Company.business_form == token).with_for_update())
     if not org:
         raise HTTPException(404, "Formular nicht verfügbar")

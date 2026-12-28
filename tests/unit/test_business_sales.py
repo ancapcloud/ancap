@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from fastapi import FastAPI
@@ -46,9 +46,13 @@ def test_company_sales_flow():
         message = dict(contact_email="Test@example.org", contact_name="Alina", message="Tür kaputt")
         missing = client.post(url, data=message)
         assert missing.status_code == 422
-        for _ in range(2):
-            sent = client.post(url, data={**message, "consent": "yes"})
-            assert sent.status_code == 201 and "Alina" not in sent.text
+        with patch("app.services.business_sales.enforce_rate_limit", new_callable=AsyncMock) as limit:
+            for visitor in ("192.0.2.1", "192.0.2.2"):
+                sent = client.post(url, data={**message, "consent": "yes"}, headers={"CF-Connecting-IP": visitor})
+                assert sent.status_code == 201 and "Alina" not in sent.text
+            keys = [call.kwargs["key"] for call in limit.await_args_list]
+            assert keys[0] == "business:sender:192.0.2.1" and keys[2] == "business:sender:192.0.2.2"
+            assert keys[1] == keys[3] == "business:form:" + org
         contacts = client.get(base + "/customers").json()
         assert len(contacts) == 1 and contacts[0]["count"] == 2
         inbox = client.post(base + "/inquiries/search", json={"customer": "test@example.org"}).json()

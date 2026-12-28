@@ -9,6 +9,7 @@ from app.schemas.business_inbox import Inquiry
 from app.schemas.business_sales import Connection, Customer, Sale, Studio, Summary, WebsiteRequest
 from app.services import business_sales as sales
 from app.services.business_inbox import check_access
+from app.services.rate_limit import get_request_ip
 
 router = APIRouter(prefix="/business")
 
@@ -17,7 +18,7 @@ router = APIRouter(prefix="/business")
 async def submit(token: str, data: Annotated[WebsiteRequest, Form()], request: Request, session: CommittedDbSession):
     if len(token) != 32:
         raise HTTPException(404, "Formular nicht verfügbar")
-    await sales.receive(session, token, data, request.client.host if request.client else "unknown")
+    await sales.receive(session, token, data, get_request_ip(request))
     return '<!doctype html><html lang="de"><meta charset="utf-8"><title>Anfrage</title><h1>Vielen Dank!</h1><p>Ihre Anfrage ist eingegangen. Sie können dieses Fenster schließen.</p></html>'
 
 
