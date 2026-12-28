@@ -26,10 +26,14 @@ def inbox_query(org, filters, now=None):
     now = now or datetime.now(UTC)
     row = BusinessInquiry
     query = select(row).where(row.org_id == org)
+    if filters.customer:
+        query = query.where(row.contact_email == filters.customer)
     term = filters.query.strip()
     if term:
         query = query.where(
             row.message.icontains(term, autoescape=True)
+            | row.contact_name.icontains(term, autoescape=True)
+            | row.contact_email.icontains(term, autoescape=True)
             | row.draft.icontains(term, autoescape=True)
             | row.analysis["category"].as_string().icontains(term, autoescape=True)
         )

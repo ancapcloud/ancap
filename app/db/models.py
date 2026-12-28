@@ -2562,6 +2562,14 @@ class BusinessInquiry(Base):
     __tablename__ = "business_inquiries"
     __table_args__ = (UniqueConstraint("org_id", "appointment", name="uq_business_slot"),)
     appointment = Column(DateTime(timezone=True))
+    contact_email = Column(String(254), index=True)
+    contact_name = Column(String(120))
+    source = Column(String(16))
+    offer_title = Column(String(240))
+    net_cents = Column(Integer)
+    tax_bp = Column(Integer)
+    deal_state = Column(String(16))
+    paid_at = Column(DateTime(timezone=True))
 
     id = Column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
     org_id = Column(UUID(as_uuid=False), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -2576,6 +2584,9 @@ class BusinessInquiry(Base):
 
 class Organization(Base):
     __tablename__ = "organizations"
+    business_form = Column(String(64), unique=True)
+    studio_code = Column(String(64), unique=True)
+    studio_id = Column(UUID(as_uuid=False), ForeignKey("organizations.id", ondelete="SET NULL"), index=True)
 
     id = Column(UUID(as_uuid=False), primary_key=True, default=uuid.uuid4)
     name = Column(String(120), nullable=False)

@@ -23,6 +23,7 @@ class Suggestion(Findings):
 
 
 class InboxFilter(BaseModel):
+    customer: str | None = Field(default=None, max_length=254)
     query: str = Field(default="", max_length=120)
     state: Literal["all", "new", "draft", "approved", "urgent", "overdue", "calendar"] = "all"
     offset: int = Field(default=0, ge=0, le=2147483647)
@@ -73,6 +74,14 @@ class Review(BaseModel):
 
 
 class Inquiry(BaseModel):
+    contact_email: str | None
+    contact_name: str | None
+    source: str | None
+    offer_title: str | None
+    net_cents: int | None
+    tax_bp: int | None
+    deal_state: str | None
+    paid_at: datetime | None
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     created_at: datetime

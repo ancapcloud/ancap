@@ -1,5 +1,7 @@
 "use client";
 
+import { SaleEditor, type Sale } from "./SaleEditor";
+import { SalesDesk } from "./SalesDesk";
 import { ReviewHistory } from "./ReviewHistory";
 import { BusinessPlan } from "./BusinessPlan";
 import { Dictation } from "./Dictation";
@@ -10,7 +12,7 @@ import { Navigation } from "@/components/Navigation";
 import { apiFetch } from "@/lib/api";
 
 type Company = { id: string; name: string; user_role: string };
-type Inquiry = {
+type Inquiry = Sale & {
   appointment: string | null;
   approved_at: string | null;
   id: string; version: number; message: string; draft: string; created_at: string;
@@ -49,17 +51,22 @@ export default function BusinessInbox() {
       </div>
       <p className="my-4">{notice} <Link href="/organizations" className="underline">Unternehmen verwalten</Link></p>
       {org && <BusinessPlan key={"plan-" + org} org={org} owner={companies.find(c => c.id === org)?.user_role === "owner"} />}
-      {org && <Queue key={org} org={org} />}
+      {companies.filter(c => c.id === org).map(company => <Queue key={org} company={company} />)}
     </main>
   </div>;
 }
 
-function searchInbox(path: string, offset: number, query: string, state: string): Promise<Inquiry[]> {
+function searchInbox(path: string, offset: number, query: string, state: string, customer: string): Promise<Inquiry[]> {
   return apiFetch(path + "/search", { method: "POST", cache: "no-store",
-    body: JSON.stringify({ offset, query, state }) });
+    body: JSON.stringify({ offset, query, state, customer: customer || undefined }) });
 }
 
-function Queue({ org }: { org: string }) {
+function Queue({ company }: { company: Company }) {
+  const org = company.id;
+  const [customer, setCustomer] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [reset, setReset] = useState(0);
+  const [refresh, setRefresh] = useState(0);
   const path = "/business/" + org + "/inquiries";
   const [rows, setRows] = useState<Inquiry[]>([]);
   const [row, setRow] = useState<Inquiry>();
@@ -73,56 +80,65 @@ function Queue({ org }: { org: string }) {
   const [state, setState] = useState("all");
   const [copied, setCopied] = useState("");
   const dirty = draft !== (row?.draft ?? "");
-  const leave = () => !dirty || window.confirm("Ungespeicherte Änderungen verwerfen?");
+  const leave = () => !(dirty || editing) || window.confirm("Ungespeicherte Änderungen verwerfen?");
   function choose(item?: Inquiry) {
+    setEditing(false); setReset(x => x + 1);
     setCopied("");
     setRow(item);
     setDraft(item?.draft ?? "");
   }
   useEffect(() => {
     let active = true;
-    searchInbox(path, offset, query, state).then((items: Inquiry[]) => {
+    searchInbox(path, offset, query, state, customer).then((items: Inquiry[]) => {
       if (active) { setRows(items); choose(items[0]); }
     }).catch(() => { if (active) setError("Anfragen konnten nicht geladen werden."); })
       .finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [path, offset, query, state]);
-  function move(next: number, search = query, filter = state) {
-    if (offset === next && search === query && filter === state) return;
+  }, [path, offset, query, state, customer]);
+  function move(next: number, search = query, filter = state, email = customer) {
+    if (offset === next && search === query && filter === state && customer === email) return;
     if (!leave()) return;
+    setCustomer(email);
     setQuery(search); setState(filter); setTerm(search);
     setBusy(true); setError(""); setRows([]); choose(); setOffset(next);
   }
-  async function act(action: "create" | "approve" | "analyze" | "delete" | "draft" | "appointment" | "reopen", value?: string | null) {
+  async function act(action: "create" | "approve" | "analyze" | "delete" | "draft" | "appointment" | "reopen" | "sale", value?: string | null, sale?: Partial<Sale>) {
     if (busy || (action !== "create" && !row)) return;
+    if (editing && action !== "sale") { setError("Bitte zuerst die Kontaktdaten speichern oder verwerfen."); return; }
     if (action === "create" && !leave()) return;
-    if (action === "delete" && !window.confirm("Anfrage mit Termin und Freigabeverlauf endgültig löschen?")) return;
+    if (action === "delete" && !window.confirm("Anfrage mit Termin, Angebot und Freigabeverlauf löschen? Die Umsatzübersicht ändert sich entsprechend.")) return;
     if (action === "analyze" && draft && !window.confirm("Bestehenden Text durch KI-Entwurf ersetzen?")) return;
     setBusy(true); setError("");
     try {
       if (action === "delete" && row) {
         await apiFetch(path + "/" + row.id + "?version=" + row.version, { method: "DELETE" });
         setRows([]); choose();
-        const remaining = await searchInbox(path, offset, query, state);
+        setRefresh(x => x + 1);
+        const remaining = await searchInbox(path, offset, query, state, customer);
         setRows(remaining); choose(remaining[0]);
         return;
       }
       const create = action === "create";
-      const item: Inquiry = await apiFetch(create ? path : path + "/" + row?.id + "/" + action, {
+      const url = action === "sale" ? "/business/" + org + "/sales/" + row?.id + "/save" :
+        create ? path : path + "/" + row?.id + "/" + action;
+      const item: Inquiry = await apiFetch(url, {
         method: "POST",
-        body: JSON.stringify(create ? { message } : { version: row?.version,
+        body: JSON.stringify(create ? { message } : { ...sale, version: row?.version,
           ...(action === "appointment" ? { slot: value } : {}),
           ...(action === "reopen" ? { reason: value } : {}),
           ...(["approve", "draft"].includes(action) ? { draft } : {}) }),
       });
+      if (create || sale) setRefresh(x => x + 1);
       if (create) { setMessage(""); setRows([item, ...rows].slice(0, 51)); }
-      else if (query || state !== "all") {
-        const updated = await searchInbox(path, offset, query, state);
+      else if (query || state !== "all" || customer) {
+        const updated = await searchInbox(path, offset, query, state, customer);
         setRows(updated);
         choose(updated.find(r => r.id === item.id) ?? item);
+        if (sale && dirty) setDraft(draft);
         return;
       } else setRows(rows.map(r => r.id === item.id ? item : r));
       choose(item);
+      if (sale && dirty) setDraft(draft);
     } catch {
       setError(action === "appointment" ? "Termin nicht bestätigt. Bitte Belegung, Datum und aktuellen Stand prüfen."
         : action === "analyze" ? "KI nicht verfügbar oder Anfrage geändert. Bitte neu laden oder manuell antworten."
@@ -130,10 +146,14 @@ function Queue({ org }: { org: string }) {
     } finally { setBusy(false); }
   }
   return <>
+    <fieldset disabled={busy} className="min-w-0">
+      <SalesDesk org={org} owner={company.user_role === "owner"} refresh={refresh} open={email => move(0, "", "all", email)} />
+    </fieldset>
+    {customer && <p className="mb-4 break-all">Kundenverlauf · {customer} <button className="underline" onClick={() => move(0, "", "all", "")}>Alle Kunden</button></p>}
     {error && <p role="alert" className="mb-4 text-red-800">{error}</p>}
     <fieldset disabled={busy} className="grid min-w-0 items-start gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="grid min-w-0 gap-4">
-        {!offset && !query && state === "all" && <section className={panel}>
+        {!customer && !offset && !query && state === "all" && <section className={panel}>
           <label className="font-semibold">Neue Anfrage
             <textarea className={input + " my-3 font-normal"} value={message} rows={4} maxLength={4000}
               placeholder="Nachricht hier einfügen …" onChange={e => setMessage(e.target.value)} />
@@ -163,6 +183,7 @@ function Queue({ org }: { org: string }) {
             <span className="text-sm text-teal-800">{new Date(r.created_at).toLocaleDateString("de-DE")} · {r.approved_by ? "Freigegeben" : r.draft ? "Entwurf" : "Neu"}</span>
             {!r.approved_by && r.analysis?.urgency === "Dringend" && <strong className="ml-2 text-red-800">Dringend</strong>}
             {r.appointment && <strong className="block text-sm">Termin · {berlin(r.appointment)}</strong>}
+            {r.contact_name && <strong className="block truncate">{r.contact_name}</strong>}
             <span className="block truncate">{r.message}</span>
           </button>)}
           {offset > 0 && <button className="p-2" onClick={() => move(offset - 50)}>Zurück</button>}
@@ -176,6 +197,10 @@ function Queue({ org }: { org: string }) {
           <div className="flex justify-between"><h2 className="font-semibold">Nachricht</h2>
             <button className="text-red-800" onClick={() => act("delete")}>Löschen</button></div>
           <p className="whitespace-pre-wrap">{row.message}</p>
+          {row.contact_email && <button className="break-all text-teal-800 underline" onClick={() => move(0, "", "all", row.contact_email ?? "")}>{row.contact_email}</button>}
+          <SaleEditor key={"sale:" + row.id + ":" + reset} company={company.name} item={row} editing={editing}
+            changed={flag => { setEditing(flag); if (!flag) setReset(x => x + 1); }}
+            save={data => void act("sale", undefined, data)} />
           <details key={row.id + row.version} className="rounded-lg bg-slate-50 p-3">
             <summary className="cursor-pointer font-semibold">{row.appointment ? berlin(row.appointment) + " · Berlin" : "Termin eintragen"}</summary>
             <p className="my-2 text-sm">Eine Stunde · Berliner Zeit · innerhalb der nächsten 366 Tage. Keine Einladung an Kunden.</p>
