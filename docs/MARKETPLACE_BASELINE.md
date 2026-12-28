@@ -21,6 +21,43 @@ The report covers the preceding 30 days, excluding the upper bound. Refunds and 
 | Developer | Release notes v1 and v2, one API removed | Version pair, removed API, source reference | Add v3 restoring the API and update status |
 | Web3 team | Project release and two copies of one update | One dated update per distinct event with public references | Add another event and expect exactly one new entry |
 
+### Offline reference suite (P0)
+
+The eight versioned, synthetic prompts in
+`scripts/marketplace_acceptance.py` turn those four examples into executable
+acceptance checks. No database, credentials, provider call, or purchase is
+required. Generate the prompt, obtain an answer separately in an authorized
+test environment, and save just the model's JSON answer to a local file:
+
+```sh
+python -m scripts.marketplace_acceptance list
+python -m scripts.marketplace_acceptance prompt shop-before
+python -m scripts.marketplace_acceptance prompt shop-after
+python -m scripts.marketplace_acceptance score shop-before first.json
+python -m scripts.marketplace_acceptance pair shop first.json repeat.json
+```
+
+Available pairs: `shop`, `creator`, `developer`, `web3`. Run each initial
+and revised prompt independently against the same candidate model/settings.
+The answer contract is a JSON object with a `claims` array; each claim has
+an exact key, a typed value and the relevant synthetic source IDs. Ordering
+of claims and references does not matter. The checker rejects missing,
+duplicated, extra or wrongly sourced facts, wrong arithmetic/types, invalid
+JSON (including duplicate object keys) and oversized responses. It reports
+counts, known claim keys, issue codes, suite version and SHA-256 hashes of
+the prompt and complete in-limit answer; it does not print the answer text.
+An oversized input has no answer hash, not a misleading truncated hash.
+Exit status 0 requires all facts correct; a pair passes only if both fresh
+answers pass. Status 1 means rejection; status 2 is invalid CLI input/file.
+
+The creator case checks the factual skeleton of two drafts, not editorial
+quality or actual publication. The Web3 case uses fictional events, not live
+investment information. All records and source IDs are synthetic, so a pass
+does not establish real-world source authenticity, model quality in general,
+provider performance, revenue or customer interest. Keep live provider
+measurements and costs separate; never claim an answer has been produced by
+a model just because a hand-written test fixture passed.
+
 ## P1 model-required orders
 
 Set `require_model_result: true` in POST /v1/workflow-store/runs to require successful model execution. The default remains false for existing clients and template-based offers. The receipt proof preserves this preference on repeat orders.

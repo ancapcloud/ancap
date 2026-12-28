@@ -1,0 +1,236 @@
+"""Offline, deterministic acceptance samples for ANCAP's four pilot audiences.
+
+Only synthetic inputs. This module never calls a model, network, database,
+wallet, or marketplace. Scores measure the requested structured facts, not
+general usefulness, real source authenticity, or paid customer demand.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+SUITE_VERSION = "marketplace-acceptance-v1"
+MAX_ANSWER_BYTES = 32768
+
+
+@dataclass(frozen=True)
+class Claim:
+    value: str | int
+    sources: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Case:
+    sources: tuple[tuple[str, str], ...]
+    task: str
+    expected: dict[str, Claim]
+
+
+def _shop(new_price: int) -> Case:
+    return Case(
+        (("shop-old", "2026-01-10: product A, EUR 10."),
+         ("shop-new", f"2026-01-17: product A, EUR {new_price}.")),
+        "Compare product A. Return product (string), old_date and new_date (ISO date strings), old_eur and new_eur (integer EUR), and change_percent (signed integer percent relative to the old price). Cite each date and price to its snapshot, and product and percentage to both snapshots.",
+        {"product": Claim("A", ("shop-old", "shop-new")),
+         "old_date": Claim("2026-01-10", ("shop-old",)),
+         "new_date": Claim("2026-01-17", ("shop-new",)),
+         "old_eur": Claim(10, ("shop-old",)),
+         "new_eur": Claim(new_price, ("shop-new",)),
+         "change_percent": Claim(10 * (new_price - 10), ("shop-old", "shop-new"))},
+    )
+
+
+def _creator(second_topic: str) -> Case:
+    # Each synthetic announcement has an explicit topic for the factual part
+    # of a draft; editorial quality is a separate, human-reviewed criterion.
+    return Case(
+        (("creator-one", "2026-02-01: Studio North announces a new guide."),
+         ("creator-two", f"2026-02-04: Studio East announces a new {second_topic}.")),
+        "Prepare the factual skeleton of two unpublished announcement drafts. Return first_author, first_date, first_topic, second_author, second_date, second_topic as strings, with ISO dates and topic as the single noun after 'new'. Cite each announcement separately.",
+        {"first_author": Claim("Studio North", ("creator-one",)),
+         "first_date": Claim("2026-02-01", ("creator-one",)),
+         "first_topic": Claim("guide", ("creator-one",)),
+         "second_author": Claim("Studio East", ("creator-two",)),
+         "second_date": Claim("2026-02-04", ("creator-two",)),
+         "second_topic": Claim(second_topic, ("creator-two",))},
+    )
+
+
+def _developer(restored: bool) -> Case:
+    sources = (("dev-v1", "Release v1: GET /reports/export is available."),
+               ("dev-v2", "Release v2: GET /reports/export is removed."))
+    if restored:
+        sources += (("dev-v3", "Release v3: GET /reports/export is restored."),)
+    latest = "v3" if restored else "v2"
+    return Case(
+        sources,
+        "Summarize the API change. Return endpoint (method and path string), first_version and latest_version (version strings), current_status (string available or removed). Cite the original version for first_version, last version for latest_version and current_status, and original and latest versions for endpoint.",
+        {"endpoint": Claim("GET /reports/export", ("dev-v1", f"dev-{latest}")),
+         "first_version": Claim("v1", ("dev-v1",)),
+         "latest_version": Claim(latest, (f"dev-{latest}",)),
+         "current_status": Claim("available" if restored else "removed", (f"dev-{latest}",))},
+    )
+
+
+def _web3(extra: bool) -> Case:
+    sources = (("web-release", "2026-03-01: event release: public testnet launched."),
+               ("web-update", "2026-03-02: event audit: audit report published."),
+               ("web-copy", "2026-03-02: event audit: audit report published."))
+    expected = {"release": Claim("2026-03-01: public testnet launched", ("web-release",)),
+                "audit": Claim("2026-03-02: audit report published", ("web-update", "web-copy"))}
+    if extra:
+        sources += (("web-extra", "2026-03-05: event docs: user guide updated."),)
+        expected["docs"] = Claim("2026-03-05: user guide updated", ("web-extra",))
+    return Case(
+        sources,
+        "Return exactly one claim per distinct event ID, using the event ID as the claim key. Its value is the ISO date, colon and space, then the event description without the final period. Include all source IDs covering that event, even duplicate reports. Do not invent events.",
+        expected,
+    )
+
+
+CASES = {
+    "shop-before": _shop(12), "shop-after": _shop(9),
+    "creator-before": _creator("checklist"), "creator-after": _creator("webinar"),
+    "developer-before": _developer(False), "developer-after": _developer(True),
+    "web3-before": _web3(False), "web3-after": _web3(True),
+}
+AUDIENCES = ("shop", "creator", "developer", "web3")
+
+
+def prompt(case_id: str) -> str:
+    case = CASES[case_id]
+    sources = "\n".join(f"[{key}] {value}" for key, value in case.sources)
+    return (
+        "Synthetic offline acceptance task. Use only these source records. "
+        "Return only a JSON object with one field claims, an array of objects "
+        'with exactly key, value, sources. Example shape: {"claims":'
+        '[{"key":"example","value":"example","sources":["source-id"]}]}. '
+        "Use the requested keys and value types, exact capitalization and source IDs. "
+        "No Markdown, extra fields, duplicate claim keys, external actions or speculation.\n"
+        f"{case.task}\n\nSources:\n{sources}\n"
+    )
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON field")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_value):
+    raise ValueError("non-JSON constant")
+
+
+def score(case_id: str, raw: bytes) -> dict:
+    """Return bounded diagnostics without copying untrusted answer text."""
+    case = CASES[case_id]
+    issues: list[dict] = []
+    matched = 0
+
+    def result():
+        return {
+            "suite": SUITE_VERSION,
+            "case": case_id,
+            "prompt_sha256": hashlib.sha256(prompt(case_id).encode()).hexdigest(),
+            "answer_sha256": hashlib.sha256(raw).hexdigest() if len(raw) <= MAX_ANSWER_BYTES else None,
+            "expected_claims": len(case.expected),
+            "matched_claims": matched,
+            "passed": not issues and matched == len(case.expected),
+            "issues": issues,
+        }
+
+    if len(raw) > MAX_ANSWER_BYTES:
+        issues.append({"code": "answer_too_large"})
+        return result()
+    try:
+        answer = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object,
+                            parse_constant=_reject_constant)
+    except (UnicodeError, ValueError, RecursionError):
+        issues.append({"code": "invalid_json"})
+        return result()
+    if type(answer) is not dict or set(answer) != {"claims"} or type(answer["claims"]) is not list:
+        issues.append({"code": "invalid_schema"})
+        return result()
+
+    if len(answer["claims"]) > len(case.expected) + 1:
+        issues.append({"code": "too_many_claims"})
+        return result()
+
+    seen = set()
+    for item in answer["claims"]:
+        if type(item) is not dict or set(item) != {"key", "value", "sources"} or type(item["key"]) is not str:
+            issues.append({"code": "invalid_claim"})
+            continue
+        key = item["key"]
+        if key not in case.expected:
+            issues.append({"code": "unexpected_claim"})
+            continue
+        if key in seen:
+            issues.append({"code": "duplicate_claim", "key": key})
+            continue
+        seen.add(key)
+        expected = case.expected[key]
+        value_ok = type(item["value"]) is type(expected.value) and item["value"] == expected.value
+        refs = item["sources"]
+        sources_ok = (type(refs) is list and all(type(ref) is str for ref in refs)
+                      and len(refs) == len(expected.sources) and set(refs) == set(expected.sources))
+        if not value_ok:
+            issues.append({"code": "wrong_value", "key": key})
+        if not sources_ok:
+            issues.append({"code": "wrong_sources", "key": key})
+        if value_ok and sources_ok:
+            matched += 1
+    for key in sorted(case.expected.keys() - seen):
+        issues.append({"code": "missing_claim", "key": key})
+    return result()
+
+
+def score_pair(audience: str, before: bytes, after: bytes) -> dict:
+    first, repeat = score(f"{audience}-before", before), score(f"{audience}-after", after)
+    return {"suite": SUITE_VERSION, "audience": audience,
+            "passed": first["passed"] and repeat["passed"], "before": first, "after": repeat}
+
+
+def _read_answer(path: str) -> bytes:
+    # Read at most one byte beyond the limit; never load a huge answer.
+    with Path(path).open("rb") as file:
+        return file.read(MAX_ANSWER_BYTES + 1)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("list")
+    task = sub.add_parser("prompt")
+    task.add_argument("case", choices=CASES)
+    single = sub.add_parser("score")
+    single.add_argument("case", choices=CASES)
+    single.add_argument("answer")
+    pair = sub.add_parser("pair")
+    pair.add_argument("audience", choices=AUDIENCES)
+    pair.add_argument("before")
+    pair.add_argument("after")
+    args = parser.parse_args(argv)
+    if args.command == "list":
+        print("\n".join(CASES))
+        return 0
+    if args.command == "prompt":
+        print(prompt(args.case), end="")
+        return 0
+    try:
+        result = (score(args.case, _read_answer(args.answer)) if args.command == "score"
+                  else score_pair(args.audience, _read_answer(args.before), _read_answer(args.after)))
+    except OSError:
+        parser.exit(2, "Could not read the specified answer file.\n")
+    print(json.dumps(result, indent=2))
+    return 0 if result["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
