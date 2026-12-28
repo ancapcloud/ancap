@@ -223,10 +223,28 @@ async def take(node):
                 if decoded["kind"] == "shard":
                     # A queued job may outlive the heartbeat used to plan it.
                     if _shard_slot(node, decoded["job"]) != key:
+                        # The authenticated shard payload was consumed, so
+                        # its coordinator can stop waiting for this hop.
+                        # Use only the exact claimed lease, never another
+                        # model slot, and retain the first answer if present.
+                        try:
+                            await _reply_to_slot(r, key, job, '{"failed":true}')
+                        except (TimeoutError, RedisError):
+                            # A lost rejection still has the original timeout.
+                            log.warning("pc_provider shard rejection failed job=%s", job)
                         return None
                     return {"id": job, "kind": "shard", "job": decoded["job"], "prompt": decoded["prompt"]}
                 return {"id": job, "prompt": decoded["prompt"]}
     return None
+
+
+async def _reply_to_slot(r, key, job, text):
+    context = f"{key}:{job}:answer"
+    return await r.eval(
+        "if redis.call('get',KEYS[1])==ARGV[1] then "
+        "return redis.call('set',KEYS[2],ARGV[2],'NX','EX',60) end; return -1",
+        2, key, context, str(job), seal(text, context),
+    )
 
 
 async def reply(node, job, text):
@@ -238,15 +256,10 @@ async def reply(node, job, text):
             keys.append(key)
     async with broker() as r:
         for key in keys:
-            context = f"{key}:{job}:answer"
             # Heartbeats can change the preferred model after a job is
             # claimed. Try the other owner/node-bound slot only if the
             # current lease is not this job, never for a duplicate answer.
-            result = await r.eval(
-                "if redis.call('get',KEYS[1])==ARGV[1] then "
-                "return redis.call('set',KEYS[2],ARGV[2],'NX','EX',60) end; return -1",
-                2, key, context, str(job), seal(text, context),
-            )
+            result = await _reply_to_slot(r, key, job, text)
             if result != -1:
                 return bool(result)
     return False
