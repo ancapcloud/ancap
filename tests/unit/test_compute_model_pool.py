@@ -154,3 +154,41 @@ def test_shard_heartbeat_digest_schema_is_optional_and_bounded():
     for invalid in ({"qwen2.5:3b": "bad"}, {"unknown": digest}, {"qwen2.5:3b": True}):
         with pytest.raises(ValidationError):
             Metrics(**metrics, shard_digests=invalid)
+
+
+def test_pool_only_selects_the_model_slot_polled_by_the_node():
+    dual = _node("dual", 4096, latency=1)
+    dual.metrics["qwen_cpu"] = True
+    gpu = _node("gpu", 4096, latency=80)
+
+    # Even though both flags are reported, this claim protocol polls CPU.
+    assert not can_host(dual, "qwen2.5:3b")
+    assert can_host(dual, "qwen2.5:1.5b")
+    assert plan_from_nodes([dual], "qwen2.5:3b") is None
+    assert plan_from_nodes([dual, gpu], "qwen2.5:3b")["nodes"] == [gpu]
+    assert plan_from_nodes([dual, gpu], "qwen2.5:1.5b")["nodes"] == [dual]
+
+
+def test_pool_shards_exclude_unreachable_slots_and_other_advertised_models():
+    dual = _node("dual", 2200, latency=1)
+    dual.metrics["qwen_cpu"] = True
+    gpu_a = _node("gpu-a", 2200, latency=20)
+    gpu_b = _node("gpu-b", 2200, latency=30)
+    assert plan_from_nodes([dual, gpu_a], "qwen2.5:3b") is None
+    planned = plan_from_nodes([dual, gpu_a, gpu_b], "qwen2.5:3b")
+    assert planned["mode"] == "sharded"
+    assert planned["nodes"] == [gpu_a, gpu_b]
+
+    for cpu in (dual, gpu_a):
+        cpu.metrics["qwen_cpu"] = True
+        cpu.metrics["shard_digests"]["qwen2.5:1.5b"] = "sha256:" + "c" * 64
+    planned = plan_from_nodes([dual, gpu_a, gpu_b], "qwen2.5:1.5b")
+    assert planned["mode"] == "sharded"
+    assert planned["nodes"] == [dual, gpu_a]
+
+    # Custom installed models can be listed elsewhere, but have no slot
+    # in this Qwen-only broker. Do not promise that this pool can run them.
+    custom = _node("custom", 8192, qwen=False)
+    custom.metrics["models"] = [{"id": "custom/model"}]
+    assert not can_host(custom, "custom/model")
+    assert plan_from_nodes([custom], "custom/model") is None

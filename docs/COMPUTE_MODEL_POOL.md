@@ -10,8 +10,13 @@ If no single node has enough measured resources, the coordinator assigns
 contiguous layer shards of that same model to consented nodes that report
 the model, a shard runtime, and the same valid per-model GGUF manifest digest.
 Membership prefers lower ping within a compatible group. Nodes with old
-agents or missing digest reports cannot join a distributed plan; ordinary
-single-node routing is unchanged. Combined
+agents or missing digest reports cannot join a distributed plan. Both
+single-node and sharded plans count only the reported Qwen model whose
+slot the current claim API polls (CPU takes precedence when both flags
+are reported). A custom model listing alone does not establish a runnable
+slot in this Qwen-only pool. Planning and shard dispatch use the same
+capability predicate; this does not add multi-model polling or confirm a
+live inference. Combined
 capacity is the sum of measured spare RAM after each owner's RAM ceiling.
 Missing measurements count as zero. The pool is used only when that
 measured sum meets the model RAM need and the assigned layers fit each
