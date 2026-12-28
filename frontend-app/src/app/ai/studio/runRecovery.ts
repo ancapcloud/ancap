@@ -42,6 +42,8 @@ export function isRejectedBeforeEnqueue(status: number, detail: unknown): boolea
   }
   if (status !== 409) return false;
   return detail === "Publish a version before running" ||
+    detail === "Model offer unavailable or expired. Refresh verification or change the step." ||
+    detail === "Third-party offers are available for draft comparison only" ||
     detail === "Workflow version changed; refresh and confirm again" ||
     (!!detail && typeof detail === "object" &&
       (detail as {message?:unknown}).message === "Maximum cost below current quote");

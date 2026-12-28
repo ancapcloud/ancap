@@ -34,6 +34,9 @@ describe("Studio lost submission recovery", () => {
     expect(isRejectedBeforeEnqueue(429, {code:"RATE_LIMITED"})).toBe(false);
     expect(isRejectedBeforeEnqueue(503, rate)).toBe(false);
     expect(isRejectedBeforeEnqueue(422, "Unrecognized error")).toBe(false);
+    expect(isRejectedBeforeEnqueue(409, "Model offer unavailable or expired. Refresh verification or change the step.")).toBe(true);
+    expect(isRejectedBeforeEnqueue(409, "Third-party offers are available for draft comparison only")).toBe(true);
+    expect(isRejectedBeforeEnqueue(503, "Model offer unavailable or expired. Refresh verification or change the step.")).toBe(false);
     expect(isRejectedBeforeEnqueue(409, "Idempotency key conflict")).toBe(false);
     expect(isRejectedBeforeEnqueue(500, "Maximum cost below current quote")).toBe(false);
     expect(isRejectedBeforeEnqueue(404, "Run not found")).toBe(false);
