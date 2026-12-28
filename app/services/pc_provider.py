@@ -123,6 +123,39 @@ def agent_key(node):
     return Worker(node.id, node.owner_id, CPU_MODEL if cpu else MODEL).key
 
 
+def _shard_slot(node, payload):
+    """Match the pinned job against this node's reported shard capability."""
+    from app.services.compute_model_shard import valid_model_digest
+
+    if not isinstance(payload, dict) or payload.get("ancap") != "shard":
+        return None
+    model, digest, phase = (
+        payload.get("model"), payload.get("model_digest"), payload.get("phase"),
+    )
+    if not isinstance(model, str) or model not in MODELS or not valid_model_digest(digest):
+        return None
+    metrics = getattr(node, "metrics", None) or {}
+    if metrics.get("shard") is not True or metrics.get(MODELS[model]) is not True:
+        return None
+    key = Worker(node.id, node.owner_id, model).key
+    # The current claim API polls only its preferred model slot. Do not send
+    # a pinned model to another slot, nor activate a second model implicitly.
+    if key != agent_key(node):
+        return None
+    if phase == "finish":
+        # Cleanup may still release the old run after a digest change. It
+        # carries no input or activation and the worker checks the run binding.
+        if any(field in payload for field in ("prompt", "activation", "token")):
+            return None
+    elif phase in ("prefill", "decode"):
+        digests = metrics.get("shard_digests")
+        if not isinstance(digests, dict) or digests.get(model) != digest:
+            return None
+    else:
+        return None
+    return key
+
+
 def _encode_job(raw, context, kind):
     # The server chooses the kind; authenticate it with the request context.
     # A customer's ordinary prompt must never become a worker control job.
@@ -188,6 +221,9 @@ async def take(node):
                 if decoded is None:
                     return None
                 if decoded["kind"] == "shard":
+                    # A queued job may outlive the heartbeat used to plan it.
+                    if _shard_slot(node, decoded["job"]) != key:
+                        return None
                     return {"id": job, "kind": "shard", "job": decoded["job"], "prompt": decoded["prompt"]}
                 return {"id": job, "prompt": decoded["prompt"]}
     return None
@@ -220,12 +256,12 @@ async def exchange(node, payload, *, timeout=50):
     """Send one shard hop to a node and wait for its activation or token."""
     import json
 
-    if not isinstance(payload, dict) or payload.get("ancap") != "shard":
+    key = _shard_slot(node, payload)
+    if key is None:
         return None
     raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
     if not 0 < len(raw) <= 8_000_000:
         return None
-    key = agent_key(node)
     job = str(uuid4())
     context = f"{key}:{job}"
     result = None
