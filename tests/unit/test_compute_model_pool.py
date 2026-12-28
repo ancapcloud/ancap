@@ -192,3 +192,60 @@ def test_pool_shards_exclude_unreachable_slots_and_other_advertised_models():
     custom.metrics["models"] = [{"id": "custom/model"}]
     assert not can_host(custom, "custom/model")
     assert plan_from_nodes([custom], "custom/model") is None
+
+
+def test_pool_reorders_small_node_into_middle_instead_of_rejecting_fit():
+    # 36 layers × 86 MB plus the two 256 MB endpoint allowances.
+    fast = _node("fast", 1728, latency=1)  # 1600 spare; 15 endpoint layers
+    mid = _node("mid", 2128, latency=2)    # 2000 spare; 20 endpoint layers
+    slow = _node("slow", 428, latency=3)   # 300 spare; no endpoint layer fits
+    plan = plan_from_nodes([slow, mid, fast], "qwen2.5:3b")
+    assert plan is not None
+    assert plan["mode"] == "sharded"
+    assert [n.id for n in plan["nodes"]] == ["fast", "slow", "mid"]
+    shards = plan["shards"]
+    assert shards[0]["layer_start"] == 0
+    assert shards[-1]["layer_end"] == 36
+    assert all(a["layer_end"] == b["layer_start"] for a, b in zip(shards, shards[1:]))
+    assert all(0 < s["need_ram_mb"] <= s["spare_ram_mb"] for s in shards)
+
+
+def test_pool_needs_two_nodes_with_endpoint_capacity_even_with_enough_total_ram():
+    # A single endpoint-capable node cannot be both first and last.
+    nodes = [_node("big", 2128, latency=1)] + [
+        _node(f"small-{i}", 428, latency=i + 2) for i in range(7)
+    ]
+    assert sum(spare_ram_mb(n) for n in nodes) >= 3072 + 512
+    assert plan_from_nodes(nodes, "qwen2.5:3b") is None
+
+
+def test_layer_assignment_matches_exhaustive_endpoint_capacity_oracle():
+    from itertools import permutations, product
+
+    # Include insufficient, interior-only, minimum endpoint, and larger nodes.
+    for spares in product((0, 86, 342, 1600, 2000), repeat=3):
+        nodes = list(enumerate(spares))
+        feasible = False
+        for count in (2, 3):
+            for order in permutations(nodes, count):
+                caps = [
+                    max(0, (spare - (256 if i in (0, count - 1) else 0)) // 86)
+                    for i, (_, spare) in enumerate(order)
+                ]
+                if min(caps) >= 1 and sum(caps) >= 36:
+                    feasible = True
+        shards = assign_layers(nodes, "qwen2.5:3b", 3072, lambda node: node[1])
+        assert (shards is not None) == feasible, spares
+        if shards:
+            cursor = 0
+            seen = set()
+            for item in shards:
+                assert item["node"][0] not in seen
+                seen.add(item["node"][0])
+                assert item["layer_start"] == cursor < item["layer_end"]
+                expected = 86 * (item["layer_end"] - cursor)
+                if cursor == 0 or item["layer_end"] == 36:
+                    expected += 256
+                assert item["need_ram_mb"] == expected <= item["node"][1]
+                cursor = item["layer_end"]
+            assert cursor == 36
