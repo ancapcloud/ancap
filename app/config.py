@@ -561,6 +561,12 @@ class Settings(BaseSettings):
     # Guest and signed-in answers reset each UTC day. Both paths share these caps.
     home_chat_guest_limit: int = 1000
     home_chat_signed_in_daily_limit: int = 1000
+    business_pilot_org: str = ""
+    business_imap_host: str = ""
+    business_imap_user: str = ""
+    business_imap_password: str = ""
+    business_telegram_token: str = ""
+    business_telegram_chat: str = ""
     business_ollama_model: str = ""
     ollama_base_url: str = "http://localhost:11434"
     llm_timeout_seconds: int = 45

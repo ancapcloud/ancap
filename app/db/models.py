@@ -2534,8 +2534,22 @@ class WebhookEventType(str, enum.Enum):
     user_registered = "user.registered"
 
 
+class BusinessPlan(Base):
+    __tablename__ = "business_plans"
+    org_id = Column(UUID(as_uuid=False), ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    state = Column(String(16), nullable=False)
+    version = Column(Integer, nullable=False)
+    mailbox = Column(String(64))
+    cursor_uid = Column(BigInteger)
+    imported = Column(Integer, nullable=False)
+    notice_key = Column(String(128))
+
+
 class BusinessInquiry(Base):
     __tablename__ = "business_inquiries"
+    __table_args__ = (UniqueConstraint("org_id", "appointment", name="uq_business_slot"),)
+    appointment = Column(DateTime(timezone=True))
 
     id = Column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
     org_id = Column(UUID(as_uuid=False), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)

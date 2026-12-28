@@ -1,11 +1,16 @@
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CommittedDbSession, require_auth
 from app.db.models import BusinessInquiry as Record
 from app.schemas.business_inbox import Approval, InboxFilter, Inquiry, InquiryInput, Revision
+from app.schemas.business_inbox import Appointment, PlanAction, PlanStatus
+from app.services.business_inbox import berlin_slot
+from app.services.business_plan import change_plan, plan_status
 from app.services.business_inbox import check_access, inbox_query, revise, suggest
 
 
@@ -50,6 +55,25 @@ async def analyze(org: UUID, key: UUID, data: Revision, session: CommittedDbSess
 async def search(org: UUID, filters: InboxFilter, session: CommittedDbSession):
     # Keep search terms out of URL logs. Row 51 signals a following page.
     return (await session.scalars(inbox_query(str(org), filters))).all()
+
+
+@router.get("/plan", response_model=PlanStatus)
+async def status(org: UUID, session: CommittedDbSession):
+    return await plan_status(session, str(org))
+
+
+@router.post("/plan", response_model=PlanStatus)
+async def plan(org: UUID, data: PlanAction, session: CommittedDbSession, user: str = Depends(require_auth)):
+    return await change_plan(session, str(org), user, data)
+
+
+@router.post("/{key}/appointment", response_model=Inquiry)
+async def schedule(org: UUID, key: UUID, data: Appointment, session: CommittedDbSession):
+    slot = berlin_slot(data.slot, datetime.now(UTC))
+    try:
+        return await revise(session, str(org), str(key), data.version, appointment=slot)
+    except IntegrityError:
+        raise HTTPException(409, "Termin bereits belegt") from None
 
 
 @router.post("/{key}/draft", response_model=Inquiry)

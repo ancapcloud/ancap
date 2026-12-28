@@ -33,6 +33,7 @@ from app.jobs.leaderboard_recompute_tick import leaderboard_recompute_tick
 from app.jobs.mobile_acp_indexer_tick import mobile_acp_indexer_tick
 from app.jobs.notifications_fanout_tick import notifications_fanout_tick
 from app.jobs.referral_rewards_tick import referral_rewards_tick
+from app.jobs.business_pilot import business_tick
 from app.jobs.subscriptions_tick import subscriptions_tick
 from app.jobs.reputation_tick import reputation_tick
 from app.jobs.staking_rewards_tick import staking_rewards_tick
@@ -579,6 +580,7 @@ async def _run_all_jobs(session: DbSession) -> dict:
         "reputation_recomputed": rep_result["recomputed"],
         "growth_referrals": growth_referrals,
         "growth_notifications": growth_notifications,
+        "business": await business_tick(),
         "subscriptions": subscriptions_summary,
         "workflow_operations": workflow_operations,
         "growth_leaderboards": growth_leaderboards,

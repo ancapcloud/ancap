@@ -1,5 +1,6 @@
 "use client";
 
+import { BusinessPlan } from "./BusinessPlan";
 import { Dictation } from "./Dictation";
 import { MailImport } from "./MailImport";
 import Link from "next/link";
@@ -9,6 +10,7 @@ import { apiFetch } from "@/lib/api";
 
 type Company = { id: string; name: string; user_role: string };
 type Inquiry = {
+  appointment: string | null;
   id: string; version: number; message: string; draft: string; created_at: string;
   approved_by: string | null;
   analysis: null | { category: string; urgency: string; summary: string; missing: string };
@@ -16,6 +18,10 @@ type Inquiry = {
 const input = "w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900";
 const button = "rounded-xl bg-teal-800 px-4 py-2 font-semibold text-white disabled:opacity-50";
 const panel = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
+
+const berlin = (slot: string) => new Date(slot).toLocaleString("de-DE", {
+  timeZone: "Europe/Berlin", dateStyle: "medium", timeStyle: "short",
+});
 
 export default function BusinessInbox() {
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -40,6 +46,7 @@ export default function BusinessInbox() {
         </select></label>}
       </div>
       <p className="my-4">{notice} <Link href="/organizations" className="underline">Unternehmen verwalten</Link></p>
+      {org && <BusinessPlan key={"plan-" + org} org={org} owner={companies.find(c => c.id === org)?.user_role === "owner"} />}
       {org && <Queue key={org} org={org} />}
     </main>
   </div>;
@@ -85,7 +92,7 @@ function Queue({ org }: { org: string }) {
     setQuery(search); setState(filter); setTerm(search);
     setBusy(true); setError(""); setRows([]); choose(); setOffset(next);
   }
-  async function act(action: "create" | "approve" | "analyze" | "delete" | "draft") {
+  async function act(action: "create" | "approve" | "analyze" | "delete" | "draft" | "appointment", slot?: string | null) {
     if (busy || (action !== "create" && !row)) return;
     if (action === "create" && !leave()) return;
     if (action === "delete" && !window.confirm("Anfrage endgültig löschen?")) return;
@@ -102,7 +109,7 @@ function Queue({ org }: { org: string }) {
       const create = action === "create";
       const item: Inquiry = await apiFetch(create ? path : path + "/" + row?.id + "/" + action, {
         method: "POST",
-        body: JSON.stringify(create ? { message } : { version: row?.version, ...(["approve", "draft"].includes(action) ? { draft } : {}) }),
+        body: JSON.stringify(create ? { message } : { version: row?.version, slot, ...(["approve", "draft"].includes(action) ? { draft } : {}) }),
       });
       if (create) { setMessage(""); setRows([item, ...rows].slice(0, 51)); }
       else if (query || state !== "all") {
@@ -113,7 +120,8 @@ function Queue({ org }: { org: string }) {
       } else setRows(rows.map(r => r.id === item.id ? item : r));
       choose(item);
     } catch {
-      setError(action === "analyze" ? "KI nicht verfügbar oder Anfrage geändert. Bitte neu laden oder manuell antworten."
+      setError(action === "appointment" ? "Termin nicht bestätigt. Bitte Belegung, Datum und aktuellen Stand prüfen."
+        : action === "analyze" ? "KI nicht verfügbar oder Anfrage geändert. Bitte neu laden oder manuell antworten."
         : "Änderung fehlgeschlagen. Bitte die Seite neu laden und den Stand prüfen.");
     } finally { setBusy(false); }
   }
@@ -138,6 +146,8 @@ function Queue({ org }: { org: string }) {
             <select className={input} aria-label="Status" value={state} onChange={e => move(0, term.trim(), e.target.value)}>
               <option value="all">Alle Anfragen</option><option value="new">Neu</option>
               <option value="urgent">Dringend · offen</option><option value="draft">Entwurf</option>
+              <option value="overdue">Über 24 Stunden ohne Freigabe</option>
+              <option value="calendar">Kalender · kommende Termine</option>
               <option value="approved">Freigegeben</option>
             </select>
             <button className={button}>Suchen</button>
@@ -148,6 +158,7 @@ function Queue({ org }: { org: string }) {
             className="block w-full rounded-lg border-b p-3 text-left aria-pressed:bg-teal-50">
             <span className="text-sm text-teal-800">{new Date(r.created_at).toLocaleDateString("de-DE")} · {r.approved_by ? "Freigegeben" : r.draft ? "Entwurf" : "Neu"}</span>
             {!r.approved_by && r.analysis?.urgency === "Dringend" && <strong className="ml-2 text-red-800">Dringend</strong>}
+            {r.appointment && <strong className="block text-sm">Termin · {berlin(r.appointment)}</strong>}
             <span className="block truncate">{r.message}</span>
           </button>)}
           {offset > 0 && <button className="p-2" onClick={() => move(offset - 50)}>Zurück</button>}
@@ -159,6 +170,24 @@ function Queue({ org }: { org: string }) {
           <div className="flex justify-between"><h2 className="font-semibold">Nachricht</h2>
             <button className="text-red-800" onClick={() => act("delete")}>Löschen</button></div>
           <p className="whitespace-pre-wrap">{row.message}</p>
+          <details key={row.id + row.version} className="rounded-lg bg-slate-50 p-3">
+            <summary className="cursor-pointer font-semibold">{row.appointment ? berlin(row.appointment) + " · Berlin" : "Termin eintragen"}</summary>
+            <p className="my-2 text-sm">Eine Stunde · Berliner Zeit · innerhalb der nächsten 366 Tage. Keine Einladung an Kunden.</p>
+            <form className="flex flex-wrap gap-2" onSubmit={e => {
+              e.preventDefault();
+              const values = new FormData(e.currentTarget);
+              void act("appointment", values.get("day") + "T" + values.get("hour"));
+            }}>
+              <input aria-label="Datum" name="day" type="date" required className="rounded border p-2" />
+              <select aria-label="Uhrzeit" name="hour" className="rounded border p-2">
+                {Array.from({ length: 13 }, (_, i) => <option key={i}>{String(i + 7).padStart(2, "0")}:00</option>)}
+              </select>
+              <button className={button} disabled={dirty}>Termin speichern</button>
+              {row.appointment && <button type="button" className="text-red-800" disabled={dirty}
+                onClick={() => { if (window.confirm("Termin löschen?")) void act("appointment", null); }}>Termin löschen</button>}
+            </form>
+            {dirty && <p>Bitte zuerst den Entwurf speichern.</p>}
+          </details>
           <p className="text-sm text-slate-600">Die KI erhält den Nachrichtentext auf dem eingerichteten Ollama-Server. Bitte alle Angaben prüfen.</p>
           <button className={button} onClick={() => act("analyze")}>Mit KI analysieren</button>
           {row.analysis && <div className="space-y-2 rounded-xl bg-teal-50 p-4">
