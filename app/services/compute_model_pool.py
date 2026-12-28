@@ -23,7 +23,6 @@ from app.services.compute_consent import accepted_owner_ids
 from app.services.compute_dijkstra import delay_of, load_of, mark_assigned
 from app.services.compute_health_reserve import is_reserved, optional_allowed
 from app.services.compute_model_shard import activation_shape, assign_layers, layer_count, shard_job, valid_model_digest
-from app.services.compute_models import known
 from app.services.compute_owner import accepts_new_jobs, consume_job_slot
 
 WINDOW = timedelta(seconds=90)
@@ -66,15 +65,10 @@ def spare_ram_mb(node) -> int:
 
 
 def reports_model(node, model: str | None) -> bool:
-    metrics = getattr(node, "metrics", None) or {}
-    if not model:
-        return False
+    """Only count capability that this pool can actually dispatch."""
     from app.services import pc_provider
 
-    flag = pc_provider.MODELS.get(model)
-    if flag:
-        return bool(metrics.get(flag))
-    return known(metrics, model)
+    return pc_provider.polls_model(node, model)
 
 
 def reported_digest(node, model: str | None) -> str | None:

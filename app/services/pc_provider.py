@@ -118,9 +118,24 @@ async def generate(worker, model, prompt):
         return None
 
 
-def agent_key(node):
+def agent_model(node):
     cpu = (getattr(node, "metrics", None) or {}).get("qwen_cpu")
-    return Worker(node.id, node.owner_id, CPU_MODEL if cpu else MODEL).key
+    return CPU_MODEL if cpu else MODEL
+
+
+def agent_key(node):
+    return Worker(node.id, node.owner_id, agent_model(node)).key
+
+
+def polls_model(node, model):
+    """Whether the reported model has the slot this claim API polls."""
+    metrics = getattr(node, "metrics", None) or {}
+    return (
+        isinstance(model, str)
+        and model in MODELS
+        and metrics.get(MODELS[model]) is True
+        and model == agent_model(node)
+    )
 
 
 def _shard_slot(node, payload):
@@ -135,13 +150,12 @@ def _shard_slot(node, payload):
     if not isinstance(model, str) or model not in MODELS or not valid_model_digest(digest):
         return None
     metrics = getattr(node, "metrics", None) or {}
-    if metrics.get("shard") is not True or metrics.get(MODELS[model]) is not True:
+    # The current claim API polls only its preferred model slot. Use the
+    # same capability predicate as the pool planner, without activating
+    # another model implicitly.
+    if metrics.get("shard") is not True or not polls_model(node, model):
         return None
     key = Worker(node.id, node.owner_id, model).key
-    # The current claim API polls only its preferred model slot. Do not send
-    # a pinned model to another slot, nor activate a second model implicitly.
-    if key != agent_key(node):
-        return None
     if phase == "finish":
         # Cleanup may still release the old run after a digest change. It
         # carries no input or activation and the worker checks the run binding.
