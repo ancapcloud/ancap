@@ -130,6 +130,7 @@ export function HomePage() {
             >
               {c.browse} →
             </Link>
+            <Link className={s.secondary} href="/quests">Quest Launch · 49 € →</Link>
           </div>
 
           <p className={s.note}>

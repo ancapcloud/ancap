@@ -1,0 +1,26 @@
+.page {
+  max-width: 880px;
+  margin: auto;
+  padding: clamp(18px, 5vw, 56px);
+  color: #e9f4ff;
+  background: radial-gradient(ellipse at top right, #13435a, transparent 48%), #081526;
+  border-radius: 22px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.page header {display:flex; align-items:center; justify-content:space-between; gap:12px}
+.page a {color:#75eed2; font-weight:650; text-decoration:underline; text-underline-offset:4px}
+.page h1 {font-size:clamp(2rem,6vw,4rem); line-height:1.04; letter-spacing:-.045em; margin:52px 0 18px; font-weight:700}
+.page h2 {font-size:1.35rem; font-weight:650; margin:20px 0 12px}
+.page p {color:#c4d6eb; margin:14px 0}
+.page section {margin:28px 0; padding:clamp(14px,4vw,32px); background:#10233b; border:1px solid #335571; border-radius:18px}
+.page section h2:first-child {margin-top:0}
+.page article {border-top:1px solid #335571; padding:20px 0}
+.page button {background:#78f3ce; color:#062334; font-weight:650; border-radius:12px; padding:12px 17px; margin:6px 6px 6px 0; cursor:pointer}
+.page button:hover {background:#b3ffe9}
+.page button:disabled {opacity:.55; cursor:default}
+.page textarea,.page select,.page input {display:block; background:#081526; color:white; padding:14px; border:1px solid #476781; border-radius:10px; width:100%; margin:12px 0}
+.page textarea {min-height:110px}
+.page ol {list-style:decimal; padding-left:24px}
+.page li {padding:8px 0}
+.page li::marker {color:#78f3ce}
