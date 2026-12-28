@@ -249,3 +249,49 @@ def test_layer_assignment_matches_exhaustive_endpoint_capacity_oracle():
                 assert item["need_ram_mb"] == expected <= item["node"][1]
                 cursor = item["layer_end"]
             assert cursor == 36
+
+
+def test_pool_can_find_capacity_beyond_first_eight_ping_ranked_nodes():
+    fast = [_node(f"fast-{i}", 428, latency=i + 1) for i in range(8)]
+    a = _node("capacity-a", 1728, latency=20)
+    b = _node("capacity-b", 2128, latency=30)
+    assert plan_from_nodes(fast, "qwen2.5:3b") is None
+    plan = plan_from_nodes(fast + [a, b], "qwen2.5:3b")
+    assert plan is not None
+    assert plan["mode"] == "sharded"
+    assert a in plan["nodes"] and b in plan["nodes"]
+    assert len(plan["nodes"]) <= 8
+    assert plan["shards"][0]["layer_start"] == 0
+    assert plan["shards"][-1]["layer_end"] == 36
+    assert all(s["need_ram_mb"] <= s["spare_ram_mb"] for s in plan["shards"])
+    assert plan["combined_ram_mb"] == sum(spare_ram_mb(n) for n in plan["nodes"])
+
+
+def test_capacity_fallback_keeps_existing_ping_plan_in_other_digest_group():
+    fast = [_node(f"fast-{i}", 428, latency=i + 1) for i in range(8)]
+    a = _node("capacity-a", 1728, latency=20)
+    b = _node("capacity-b", 2128, latency=30)
+    digest = "sha256:" + "b" * 64
+    c = _node("other-c", 2200, latency=40, digest=digest)
+    d = _node("other-d", 2200, latency=50, digest=digest)
+    plan = plan_from_nodes(fast + [a, b, c, d], "qwen2.5:3b")
+    assert plan["model_digest"] == digest
+    assert plan["nodes"] == [c, d]
+
+
+def test_capacity_fallback_does_not_mix_digests_or_include_paused_nodes():
+    fast = [_node(f"fast-{i}", 428, latency=i + 1) for i in range(8)]
+    a = _node("capacity-a", 1728, latency=20)
+    b = _node("capacity-b", 2128, latency=30, digest="sha256:" + "b" * 64)
+    assert plan_from_nodes(fast + [a, b], "qwen2.5:3b") is None
+    b.metrics["shard_digests"]["qwen2.5:3b"] = a.metrics["shard_digests"]["qwen2.5:3b"]
+    b.paused = True
+    assert plan_from_nodes(fast + [a, b], "qwen2.5:3b") is None
+
+
+def test_capacity_fallback_does_not_expand_eight_shard_limit():
+    # 500 MB per node holds five interior or two endpoint layers.
+    # Eight nodes hold at most 34 layers; nine would fit but are not allowed.
+    nodes = [_node(f"n-{i}", 628, latency=i + 1) for i in range(9)]
+    assert sum(spare_ram_mb(n) for n in nodes) > 3072 + 512
+    assert plan_from_nodes(nodes, "qwen2.5:3b") is None
