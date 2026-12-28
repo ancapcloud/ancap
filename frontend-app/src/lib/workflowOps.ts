@@ -42,6 +42,39 @@ export function validateWorkflowPlan(plan: unknown): void {
     throw new Error("Invalid workflow plan fields");
 }
 
+// Portable export of the current editor (not a saved or published revision).
+// Explicit allow-list: no project ID, provider/delivery/model bindings, run
+// records, schedule or payment fields. User-authored input text is preserved.
+export function portableDraftPlan(draft: {
+  name: string;
+  steps: { slug: string; inputs: Record<string, unknown> }[];
+  inputs: Record<string, unknown>;
+  coin_ids: string[];
+  require_review: boolean;
+  test_cases: { name: string; required_text: string[] }[];
+}) {
+  const plan = {
+    format: "ancap-workflow-plan/v1",
+    definition: {
+      name: draft.name,
+      project_id: "",
+      steps: draft.steps.map(step => ({slug: step.slug, inputs: step.inputs})),
+      inputs: draft.inputs,
+      coin_ids: draft.coin_ids,
+      require_review: draft.require_review,
+      connection_ids: [],
+      provider_connection_id: null,
+      test_cases: draft.test_cases,
+    },
+    note: "Unsaved editor draft. Select a project and reconnect credentials on import. User-authored input text may contain private information.",
+  };
+  validateWorkflowPlan(plan);
+  // Match exactly the importer and downloadWorkflowJson's pretty JSON format.
+  if (new TextEncoder().encode(JSON.stringify(plan, null, 2)).length > 200000)
+    throw new Error("Plan exceeds limit");
+  return plan;
+}
+
 export function parseWorkflowCsv(raw: string): Record<string, string>[] {
   if (new TextEncoder().encode(raw).length > 64000)
     throw new Error("CSV exceeds 64 KB");

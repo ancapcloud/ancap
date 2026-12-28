@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 const owner = "11111111-1111-4111-8111-111111111111";
 const project = { id: "22222222-2222-4222-8222-222222222222", owner_user_id: owner, members: {}, name: "Agency", context: { text: "Brand evidence" }, retention_days: 30 };
@@ -128,10 +129,35 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   await page.getByRole("button", {name:"Remove", exact:true}).first().click();
   await expect(model(1)).toHaveValue(offerId);
   await expect(page.getByText(/Provider share · 13.50 ACP/)).toHaveCount(0);
+  await page.getByLabel("Automation name").fill("Unsaved Agency draft");
+  const draftDownloadPromise=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Download editor draft",exact:true}).click();
+  const draftDownload=await draftDownloadPromise;
+  expect(draftDownload.suggestedFilename()).toBe("ancap-workflow-draft.json");
+  const rawDraft=await readFile((await draftDownload.path())!,"utf8");
+  const portable=JSON.parse(rawDraft);
+  expect(portable).toMatchObject({format:"ancap-workflow-plan/v1",definition:{
+    name:"Unsaved Agency draft",project_id:"",steps:[{slug:"token-listing-pack",inputs:{audience:"Founders"}}],
+    inputs:{custom_field:"Keep me",language:"de",task_description:"Review context"},
+    connection_ids:[],provider_connection_id:null,test_cases:definition.test_cases,
+  }});
+  expect(portable.definition.steps[0]).not.toHaveProperty("model_offer_id");
+  expect(rawDraft).not.toContain(offerId);
+  expect(rawDraft).not.toContain(project.id);
+  expect(rawDraft).not.toContain("Brand evidence");
+  expect(writes).toEqual([]);
+  expect(exports).toEqual(["1"]);
+  await page.getByLabel("Import workflow plan",{exact:true}).setInputFiles({
+    name:"ancap-workflow-draft.json",mimeType:"application/json",buffer:Buffer.from(rawDraft),
+  });
+  await expect(page.getByLabel("Automation name")).toHaveValue("Unsaved Agency draft");
+  await expect(model(1)).toHaveValue("");
+  await model(1).selectOption(offerId);
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);
   const saved = writes[0] as typeof definition;
+  expect(saved.name).toBe("Unsaved Agency draft");
   expect(saved.steps[0]).toHaveProperty("model_offer_id", offerId);
   expect(saved.steps[0].inputs.audience).toBe("Founders");
   expect(saved.inputs.custom_field).toBe("Keep me");

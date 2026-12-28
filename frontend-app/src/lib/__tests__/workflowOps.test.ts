@@ -3,6 +3,7 @@ import {
   parseWorkflowCsv,
   quoteWorkflowPlan,
   validateWorkflowPlan,
+  portableDraftPlan,
 } from "../workflowOps";
 
 describe("workflow operations inputs", () => {
@@ -30,6 +31,34 @@ describe("workflow operations inputs", () => {
           definition: bad,
         }),
       ).toThrow();
+  });
+  it("exports the unsaved editor in the same import format without bindings or run data", () => {
+    const draft = {
+      name: "Draft",
+      project_id: "private-project",
+      steps: [{slug:"token-listing-pack", inputs:{audience:"Founders"}, model_offer_id:"model-binding"}],
+      inputs: {task_description:"Unsaved task", language:"de", custom:"Keep this"},
+      coin_ids: ["bitcoin"], require_review: false,
+      connection_ids: ["delivery-binding"], provider_connection_id:"provider-binding",
+      test_cases: [{name:"Test",required_text:["first, exact phrase"]}],
+      monthly_budget_acp:"500", context:"not exported", credential:"not exported", run:{id:"not exported"},
+    };
+    const plan=portableDraftPlan(draft);
+    expect(plan.definition).toEqual({
+      name:"Draft",project_id:"",steps:[{slug:"token-listing-pack",inputs:{audience:"Founders"}}],
+      inputs:draft.inputs,coin_ids:["bitcoin"],require_review:false,
+      connection_ids:[],provider_connection_id:null,test_cases:draft.test_cases,
+    });
+    expect(() => validateWorkflowPlan(JSON.parse(JSON.stringify(plan)))).not.toThrow();
+    expect(JSON.stringify(plan)).not.toMatch(/private-project|model-binding|delivery-binding|provider-binding|not exported|monthly_budget_acp/);
+    expect(draft.steps[0].model_offer_id).toBe("model-binding");
+  });
+  it("rejects a draft that cannot be reimported, including UTF-8 byte limit", () => {
+    const draft = {name:"Draft",steps:[{slug:"token-listing-pack",inputs:{}}],
+      inputs:{},coin_ids:[],require_review:true,test_cases:[]};
+    expect(() => portableDraftPlan({...draft,name:" "})).toThrow();
+    expect(() => portableDraftPlan({...draft,steps:[]})).toThrow();
+    expect(() => portableDraftPlan({...draft,inputs:{text:"界".repeat(70000)}})).toThrow("Plan exceeds limit");
   });
   it("parses quoted commas, newline cells, BOM and escaped quotes", () => {
     expect(
