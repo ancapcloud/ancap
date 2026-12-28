@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareClaims } from "./claimComparison";
+import { compareClaims, claimPrompt, claimComparisonReport } from "./claimComparison";
 const fields = ["change_percent", "delivery_date"];
 const sources = ["A", "B"];
 const make = (value: string | null, ids = value === null ? [] : ["A", "B"]) => JSON.stringify([
@@ -60,5 +60,29 @@ describe("local claim comparison", () => {
   it("handles JSON-looking content without confusing text with a property", () => {
     const text = 'literal "value": "quoted" { ["source"] }';
     expect(compareClaims(fields,sources,[make(text),make(text)])).toMatchObject({ok:true,rows:[{status:"agreement"},{status:"unknown"}]});
+  });
+});
+
+describe("common prompt and local review report",()=>{
+  it("uses the exact requested field and source IDs without asserting facts",()=>{
+    const prompt=claimPrompt(fields,sources);
+    expect(prompt).toContain(JSON.stringify(fields));
+    expect(prompt).toContain(JSON.stringify(sources));
+    expect(prompt).toContain(JSON.stringify(fields.map(field=>({field,value:null,sources:[]}))));
+    expect(prompt).toContain("source material I provide separately");
+    expect(claimPrompt(["x","x"],sources)).toBeNull();
+    expect(claimPrompt(["x"],["A","A"])).toBeNull();
+    expect(claimPrompt(["x"],["bad instruction"])).toBeNull();
+    expect(claimPrompt(["x\n"],sources)).toBeNull();
+  });
+  it("exports only normalized candidate-indexed claims and honest counts",()=>{
+    const report=claimComparisonReport(fields,sources,[good,make("200",["B","A"]),good]);
+    expect(report).toMatchObject({schema:"ancap.local-claim-comparison.v1",scope:"structural_agreement_only",candidates:3,
+      counts:{agreement:0,unknown:1,conflict:1},
+      rows:[{field:fields[0],status:"conflict",answers:[{candidate:1,value:"20",source_ids:["A","B"]},{candidate:2,value:"200",source_ids:["A","B"]},{candidate:3,value:"20",source_ids:["A","B"]}]},
+        {field:fields[1],status:"unknown"}]});
+    expect(report?.limitations.join(" ")).toContain("not verified model identity");
+    expect(claimComparisonReport(fields,sources,[good,"bad"])).toBeNull();
+    expect(claimComparisonReport(fields,sources,[good,good])?.counts).toEqual({agreement:1,unknown:1,conflict:0});
   });
 });

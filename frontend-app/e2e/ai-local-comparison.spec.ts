@@ -18,6 +18,8 @@ test("local comparison detects conflicts without a provider call or checkout", a
   await tool.locator("summary").click();
   await tool.getByLabel("Required fields (comma-separated)").fill("price,delivery");
   await tool.getByLabel("Known source IDs (comma-separated)").fill("A,B");
+  await expect(tool.getByLabel("Shared model prompt (English)")).toHaveValue(/Required fields: \["price","delivery"\]/);
+  await expect(tool.getByLabel("Shared model prompt (English)")).toHaveValue(/Allowed source IDs: \["A","B"\]/);
   const answer = (value: string) => JSON.stringify([{field:"price",value,sources:["A","B"]},{field:"delivery",value:null,sources:[]}]);
   await tool.getByLabel("Answer 1 (JSON)").fill(answer("20"));
   await tool.getByLabel("Answer 2 (JSON)").fill(answer("200"));
@@ -26,7 +28,16 @@ test("local comparison detects conflicts without a provider call or checkout", a
   await tool.getByRole("button",{name:"Check locally"}).click();
   await expect(tool.getByText("price · Conflict — needs review")).toBeVisible();
   await expect(tool.getByText("delivery · All unknown")).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent("download"),tool.getByRole("button",{name:"Download comparison JSON"}).click()]);
+  expect(download.suggestedFilename()).toBe("ancap-local-comparison-v1.json");
+  const stream=await download.createReadStream();
+  const chunks:Buffer[]=[];
+  for await (const chunk of stream!)chunks.push(Buffer.from(chunk));
+  const report=JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  expect(report).toMatchObject({schema:"ancap.local-claim-comparison.v1",candidates:3,counts:{agreement:0,unknown:1,conflict:1},
+    rows:[{field:"price",status:"conflict",answers:[{candidate:1,value:"20"},{candidate:2,value:"200"},{candidate:3,value:"20"}]}, {field:"delivery",status:"unknown"}]});
   await tool.getByLabel("Answer 2 (JSON)").fill("not JSON");
+  await expect(tool.getByRole("button",{name:"Download comparison JSON"})).toHaveCount(0);
   await expect(tool.getByText("price · Conflict — needs review")).toHaveCount(0);
   await tool.getByRole("button",{name:"Check locally"}).click();
   await expect(tool.getByRole("alert")).toContainText("Answer 2: Answer is not strict JSON.");
@@ -36,5 +47,6 @@ test("local comparison detects conflicts without a provider call or checkout", a
   await tool.getByRole("button",{name:"Clear"}).click();
   await expect(tool.getByLabel("Answer 1 (JSON)")).toHaveValue("");
   await expect(tool.getByRole("status")).toHaveCount(0);
+  await expect(tool.getByLabel("Shared model prompt (English)")).toHaveCount(0);
   expect(calls).toEqual([]);
 });
