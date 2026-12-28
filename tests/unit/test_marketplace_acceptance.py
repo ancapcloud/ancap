@@ -141,6 +141,55 @@ class MarketplaceAcceptanceTests(unittest.TestCase):
         self.assertEqual(oversize["issues"], [{"code": "answer_too_large"}])
         self.assertIsNone(oversize["answer_sha256"])
 
+    def test_report_compares_full_and_partial_independent_candidates(self):
+        independent = {
+            "shop-before": shop(12, 20), "shop-after": shop(9, -10),
+            "creator-before": creator("checklist"), "creator-after": creator("webinar"),
+            "developer-before": developer("v2", "removed"),
+            "developer-after": developer("v3", "available"),
+            "web3-before": web3(), "web3-after": web3(True),
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            first, second = Path(folder) / "private-first", Path(folder) / "private-second"
+            first.mkdir()
+            second.mkdir()
+            for case, raw in independent.items():
+                (first / f"{case}.json").write_bytes(raw)
+            (second / "shop-before.json").write_bytes(independent["shop-before"])
+            (second / "shop-after.json").write_bytes(independent["shop-before"])
+            (second / "creator-before.json").mkdir()  # unreadable as an answer file
+            (second / "developer-before.json").write_bytes(b"not-json-private")
+            (second / "web3-before.json").write_bytes(b"x" * (suite.MAX_ANSWER_BYTES + 1))
+            report = suite.report_candidates([str(first), str(second)])
+            self.assertEqual(list(report["prompt_sha256"]), list(independent))
+            for case in independent:
+                self.assertEqual(report["prompt_sha256"][case], hashlib.sha256(suite.prompt(case).encode()).hexdigest())
+            a, b = report["candidates"]
+            self.assertTrue(a["passed"])
+            self.assertEqual(a["counts"], {"passed": 8, "failed": 0, "missing": 0, "unreadable": 0})
+            self.assertEqual(set(a["pairs"].values()), {"passed"})
+            self.assertEqual(b["counts"], {"passed": 1, "failed": 3, "missing": 3, "unreadable": 1})
+            self.assertEqual(b["pairs"], {"shop": "failed", "creator": "incomplete",
+                                        "developer": "incomplete", "web3": "incomplete"})
+            self.assertFalse(report["complete"])
+            self.assertFalse(report["passed"])
+            self.assertIsNone(b["cases"]["creator-before"]["result"])
+            self.assertIsNone(b["cases"]["web3-before"]["result"]["answer_sha256"])
+            self.assertEqual(b["cases"]["shop-after"]["result"],
+                             suite.score("shop-after", independent["shop-before"]))
+            serialized = json.dumps(report)
+            self.assertNotIn(str(first), serialized)
+            self.assertNotIn(str(second), serialized)
+            self.assertNotIn("not-json-private", serialized)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(suite.main(["report", str(first)]), 0)
+                self.assertEqual(suite.main(["report", str(first), str(second)]), 2)
+                (first / "shop-after.json").write_bytes(independent["shop-before"])
+                self.assertEqual(suite.main(["report", str(first)]), 1)
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as excessive:
+                suite.main(["report"] + [str(first)] * 6)
+            self.assertEqual(excessive.exception.code, 2)
+
     def test_cli_pair_and_rejected_file(self):
         with tempfile.TemporaryDirectory() as folder:
             first, second = Path(folder) / "first.json", Path(folder) / "second.json"
