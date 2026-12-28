@@ -193,27 +193,41 @@ def plan_from_nodes(nodes, model: str, operation: str = "qwen") -> dict | None:
     for node in sorted(nodes, key=select_key):
         if contributes(node, model):
             groups.setdefault(reported_digest(node, model), []).append(node)
-    for digest, holders in groups.items():
-        usable = []
-        combined = 0
-        for node in holders[:MAX_POOL]:
-            usable.append(node)
-            combined += spare_ram_mb(node)
-            if combined >= need and len(usable) >= 2:
-                shards = assign_layers(usable, model, need, spare_ram_mb)
-                if shards:
-                    return {
-                        "mode": "sharded",
-                        "model": model,
-                        "model_digest": digest,
-                        "need_ram_mb": need,
-                        "combined_ram_mb": sum(item["spare_ram_mb"] for item in shards),
-                        "nodes": [item["node"] for item in shards],
-                        "shards": shards,
-                        "prefer_ping": True,
-                        "invented_capacity": False,
-                        "layers": layer_count(model),
-                    }
+    # Keep every previously feasible ping-first plan ahead of the capacity
+    # fallback, including plans in another compatible digest group. If the
+    # first eight nodes cannot fit, use the eight largest measured spares in
+    # that same group, then restore their ping order for layer placement.
+    # Uniform per-layer and endpoint costs make feasibility monotone in RAM:
+    # those eight dominate any other eight-node subset in capacity.
+    for capacity_fallback in (False, True):
+        for digest, holders in groups.items():
+            if capacity_fallback:
+                if len(holders) <= MAX_POOL:
+                    continue
+                candidates = sorted(holders, key=spare_ram_mb, reverse=True)[:MAX_POOL]
+                candidates.sort(key=select_key)
+            else:
+                candidates = holders[:MAX_POOL]
+            usable = []
+            combined = 0
+            for node in candidates:
+                usable.append(node)
+                combined += spare_ram_mb(node)
+                if combined >= need and len(usable) >= 2:
+                    shards = assign_layers(usable, model, need, spare_ram_mb)
+                    if shards:
+                        return {
+                            "mode": "sharded",
+                            "model": model,
+                            "model_digest": digest,
+                            "need_ram_mb": need,
+                            "combined_ram_mb": sum(item["spare_ram_mb"] for item in shards),
+                            "nodes": [item["node"] for item in shards],
+                            "shards": shards,
+                            "prefer_ping": True,
+                            "invented_capacity": False,
+                            "layers": layer_count(model),
+                        }
     return None
 
 

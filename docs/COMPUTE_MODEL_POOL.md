@@ -26,7 +26,12 @@ available ping-ordered plan first; if that ordering cannot fit, a smaller
 node can hold interior layers while an endpoint-capable node holds the
 terminal layers. Both endpoints must fit, and each contiguous range is
 checked against that node's measured spare RAM. Capacity is not invented.
-This improves the estimated placement, not measured inference throughput.
+If no compatible digest group has a feasible plan within its first eight
+ping-ranked nodes, the coordinator also tries the eight largest measured
+spares within each group (then orders those candidates by ping). This does
+not increase the eight-shard cap, mix identities, or bypass eligibility.
+An existing feasible ping-first plan still takes priority. This improves
+estimated placement, not measured inference throughput.
 
 Each shard node runs only its layers and keeps a run-local KV cache. The
 node maps the local GGUF and keeps assigned weights packed, so a shard
