@@ -8,7 +8,13 @@ preference. A full CPU host must have the model's estimated RAM need
 available after deducting the owner's configured spare-RAM reserve (or
 the existing default). A raw free-memory reading alone is insufficient.
 The existing GPU admission rule is unchanged; it is not a VRAM sizing
-guarantee.
+guarantee. Before publishing a listing's direct prompt, the invocation
+path checks the exact registered owner/node, current heartbeat, owner
+limits, model capability, active node consent and optional reserve
+policy. If unavailable, it skips the direct broker wait and uses the
+existing consented-pool path; a valid direct response and the existing
+failure fallback are unchanged. This preflight is not a reservation and
+the worker claim still checks the current state.
 
 If no single node has enough measured resources, the coordinator assigns
 contiguous layer shards of that same model to consented nodes that report

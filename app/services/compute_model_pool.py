@@ -142,6 +142,26 @@ def contributes(node, model: str | None) -> bool:
     return spare_ram_mb(node) > 0
 
 
+async def direct_host_available(session, worker, model: str) -> bool:
+    """Check a listing's exact owner-bound node before publishing a prompt."""
+    if worker.model != model:
+        return False
+    node = await session.get(Node, str(worker.node))
+    if (
+        node is None
+        or str(node.owner_id) != str(worker.owner)
+        or not _fresh(node, now())
+        or not accepts_new_jobs(node)
+        or not can_host(node, model)
+    ):
+        return False
+    if str(node.owner_id) not in await accepted_owner_ids(session):
+        return False
+    # Match the provider claim's optional reserve policy. A later claim
+    # still rechecks availability, since this is only a preflight.
+    return await optional_allowed(session) and not is_reserved(node)
+
+
 async def eligible_contributors(
     session,
     model: str,
