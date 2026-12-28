@@ -18,6 +18,7 @@ import {
   downloadWorkflowJson,
   parseWorkflowCsv,
   validateWorkflowPlan,
+  portableDraftPlan,
   quoteWorkflowPlan,
   resultSummary,
 } from "@/lib/workflowOps";
@@ -1331,6 +1332,19 @@ export function WorkflowStudio() {
                   >
                     {c.save}
                   </button>
+                  <button
+                    className={button}
+                    type="button"
+                    disabled={busy || !isAuthenticated || !isOwner || data.user_id !== ownerId || !autoName.trim()}
+                    onClick={() => {
+                      setNotice("");
+                      try {
+                        downloadWorkflowJson("ancap-workflow-draft.json", portableDraftPlan(definition()));
+                      } catch (e) {
+                        setNotice(`${c.error}: ${e instanceof Error ? e.message : String(e)}`);
+                      }
+                    }}
+                  >{c.exportDraft}</button>
                   {automation && (
                     <>
                       <select
@@ -1386,6 +1400,7 @@ export function WorkflowStudio() {
                     </>
                   )}
                 </div>
+                <p className="text-xs leading-6 text-[var(--text-muted)]">{c.exportDraftNote}</p>
                 {published && selectedRevision && <VersionComparison published={published} selected={selectedRevision} />}
                 {label(
                   c.loadPlan,
