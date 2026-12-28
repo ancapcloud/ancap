@@ -14,7 +14,12 @@ limits, model capability, active node consent and optional reserve
 policy. If unavailable, it skips the direct broker wait and uses the
 existing consented-pool path; a valid direct response and the existing
 failure fallback are unchanged. This preflight is not a reservation and
-the worker claim still checks the current state.
+the worker claim still checks the current state. Optional admission now
+requires the target node to be online and consented in the same reserve
+snapshot, not merely a sufficient reserve elsewhere. A provider need
+not itself have a reserve benchmark; inactive consent (including old
+terms), stale or paused nodes cannot claim optional work. Existing
+reserve sizing and completed-job settlement are unchanged.
 
 If no single node has enough measured resources, the coordinator assigns
 contiguous layer shards of that same model to consented nodes that report
