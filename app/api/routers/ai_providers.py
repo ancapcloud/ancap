@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 
 from app.api.deps import (
     CommittedDbSession,
@@ -366,6 +366,9 @@ async def catalog(
     limit: int = Query(25, ge=1, le=100),
     runtime: Literal["all", "hosted", "local"] = "all",
     sort: Literal["price", "latency", "freshness"] = "price",
+    q: str | None = Query(None, min_length=1, max_length=80, pattern=r"^[^\x00-\x1f\x7f]+$"),
 ):
     response.headers["Cache-Control"] = "no-store"
-    return await providers.catalog(session, offset, limit, runtime=runtime, sort=sort)
+    if q is not None and not q.strip():
+        raise HTTPException(422, "Model name filter must not be blank")
+    return await providers.catalog(session, offset, limit, runtime=runtime, sort=sort, model_query=q.strip() if q is not None else None)
