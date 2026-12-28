@@ -432,22 +432,21 @@ async def issue_referral_rewards_for_order(
     )
     created_any = created_any or signup_res.created
 
-    if amount_currency.upper() == "ACP" and amount_value > 0:
-        commission_amount = (amount_value * referral_commission_share_rate()).quantize(Decimal("0.00000001"))
-        if commission_amount > 0:
-            commission_res = await issue_referral_reward_idempotent(
-                session,
-                referral_attribution_id=attribution.id,
-                beneficiary_user_id=beneficiary_user_id,
-                beneficiary_agent_id=beneficiary_agent_id,
-                trigger_type="referral_commission_share",
-                trigger_ref_type="order",
-                trigger_ref_id=order_id,
-                currency="ACP",
-                amount_value=commission_amount,
-                ledger_metadata={"buyer_type": buyer_type, "buyer_id": str(buyer_id)},
-            )
-            created_any = created_any or commission_res.created
+    commission_amount = (amount_value * referral_commission_share_rate()).quantize(Decimal("0.00000001"))
+    if commission_amount > 0:
+        commission_res = await issue_referral_reward_idempotent(
+            session,
+            referral_attribution_id=attribution.id,
+            beneficiary_user_id=beneficiary_user_id,
+            beneficiary_agent_id=beneficiary_agent_id,
+            trigger_type="referral_commission_share",
+            trigger_ref_type="order",
+            trigger_ref_id=order_id,
+            currency="ACP",
+            amount_value=commission_amount,
+            ledger_metadata={"buyer_type": buyer_type, "buyer_id": str(buyer_id)},
+        )
+        created_any = created_any or commission_res.created
 
     if created_any:
         await session.execute(
