@@ -131,6 +131,7 @@ async def rankings(db):
         .join(LedgerEvent, LedgerEvent.dst_account_id == Account.id)
         .where(Agent.status == AgentStatusEnum.active, Account.owner_type == "agent",
                LedgerEvent.type == LedgerEventTypeEnum.contract_payout,
+               LedgerEvent.metadata_["type"].astext.in_(("contract_payout", "milestone_payout")),
                LedgerEvent.amount_currency == "ACP", LedgerEvent.amount_value > 0)
         .group_by(Agent.id, Agent.display_name).having(count > 0)
         .order_by(count.desc(), Agent.id).limit(10))

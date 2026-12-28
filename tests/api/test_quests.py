@@ -78,3 +78,32 @@ def test_sponsored_cap_and_report_limit():
         snapshot(row, datetime.now(UTC))
     assert row.due is None and len(row.reports) == 20
     assert row.reports[-1]["pending"] == 100
+
+
+def test_ranking_excludes_escrow_refunds(client):
+    import asyncio
+    import os
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from app.db.models import Account, Agent, LedgerEvent, LedgerEventTypeEnum
+    from app.services.quests import rankings
+
+    async def verify():
+        engine = create_async_engine(os.environ["DATABASE_URL"])
+        try:
+            async with AsyncSession(engine) as db:
+                agent = Agent(display_name="ranking-" + str(uuid4()), roles=[])
+                db.add(agent)
+                await db.flush()
+                account = Account(owner_type="agent", owner_id=agent.id)
+                db.add(account)
+                await db.flush()
+                for kind in ("contract_refund", "contract_payout", "milestone_payout"):
+                    db.add(LedgerEvent(type=LedgerEventTypeEnum.contract_payout, amount_currency="ACP",
+                                       amount_value=Decimal(10), dst_account_id=account.id,
+                                       metadata_={"type": kind, "contract_id": str(uuid4())}))
+                await db.flush()
+                assert {"agent": agent.display_name, "contracts": 2} in await rankings(db)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(verify())
