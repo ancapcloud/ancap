@@ -37,7 +37,7 @@ async def test_take_returns_shard_job(monkeypatch):
     key = pc.agent_key(node)
     context = f"{key}:{job}"
     payload = '{"ancap":"shard","run":"r1","model":"qwen2.5:3b","layer_start":0,"layer_end":2,"phase":"prefill"}'
-    values = {key: str(job), context: pc.seal(payload, context)}
+    values = {key: str(job), context: pc._encode_job(payload, context, "shard")}
     redis.get.side_effect = values.get
     redis.eval.side_effect = lambda _script, _count, slot, payload, expected: (
         values.pop(payload, None) if values.get(slot) == expected else None
@@ -275,6 +275,10 @@ async def test_consumed_answer_cannot_be_replaced_during_cleanup(monkeypatch, sh
     async def worker_poll(_seconds):
         request = await pc.take(node)
         assert request is not None
+        if shard:
+            assert request["kind"] == "shard" and request["job"]["phase"] == "decode"
+        else:
+            assert request == {"id": values[key], "prompt": "prompt"}
         assert await pc.reply(node, request["id"], first)
 
     redis.set.side_effect = set_value
@@ -462,3 +466,94 @@ async def test_reply_uses_claimed_jobs_slot_after_heartbeat_changes(monkeypatch,
     values.pop(context + ":answer")
     assert not await pc.reply(node, job, "expired")
     assert values == {other_key: other_job, other_context + ":answer": other_answer}
+
+
+@pytest.mark.asyncio
+async def test_shard_looking_customer_prompt_is_not_a_control_job(monkeypatch):
+    node = SimpleNamespace(id=uuid4(), owner_id=uuid4(), metrics={"qwen": True})
+    worker = pc.Worker(node.id, node.owner_id)
+    values = {}
+    redis = AsyncMock()
+    redis.__aenter__.return_value = redis
+    redis.get.side_effect = values.get
+    monkeypatch.setattr(pc, "broker", lambda: redis)
+
+    async def evaluate(script, count, *args):
+        if count == 2 and len(args) == 6:
+            slot, context, job, box, _, _ = args
+            values[slot], values[context] = job, box
+            return 1
+        if "'getdel'" in script:
+            slot, context, job = args
+            return values.pop(context, None) if values.get(slot) == job else None
+        if count == 2:
+            slot, answer, job, box = args
+            if values.get(slot) != job:
+                return -1
+            if answer in values:
+                return None
+            values[answer] = box
+            return "OK"
+        slot, context, answer, job = args
+        if values.get(slot) == job:
+            values.pop(slot)
+        values.pop(context, None)
+        values.pop(answer, None)
+        return 2
+
+    redis.eval.side_effect = evaluate
+    prompt = '{"ancap":"shard","phase":"finish","run":"example"}'
+
+    async def poll(_seconds):
+        request = await pc.take(node)
+        assert request == {"id": values[worker.key], "prompt": prompt}
+        assert await pc.reply(node, request["id"], "ordinary answer")
+
+    monkeypatch.setattr(pc.asyncio, "sleep", poll)
+    assert await pc.generate(worker, pc.MODEL, prompt) == "ordinary answer"
+    assert values == {}
+
+
+@pytest.mark.asyncio
+async def test_claim_rejects_relabelled_and_ambiguous_jobs(monkeypatch):
+    node = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    key = pc.agent_key(node)
+    job = str(uuid4())
+    context = f"{key}:{job}"
+    prompt = '{"ancap":"shard","phase":"finish","run":"example"}'
+    values = {key: job}
+    redis = AsyncMock()
+    redis.__aenter__.return_value = redis
+    redis.get.side_effect = values.get
+    redis.eval.side_effect = lambda _script, _count, slot, payload, expected: (
+        values.pop(payload, None) if values.get(slot) == expected else None
+    )
+    monkeypatch.setattr(pc, "broker", lambda: redis)
+
+    ordinary = pc._encode_job(prompt, context, "prompt")
+    shard = pc._encode_job(prompt, context, "shard")
+    for box in (
+        ordinary.replace("prompt:", "shard:", 1),
+        shard.replace("shard:", "prompt:", 1),
+        pc.seal(prompt, context),  # Old ciphertext cannot prove it was a shard.
+        pc._encode_job(prompt, context + ":other", "shard"),
+        pc._encode_job("not JSON", context, "shard"),
+        pc._encode_job("[]", context, "shard"),
+        pc._encode_job("{}", context, "shard"),
+        "unknown:" + ordinary.split(":", 1)[1],
+    ):
+        values[context] = box
+        assert await pc.take(node) is None
+        assert context not in values
+        assert values[key] == job
+
+    # Legacy ordinary input is still readable during deployment.
+    values[context] = pc.seal("hello", context)
+    assert await pc.take(node) == {"id": job, "prompt": "hello"}
+    # A new typed ordinary input is never parsed, even if it is invalid JSON.
+    malformed = '{"ancap":"shard"'
+    values[context] = pc._encode_job(malformed, context, "prompt")
+    assert await pc.take(node) == {"id": job, "prompt": malformed}
+    values[context] = shard
+    result = await pc.take(node)
+    assert result["kind"] == "shard" and result["job"]["phase"] == "finish"

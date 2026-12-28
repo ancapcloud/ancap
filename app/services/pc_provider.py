@@ -48,13 +48,13 @@ def broker():
     )
 
 
-async def _publish(r, key, job, context, raw, *, lease_ttl, payload_ttl):
+async def _publish(r, key, job, context, raw, *, kind, lease_ttl, payload_ttl):
     # Publish the lease and its encrypted payload together. A worker cannot
     # observe a half-published request, and a busy slot is never overwritten.
     return bool(await r.eval(
         "if redis.call('set',KEYS[1],ARGV[1],'NX','EX',ARGV[3]) then "
         "redis.call('set',KEYS[2],ARGV[2],'EX',ARGV[4]); return 1 end; return 0",
-        2, key, context, job, seal(raw, context), lease_ttl, payload_ttl,
+        2, key, context, job, _encode_job(raw, context, kind), lease_ttl, payload_ttl,
     ))
 
 
@@ -81,7 +81,7 @@ async def generate(worker, model, prompt):
             acquired = None
             try:
                 acquired = await _publish(
-                    r, key, job, context, prompt, lease_ttl=60, payload_ttl=45,
+                    r, key, job, context, prompt, kind="prompt", lease_ttl=60, payload_ttl=45,
                 )
                 if not acquired:
                     return None
@@ -123,14 +123,38 @@ def agent_key(node):
     return Worker(node.id, node.owner_id, CPU_MODEL if cpu else MODEL).key
 
 
-def _decode_job(raw):
-    if isinstance(raw, str) and raw.startswith('{"ancap":"shard"'):
-        import json
+def _encode_job(raw, context, kind):
+    # The server chooses the kind; authenticate it with the request context.
+    # A customer's ordinary prompt must never become a worker control job.
+    return f"{kind}:{seal(raw, f'{context}:{kind}')}"
 
-        payload = json.loads(raw)
-        if payload.get("ancap") == "shard":
+
+def _decode_job(box, context):
+    import json
+
+    kind, separator, ciphertext = box.partition(":")
+    try:
+        if separator:
+            if kind not in ("prompt", "shard"):
+                return None
+            raw = unseal(ciphertext, f"{context}:{kind}")
+        else:
+            # Old in-flight ciphertexts have no authenticated kind. Preserve
+            # ordinary prompts but discard the ambiguous legacy shard prefix.
+            raw = unseal(box, context)
+            if raw.startswith('{"ancap":"shard"'):
+                return None
+            kind = "prompt"
+        if kind == "shard":
+            payload = json.loads(raw)
+            if not isinstance(payload, dict) or payload.get("ancap") != "shard":
+                return None
             return {"kind": "shard", "job": payload, "prompt": raw}
-    return {"kind": "prompt", "prompt": raw}
+        if not 0 < len(raw) <= 2000:
+            return None
+        return {"kind": "prompt", "prompt": raw}
+    except (ValueError, InvalidTag, RecursionError):
+        return None
 
 
 async def busy(node) -> bool:
@@ -160,7 +184,9 @@ async def take(node):
                 2, key, context, job,
             )
             if box:
-                decoded = _decode_job(unseal(box, context))
+                decoded = _decode_job(box, context)
+                if decoded is None:
+                    return None
                 if decoded["kind"] == "shard":
                     return {"id": job, "kind": "shard", "job": decoded["job"], "prompt": decoded["prompt"]}
                 return {"id": job, "prompt": decoded["prompt"]}
@@ -208,7 +234,8 @@ async def exchange(node, payload, *, timeout=50):
             acquired = None
             try:
                 acquired = await _publish(
-                    r, key, job, context, raw, lease_ttl=timeout + 5, payload_ttl=timeout,
+                    r, key, job, context, raw, kind="shard",
+                    lease_ttl=timeout + 5, payload_ttl=timeout,
                 )
                 if not acquired:
                     return None
