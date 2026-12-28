@@ -481,7 +481,7 @@ test("public model search is explicit, global and cleared in restricted scopes",
     return route.fulfill({json:{items:[]}});
   });
   const cards=page.locator("#catalog article h3"),input=page.getByLabel("Public model name",{exact:true}),search=page.getByRole("button",{name:"Search models",exact:true});
-  const scope=page.getByLabel("Data handling for marketplace orders",{exact:true});
+  const scope=page.getByLabel("Data handling for marketplace orders");
   await page.goto("/ai/models");
   await expect(cards).toHaveCount(12);
   await page.getByRole("button",{name:"Next",exact:true}).click();
