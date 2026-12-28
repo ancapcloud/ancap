@@ -29,8 +29,17 @@ function canonicalAmount(value: string): string | null {
 // Only explicit pre-enqueue rejections from the application can release the
 // guard without a GET. A lost/network/5xx/ambiguous response cannot.
 export function isRejectedBeforeEnqueue(status: number, detail: unknown): boolean {
-  if (status === 422) return Array.isArray(detail) && detail.length > 0;
-  if (status === 429) return detail === "Wait for queued work to complete";
+  if (status === 422) return (Array.isArray(detail) && detail.length > 0) ||
+    detail === "Payload exceeds workflow limits" || detail === "Invalid JSON";
+  if (status === 429) {
+    if (detail === "Wait for queued work to complete") return true;
+    if (!detail || typeof detail !== "object") return false;
+    const rate = detail as Record<string, unknown>;
+    return rate.code === "RATE_LIMITED" &&
+      rate.message === "Too many requests. Try again later." &&
+      typeof rate.retry_after_seconds === "number" &&
+      Number.isSafeInteger(rate.retry_after_seconds) && rate.retry_after_seconds > 0;
+  }
   if (status !== 409) return false;
   return detail === "Publish a version before running" ||
     detail === "Workflow version changed; refresh and confirm again" ||

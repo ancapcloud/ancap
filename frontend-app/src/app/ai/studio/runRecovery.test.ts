@@ -24,6 +24,16 @@ describe("Studio lost submission recovery", () => {
     expect(isRejectedBeforeEnqueue(409, {message:"Maximum cost below current quote"})).toBe(true);
     expect(isRejectedBeforeEnqueue(422, [{loc:["body"]}])).toBe(true);
     expect(isRejectedBeforeEnqueue(429, "Wait for queued work to complete")).toBe(true);
+    expect(isRejectedBeforeEnqueue(422, "Payload exceeds workflow limits")).toBe(true);
+    expect(isRejectedBeforeEnqueue(422, "Invalid JSON")).toBe(true);
+    const rate = {code:"RATE_LIMITED",message:"Too many requests. Try again later.",retry_after_seconds:12};
+    expect(isRejectedBeforeEnqueue(429, rate)).toBe(true);
+    expect(isRejectedBeforeEnqueue(429, {...rate,retry_after_seconds:0})).toBe(false);
+    expect(isRejectedBeforeEnqueue(429, {...rate,retry_after_seconds:"12"})).toBe(false);
+    expect(isRejectedBeforeEnqueue(429, {...rate,code:"UNKNOWN"})).toBe(false);
+    expect(isRejectedBeforeEnqueue(429, {code:"RATE_LIMITED"})).toBe(false);
+    expect(isRejectedBeforeEnqueue(503, rate)).toBe(false);
+    expect(isRejectedBeforeEnqueue(422, "Unrecognized error")).toBe(false);
     expect(isRejectedBeforeEnqueue(409, "Idempotency key conflict")).toBe(false);
     expect(isRejectedBeforeEnqueue(500, "Maximum cost below current quote")).toBe(false);
     expect(isRejectedBeforeEnqueue(404, "Run not found")).toBe(false);

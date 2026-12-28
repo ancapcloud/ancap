@@ -436,7 +436,8 @@ for (const kind of ["manual", "batch"] as const) {
       name:"rows.csv",mimeType:"text/csv",buffer:Buffer.from("project_name\nFirst\nSecond"),
     });
     const consent = page.getByLabel(/I authorize ACP spending/);
-    const queue = page.getByRole("button",{name:kind==="batch"?"Batch CSV":"Queue paid run",exact:true});
+    // The file input has the same accessible name and role as the batch action.
+    const queue = page.locator("button").and(page.getByRole("button",{name:kind==="batch"?"Batch CSV":"Queue paid run",exact:true}));
     await consent.check();
     await queue.click();
     const check = page.getByRole("button",{name:"Check submitted run",exact:true});
