@@ -34,7 +34,6 @@ export function MarketBanner({ compact = false }: { compact?: boolean }) {
   const copy = aiMarket[lang];
   const [browse, sell] = actions[lang];
   const Title = compact ? "h2" : "h1";
-  const path = compact ? "/ai/models" : "";
   return (
     <section className="relative isolate my-5 overflow-hidden rounded-3xl border border-white/10 bg-[#09172c] text-left text-white">
       <svg aria-hidden="true" viewBox="0 0 540 320" className="pointer-events-none absolute right-0 top-1/2 -z-10 w-full -translate-y-1/2 opacity-25 md:w-[52%] md:opacity-100">

@@ -16,6 +16,8 @@ from app.config import get_settings
 from app.services.acp_wallet import _run_walletd
 
 from app.db.models import (
+    Account,
+    LedgerEvent,
     Agent,
     ReferralCode,
     ReferralAttribution,
@@ -349,6 +351,28 @@ async def issue_referral_reward_idempotent(
     return ReferralRewardResult(created=True, reward_event_id=str(new_id))
 
 
+async def paid_spend_covered(session, buyer_type, buyer_id):
+    """Conservative after debit: only direct non-promotional deposits fund rewards."""
+    from app.services.free_distribution import FREE_DISTRIBUTION_TYPES
+
+    event = LedgerEvent
+    account = await session.scalar(select(Account.id).where(
+        Account.owner_type == buyer_type, Account.owner_id == str(buyer_id)))
+    if not account:
+        return False
+    paid = sa.and_(event.dst_account_id == account, event.src_account_id.is_(None),
+                   event.type == LedgerEventTypeEnum.deposit,
+                   sa.func.coalesce(event.metadata_["type"].astext, "").notin_(FREE_DISTRIBUTION_TYPES),
+                   event.amount_value > 0)
+    debit = event.src_account_id == account
+    await session.flush()
+    incoming, outgoing = (await session.execute(select(
+        sa.func.sum(sa.case((paid, event.amount_value), else_=0)),
+        sa.func.sum(sa.case((debit, sa.func.abs(event.amount_value)), else_=0))
+    ).where(event.amount_currency == "ACP", sa.or_(paid, debit)))).one()
+    return bool(outgoing and incoming and incoming >= outgoing)
+
+
 async def issue_referral_rewards_for_order(
     session: AsyncSession,
     *,
@@ -360,6 +384,9 @@ async def issue_referral_rewards_for_order(
 ) -> dict[str, str]:
     if buyer_type not in {"user", "agent"}:
         return {"status": "skipped", "reason": "unsupported_buyer_type"}
+
+    if amount_currency != "ACP" or not amount_value.is_finite() or amount_value <= 0:
+        return {"status": "skipped", "reason": "no_paid_spend"}
 
     referred_filter = (
         ReferralAttribution.referred_user_id == buyer_id
@@ -383,6 +410,11 @@ async def issue_referral_rewards_for_order(
     beneficiary_agent_id = code.owner_agent_id
     if beneficiary_user_id is None and beneficiary_agent_id is None:
         return {"status": "skipped", "reason": "invalid_referral_owner"}
+
+    if str(buyer_id) in {str(beneficiary_user_id), str(beneficiary_agent_id)}:
+        return {"status": "skipped", "reason": "self_referral"}
+    if not await paid_spend_covered(session, buyer_type, buyer_id):
+        return {"status": "skipped", "reason": "unverified_funding"}
 
     created_any = False
     trigger_ref_type = "user" if buyer_type == "user" else "agent"

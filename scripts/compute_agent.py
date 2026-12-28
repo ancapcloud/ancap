@@ -453,7 +453,7 @@ def provider_tick(client):
     expire_shard_runs()
     job = client.post("provider/claim").raise_for_status().json()
     if not job:
-        return
+        return None
     with _provider_lock:
         _provider_active += 1
         _provider_generation += 1
