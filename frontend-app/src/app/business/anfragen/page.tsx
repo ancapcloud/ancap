@@ -1,5 +1,6 @@
 "use client";
 
+import { ReviewHistory } from "./ReviewHistory";
 import { BusinessPlan } from "./BusinessPlan";
 import { Dictation } from "./Dictation";
 import { MailImport } from "./MailImport";
@@ -11,6 +12,7 @@ import { apiFetch } from "@/lib/api";
 type Company = { id: string; name: string; user_role: string };
 type Inquiry = {
   appointment: string | null;
+  approved_at: string | null;
   id: string; version: number; message: string; draft: string; created_at: string;
   approved_by: string | null;
   analysis: null | { category: string; urgency: string; summary: string; missing: string };
@@ -60,7 +62,7 @@ function searchInbox(path: string, offset: number, query: string, state: string)
 function Queue({ org }: { org: string }) {
   const path = "/business/" + org + "/inquiries";
   const [rows, setRows] = useState<Inquiry[]>([]);
-  const [selected, setSelected] = useState("");
+  const [row, setRow] = useState<Inquiry>();
   const [message, setMessage] = useState("");
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(true);
@@ -70,12 +72,11 @@ function Queue({ org }: { org: string }) {
   const [term, setTerm] = useState("");
   const [state, setState] = useState("all");
   const [copied, setCopied] = useState("");
-  const row = rows.find(item => item.id === selected);
   const dirty = draft !== (row?.draft ?? "");
   const leave = () => !dirty || window.confirm("Ungespeicherte Änderungen verwerfen?");
   function choose(item?: Inquiry) {
     setCopied("");
-    setSelected(item?.id ?? "");
+    setRow(item);
     setDraft(item?.draft ?? "");
   }
   useEffect(() => {
@@ -92,11 +93,11 @@ function Queue({ org }: { org: string }) {
     setQuery(search); setState(filter); setTerm(search);
     setBusy(true); setError(""); setRows([]); choose(); setOffset(next);
   }
-  async function act(action: "create" | "approve" | "analyze" | "delete" | "draft" | "appointment", slot?: string | null) {
+  async function act(action: "create" | "approve" | "analyze" | "delete" | "draft" | "appointment" | "reopen", value?: string | null) {
     if (busy || (action !== "create" && !row)) return;
     if (action === "create" && !leave()) return;
-    if (action === "delete" && !window.confirm("Anfrage endgültig löschen?")) return;
-    if (action === "analyze" && draft && !window.confirm("Bestehenden Text und Freigabe durch KI-Entwurf ersetzen?")) return;
+    if (action === "delete" && !window.confirm("Anfrage mit Termin und Freigabeverlauf endgültig löschen?")) return;
+    if (action === "analyze" && draft && !window.confirm("Bestehenden Text durch KI-Entwurf ersetzen?")) return;
     setBusy(true); setError("");
     try {
       if (action === "delete" && row) {
@@ -109,13 +110,16 @@ function Queue({ org }: { org: string }) {
       const create = action === "create";
       const item: Inquiry = await apiFetch(create ? path : path + "/" + row?.id + "/" + action, {
         method: "POST",
-        body: JSON.stringify(create ? { message } : { version: row?.version, slot, ...(["approve", "draft"].includes(action) ? { draft } : {}) }),
+        body: JSON.stringify(create ? { message } : { version: row?.version,
+          ...(action === "appointment" ? { slot: value } : {}),
+          ...(action === "reopen" ? { reason: value } : {}),
+          ...(["approve", "draft"].includes(action) ? { draft } : {}) }),
       });
       if (create) { setMessage(""); setRows([item, ...rows].slice(0, 51)); }
       else if (query || state !== "all") {
         const updated = await searchInbox(path, offset, query, state);
         setRows(updated);
-        choose(updated.find(r => r.id === item.id) ?? updated[0]);
+        choose(updated.find(r => r.id === item.id) ?? item);
         return;
       } else setRows(rows.map(r => r.id === item.id ? item : r));
       choose(item);
@@ -154,7 +158,7 @@ function Queue({ org }: { org: string }) {
             <button type="button" className="ml-3 underline" onClick={() => {setTerm(""); move(0, "", "all");}}>Zurücksetzen</button>
           </form>
           {!rows.length && !busy && "Keine Anfragen auf dieser Seite."}
-          {rows.slice(0, 50).map(r => <button key={r.id} aria-pressed={selected === r.id} onClick={() => {if (leave()) choose(r);}}
+          {rows.slice(0, 50).map(r => <button key={r.id} aria-pressed={row?.id === r.id} onClick={() => {if (leave()) choose(r);}}
             className="block w-full rounded-lg border-b p-3 text-left aria-pressed:bg-teal-50">
             <span className="text-sm text-teal-800">{new Date(r.created_at).toLocaleDateString("de-DE")} · {r.approved_by ? "Freigegeben" : r.draft ? "Entwurf" : "Neu"}</span>
             {!r.approved_by && r.analysis?.urgency === "Dringend" && <strong className="ml-2 text-red-800">Dringend</strong>}
@@ -167,6 +171,8 @@ function Queue({ org }: { org: string }) {
       </div>
       <section className={panel + " min-w-0 space-y-4 break-words"}>
         {row ? <>
+          {!rows.slice(0, 50).some(r => r.id === row.id) &&
+            <p role="status">Die bearbeitete Anfrage bleibt geöffnet, liegt aber außerhalb der aktuellen Liste.</p>}
           <div className="flex justify-between"><h2 className="font-semibold">Nachricht</h2>
             <button className="text-red-800" onClick={() => act("delete")}>Löschen</button></div>
           <p className="whitespace-pre-wrap">{row.message}</p>
@@ -189,12 +195,12 @@ function Queue({ org }: { org: string }) {
             {dirty && <p>Bitte zuerst den Entwurf speichern.</p>}
           </details>
           <p className="text-sm text-slate-600">Die KI erhält den Nachrichtentext auf dem eingerichteten Ollama-Server. Bitte alle Angaben prüfen.</p>
-          <button className={button} onClick={() => act("analyze")}>Mit KI analysieren</button>
+          <button className={button} disabled={!!row.approved_by} onClick={() => act("analyze")}>Mit KI analysieren</button>
           {row.analysis && <div className="space-y-2 rounded-xl bg-teal-50 p-4">
             <strong>{row.analysis.category} · {row.analysis.urgency}</strong>
             <p>{row.analysis.summary}</p><p>Offene Fragen: {row.analysis.missing || "Keine"}</p>
           </div>}
-          <label className="block">Antwortentwurf<textarea className={input + " mt-2"} rows={9} maxLength={4000}
+          <label className="block">{row.approved_by ? "Freigegebene Antwort" : "Antwortentwurf"}<textarea readOnly={!!row.approved_by} className={input + " mt-2"} rows={9} maxLength={4000}
             value={draft} onChange={e => setDraft(e.target.value)} /></label>
           <button className="mr-3 underline disabled:opacity-50" disabled={!dirty || !draft.trim()}
             onClick={() => act("draft")}>Entwurf speichern</button>
@@ -205,6 +211,8 @@ function Queue({ org }: { org: string }) {
             catch { setError("Bitte den Text manuell kopieren."); }
           }}>{copied === row.id ? "Kopiert" : "Antwort kopieren"}</button>}
           <p role="status">{row.approved_by && draft === row.draft ? "Freigegeben. " : "Nicht freigegeben. "}Kein E-Mail-Versand.</p>
+          <ReviewHistory key={row.id + ":" + row.version} url={path + "/" + row.id} approvedAt={row.approved_at}
+            reopen={row.approved_by ? reason => void act("reopen", reason) : undefined} />
         </> : "Wählen Sie eine Anfrage aus oder speichern Sie eine neue Nachricht."}
         {busy && <p role="status">Bitte warten …</p>}
       </section>

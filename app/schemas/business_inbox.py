@@ -56,6 +56,22 @@ class Approval(Revision):
     draft: str = Field(min_length=1, max_length=4000)
 
 
+class Reopen(Revision):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class Review(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    version: int
+    draft: str
+    approved_by: UUID
+    approved_at: datetime | None
+    reopened_by: UUID
+    reopened_at: datetime
+    reason: str
+
+
 class Inquiry(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
@@ -65,4 +81,5 @@ class Inquiry(BaseModel):
     analysis: Findings | None
     draft: str
     approved_by: UUID | None
+    approved_at: datetime | None
     version: int
