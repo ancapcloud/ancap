@@ -146,11 +146,16 @@ avoid double-counting. Use synthetic fixtures for CI.
 ### Studio run submission recovery
 
 When a manual or CSV batch run has an ambiguous submission response, the open
-Studio page retains the original request key per authenticated buyer. It blocks
+Studio page retains minimal original submission metadata per authenticated buyer
+in this tab’s session storage before the POST. It blocks
 another manual/batch submission until an owner-scoped, read-only GET confirms
 the exact automation, key, kind, saved revision, row count and ACP cap. A missing
 or failed lookup does not prove a rejection. Explicit pre-enqueue cap/version
 or validation errors can be corrected; no automatic retry is sent. The lookup
-returns minimal submission metadata, never input or output. This is scoped to
-the mounted Studio page, not a cross-tab/reload or account-wide spending lock;
-existing scheduled work and cancellation behavior are unchanged.
+returns minimal submission metadata, never input or output. Reloading this tab
+restores the guard before another paid manual/CSV submission is enabled. No
+CSV contents, prompts, credentials or answers are persisted by this guard.
+Unavailable or malformed session storage blocks these paid submissions.
+The guard is not an account-wide or cross-tab spending lock, and closing the
+tab or clearing browser storage can discard it. Existing scheduled work and
+cancellation behavior are unchanged.

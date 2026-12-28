@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRejectedBeforeEnqueue, matchesStudioRun, type SubmittedStudioRun } from "./runRecovery";
+import { clearStudioRun, isRejectedBeforeEnqueue, matchesStudioRun, persistStudioRun, restoreStudioRun, type SubmittedStudioRun } from "./runRecovery";
 
 const submitted: SubmittedStudioRun = {
   requestId: "request", ownerId: "buyer", automationId: "automation",
@@ -48,5 +48,64 @@ describe("Studio lost submission recovery", () => {
       {...saved,max_cost_acp:""}, {...saved,max_cost_acp:null}, {...saved,state:"expired"},
       {...saved,version:null,rows:0}, {...saved,state:"unknown"}])
       expect(matchesStudioRun(value, submitted)).toBe(false);
+  });
+});
+
+describe("Studio tab-session recovery", () => {
+  const valid = {...submitted, ownerId:"11111111-1111-4111-8111-111111111111",
+    automationId:"22222222-2222-4222-8222-222222222222", requestId:"33333333-3333-4333-8333-333333333333"};
+  const other = "55555555-5555-4555-8555-555555555555";
+  function fixture() {
+    const records = new Map<string,string>();
+    const storage = {
+      getItem: (key:string) => records.get(key) ?? null,
+      setItem: (key:string,value:string) => { records.set(key,value); },
+      removeItem: (key:string) => { records.delete(key); },
+    };
+    return {records,source:()=>storage};
+  }
+  it("restores only the exact buyer metadata and does not replace an unresolved run", () => {
+    const {records,source} = fixture();
+    expect(restoreStudioRun(valid.ownerId,source)).toEqual({status:"empty"});
+    expect(persistStudioRun(valid,source)).toBe(true);
+    expect(restoreStudioRun(valid.ownerId,source)).toEqual({status:"pending",run:valid});
+    expect(restoreStudioRun(other,source)).toEqual({status:"empty"});
+    expect(persistStudioRun({...valid,requestId:other},source)).toBe(false);
+    expect(clearStudioRun({...valid,requestId:other},source)).toBe(false);
+    expect(clearStudioRun({...valid,maxCost:"101"},source)).toBe(false);
+    expect(persistStudioRun({...valid,ownerId:other},source)).toBe(true);
+    expect(clearStudioRun(valid,source)).toBe(true);
+    expect(restoreStudioRun(valid.ownerId,source)).toEqual({status:"empty"});
+    expect(restoreStudioRun(other,source)).toEqual({status:"pending",run:{...valid,ownerId:other}});
+    expect(records.size).toBe(1);
+  });
+  it("fails closed on unavailable, corrupt, foreign, or oversized stored metadata", () => {
+    const {records,source} = fixture();
+    const unavailable = () => { throw new Error("storage denied"); };
+    expect(restoreStudioRun(valid.ownerId,unavailable)).toEqual({status:"blocked"});
+    expect(persistStudioRun(valid,unavailable)).toBe(false);
+    expect(clearStudioRun(valid,unavailable)).toBe(false);
+    expect(persistStudioRun({...valid,extra:"private"} as SubmittedStudioRun,source)).toBe(false);
+    expect(persistStudioRun(valid,source)).toBe(true);
+    const key = [...records.keys()][0];
+    for (const raw of ["{", "x".repeat(1025), JSON.stringify({...valid,ownerId:other}),
+      JSON.stringify({...valid,rows:0}), JSON.stringify({...valid,kind:"manual",rows:2}),
+      JSON.stringify({...valid,extra:"private"})]) {
+      records.set(key,raw);
+      expect(restoreStudioRun(valid.ownerId,source)).toEqual({status:"blocked"});
+      expect(persistStudioRun(valid,source)).toBe(false);
+      expect(clearStudioRun(valid,source)).toBe(false);
+      expect(records.get(key)).toBe(raw);
+    }
+  });
+  it("never reports success when writing or removing metadata is denied", () => {
+    const {source} = fixture();
+    const readOnly = () => ({...source(),setItem:()=>{throw new Error("quota");}});
+    expect(persistStudioRun(valid,readOnly)).toBe(false);
+    expect(restoreStudioRun(valid.ownerId,source)).toEqual({status:"empty"});
+    expect(persistStudioRun(valid,source)).toBe(true);
+    const noRemove = () => ({...source(),removeItem:()=>{throw new Error("denied");}});
+    expect(clearStudioRun(valid,noRemove)).toBe(false);
+    expect(restoreStudioRun(valid.ownerId,source)).toEqual({status:"pending",run:valid});
   });
 });
