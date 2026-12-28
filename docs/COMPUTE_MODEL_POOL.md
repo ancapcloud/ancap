@@ -100,7 +100,15 @@ Before publishing an inference hop and again before dispatching it to a
 claiming node, the broker checks the selected model slot and the node's
 reported shard capability and exact pinned GGUF digest. A changed or
 missing digest or unsupported model is rejected; no prompt or activation
-is delivered by that claim. Data-free finish can still target the old run
+is delivered by that claim. When an authenticated shard is consumed but
+rejected at dispatch, the broker attempts to record an encrypted failure
+on that exact lease with the existing first-answer and expiry rules. The
+waiting coordinator can stop waiting for the rejected hop on its next
+poll, instead of waiting for the full exchange timeout. A stale lease
+or an existing answer is not overwritten; if the failure cannot be
+recorded, the original timeout remains the fallback. Requests that were
+never claimed or could not be authenticated retain their existing handling.
+Data-free finish can still target the old run
 identity after a digest change while the matching shard slot is reported;
 the worker checks its existing run binding. This is a check of reported
 capability, not attestation or proof of a real model on the device. It

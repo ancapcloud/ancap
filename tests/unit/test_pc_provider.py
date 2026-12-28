@@ -599,15 +599,26 @@ async def test_shard_claim_rechecks_current_model_and_digest(monkeypatch):
     redis = AsyncMock()
     redis.__aenter__.return_value = redis
     redis.get.side_effect = values.get
-    redis.eval.side_effect = lambda _script, _count, slot, payload_key, expected: (
-        values.pop(payload_key, None) if values.get(slot) == expected else None
-    )
+    def evaluate(script, count, slot, target, expected, *args):
+        assert count == 2 and slot == key
+        if values.get(slot) != expected:
+            return -1
+        if "'getdel'" in script:
+            return values.pop(target, None)
+        assert target == context + ":answer"
+        if target in values:
+            return None
+        values[target] = args[0]
+        return "OK"
+
+    redis.eval.side_effect = evaluate
     monkeypatch.setattr(pc, "broker", lambda: redis)
 
     # A worker may replace its model file after the scheduler selected it.
     node.metrics["shard_digests"][pc.MODEL] = "sha256:" + "b" * 64
     values[context] = pc._encode_job(json.dumps(payload), context, "shard")
     assert await pc.take(node) is None
+    assert pc.unseal(values[context + ":answer"], context + ":answer") == '{"failed":true}'
 
 
 @pytest.mark.asyncio
@@ -646,13 +657,24 @@ async def test_shard_claim_allows_matching_model_and_cleanup_only(monkeypatch):
         redis = AsyncMock()
         redis.__aenter__.return_value = redis
         redis.get.side_effect = values.get
-        redis.eval.side_effect = lambda _script, _count, slot, payload_key, expected: (
-            values.pop(payload_key, None) if values.get(slot) == expected else None
-        )
+        def evaluate(script, count, slot, target, expected, *args):
+            assert count == 2 and slot == key
+            if values.get(slot) != expected:
+                return -1
+            if "'getdel'" in script:
+                return values.pop(target, None)
+            assert target == context + ":answer"
+            if target in values:
+                return None
+            values[target] = args[0]
+            return "OK"
+
+        redis.eval.side_effect = evaluate
         monkeypatch.setattr(pc, "broker", lambda: redis)
         payload = shard_payload(model=model, phase="prefill", prompt="work")
 
         async def claim(body):
+            values.pop(context + ":answer", None)
             values[context] = pc._encode_job(json.dumps(body), context, "shard")
             return await pc.take(node)
 
@@ -684,3 +706,117 @@ async def test_shard_publication_uses_exact_model_slot(monkeypatch):
         _, _, key, context, job, _, _, _ = redis.eval.await_args.args
         assert key == pc.Worker(node.id, node.owner_id, model).key
         assert context == f"{key}:{job}"
+
+
+@pytest.mark.asyncio
+async def test_rejected_shard_claim_notifies_waiting_exchange(monkeypatch):
+    node = shard_node()
+    key = pc.agent_key(node)
+    values = {}
+    redis = AsyncMock()
+    redis.__aenter__.return_value = redis
+    redis.get.side_effect = values.get
+    monkeypatch.setattr(pc, "broker", lambda: redis)
+    polls = 0
+
+    async def evaluate(script, count, *args):
+        if count == 2 and len(args) == 6:
+            slot, context, job, box, _, _ = args
+            values[slot], values[context] = job, box
+            return 1
+        if "'getdel'" in script:
+            slot, context, job = args
+            return values.pop(context, None) if values.get(slot) == job else None
+        if count == 2:
+            slot, answer, job, box = args
+            assert slot == key and answer == f"{key}:{job}:answer"
+            assert pc.unseal(box, answer) == '{"failed":true}'
+            assert "redis.call('get',KEYS[1])==ARGV[1]" in script
+            assert "redis.call('set',KEYS[2],ARGV[2],'NX','EX',60)" in script
+            if values.get(slot) != job:
+                return -1
+            if answer in values:
+                return None
+            values[answer] = box
+            return "OK"
+        slot, context, answer, job = args
+        assert count == 3
+        if values.get(slot) == job:
+            values.pop(slot)
+        values.pop(context, None)
+        values.pop(answer, None)
+        return 2
+
+    async def poll(_seconds):
+        nonlocal polls
+        polls += 1
+        assert polls == 1, "known claim rejection left the exchange waiting"
+        node.metrics["shard_digests"][pc.MODEL] = "sha256:" + "b" * 64
+        assert await pc.take(node) is None
+
+    redis.eval.side_effect = evaluate
+    monkeypatch.setattr(pc.asyncio, "sleep", poll)
+    assert await pc.exchange(node, shard_payload(phase="prefill", prompt="work")) is None
+    assert polls == 1
+    assert not values
+
+
+@pytest.mark.asyncio
+async def test_rejected_claim_never_overwrites_or_crosses_lease(monkeypatch):
+    import json
+
+    for scenario in ("successor", "existing_answer", "expired", "redis_error"):
+        node = shard_node()
+        key, job, successor = pc.agent_key(node), str(uuid4()), str(uuid4())
+        context = f"{key}:{job}"
+        answer = context + ":answer"
+        other = pc.Worker(node.id, node.owner_id, pc.CPU_MODEL).key
+        first = pc.seal('{"text":"first"}', answer)
+        values = {
+            key: job, other: job,
+            context: pc._encode_job(json.dumps(shard_payload()), context, "shard"),
+        }
+        redis = AsyncMock()
+        redis.__aenter__.return_value = redis
+        redis.get.side_effect = values.get
+        monkeypatch.setattr(pc, "broker", lambda: redis)
+        node.metrics["shard"] = False
+
+        def evaluate(script, count, *args):
+            assert count == 2
+            if "'getdel'" in script:
+                slot, pending, expected = args
+                assert (slot, pending, expected) == (key, context, job)
+                return values.pop(pending)
+            slot, target, expected, box = args
+            assert (slot, target, expected) == (key, answer, job)
+            assert pc.unseal(box, target) == '{"failed":true}'
+            if scenario == "successor":
+                values[key] = successor
+            elif scenario == "expired":
+                values.pop(key)
+            elif scenario == "existing_answer":
+                values[answer] = first
+            else:
+                raise pc.RedisError("lost rejection response")
+            if values.get(slot) != expected:
+                return -1
+            if target in values:
+                return None
+            values[target] = box
+            return "OK"
+
+        redis.eval.side_effect = evaluate
+        assert await pc.take(node) is None
+        assert redis.eval.await_count == 2
+        assert context not in values
+        assert values[other] == job
+        assert f"{other}:{job}:answer" not in values
+        if scenario == "existing_answer":
+            assert values[answer] == first
+        else:
+            assert answer not in values
+        if scenario == "successor":
+            assert values[key] == successor
+        elif scenario == "expired":
+            assert key not in values
