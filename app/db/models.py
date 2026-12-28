@@ -4924,3 +4924,15 @@ class ComputeSpliceAttempt(Base):
             name="ck_compute_splice_attempt_payment",
         ),
     )
+
+class QuestCampaign(Base):
+    __tablename__ = "quest_campaigns"
+    id = Column(UUID(as_uuid=False), primary_key=True)
+    owner = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(16), nullable=False)
+    brief = Column(Text, nullable=False)
+    entries = Column(JSONB, nullable=False)
+    reports = Column(JSONB, nullable=False)
+    state = Column(String(16), nullable=False)
+    due = Column(DateTime(timezone=True), index=True)
+    expires = Column(DateTime(timezone=True))

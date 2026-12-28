@@ -152,7 +152,6 @@ async def test_take_does_not_claim_after_provider_slot_reassigned(monkeypatch):
 async def test_reply_does_not_create_answer_after_provider_slot_reassigned(monkeypatch):
     node = SimpleNamespace(id=uuid4(), owner_id=uuid4())
     key, old, new = pc.agent_key(node), str(uuid4()), str(uuid4())
-    context = f"{key}:{old}:answer"
     values = {key: old}
     redis = AsyncMock()
     redis.__aenter__.return_value = redis
