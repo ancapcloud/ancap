@@ -20,7 +20,13 @@ live inference. Combined
 capacity is the sum of measured spare RAM after each owner's RAM ceiling.
 Missing measurements count as zero. The pool is used only when that
 measured sum meets the model RAM need and the assigned layers fit each
-node. Capacity is not invented.
+node. With at most eight candidates, planning checks endpoint pairs
+and their embedding allowance separately from interior layers. It keeps an
+available ping-ordered plan first; if that ordering cannot fit, a smaller
+node can hold interior layers while an endpoint-capable node holds the
+terminal layers. Both endpoints must fit, and each contiguous range is
+checked against that node's measured spare RAM. Capacity is not invented.
+This improves the estimated placement, not measured inference throughput.
 
 Each shard node runs only its layers and keeps a run-local KV cache. The
 node maps the local GGUF and keeps assigned weights packed, so a shard

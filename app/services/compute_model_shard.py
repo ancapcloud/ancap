@@ -70,63 +70,73 @@ def max_layers_for(spare_mb: int, need_ram_mb: int, layers: int) -> int:
 
 
 def assign_layers(nodes, model: str, need_ram_mb: int, spare_of) -> list[dict] | None:
-    """Give contiguous layers to lower-ping nodes by measured spare RAM."""
+    """Fit contiguous layers, preferring the supplied ping order when feasible.
+
+    The first and last nodes each need embeddings; an interior node does not.
+    With at most eight candidates and uniform per-layer estimates, checking
+    endpoint pairs is sufficient without enumerating layer permutations.
+    """
     layers = layer_count(model)
-    if layers <= 0 or not nodes:
+    if layers < 2 or not nodes or per_layer_ram_mb(need_ram_mb, layers) <= 0:
         return None
-    remaining = layers
-    cursor = 0
-    shards = []
-    for index, node in enumerate(nodes):
-        if remaining <= 0 or len(shards) >= MAX_SHARDS:
-            break
-        spare = int(spare_of(node) or 0)
-        start = cursor
-        tax = embed_ram_mb(model) if start == 0 else 0
-        cap = max_layers_for(max(0, spare - tax), need_ram_mb, layers)
-        if cap <= 0:
-            continue
-        take = min(remaining, cap)
-        later = any(int(spare_of(other) or 0) > 0 for other in nodes[index + 1 :])
-        if take == remaining and later and remaining > 1:
-            take = max(1, remaining - 1)
-        end = start + take
-        if end == layers:
-            tax += embed_ram_mb(model)
-            while take > 1 and spare < shard_ram_need(
-                need_ram_mb, layers, start, start + take, model
-            ):
-                take -= 1
-            end = start + take
-            if take == remaining and later and remaining > 1:
-                take = max(1, remaining - 1)
-                end = start + take
-        need = shard_ram_need(need_ram_mb, layers, start, end, model)
-        if spare < need or take <= 0:
-            continue
-        shards.append(
-            {
-                "node": node,
-                "layer_start": start,
-                "layer_end": end,
-                "need_ram_mb": need,
-                "spare_ram_mb": spare,
-            }
-        )
-        cursor = end
-        remaining -= take
-    if remaining > 0 or len(shards) < 2:
-        return None
-    if shards[-1]["layer_end"] != layers:
-        return None
-    last = shards[-1]
-    last_need = shard_ram_need(
-        need_ram_mb, layers, last["layer_start"], last["layer_end"], model
-    )
-    if last["spare_ram_mb"] < last_need:
-        return None
-    last["need_ram_mb"] = last_need
-    return shards
+    candidates = [(node, int(spare_of(node) or 0)) for node in nodes[:MAX_SHARDS]]
+    tax = embed_ram_mb(model)
+    interior = [max_layers_for(spare, need_ram_mb, layers) for _, spare in candidates]
+    endpoint = [
+        max_layers_for(max(0, spare - tax), need_ram_mb, layers)
+        for _, spare in candidates
+    ]
+
+    def fit(first, last, middle):
+        if not endpoint[first] or not endpoint[last]:
+            return None
+        order = [first, *middle, last]
+        caps = [endpoint[first], *(interior[i] for i in middle), endpoint[last]]
+        if sum(caps) < layers:
+            return None
+
+        cursor = 0
+        shards = []
+        for index, cap in zip(order, caps):
+            # Leave at least one layer for the designated terminal endpoint.
+            reserve = 0 if index == last else 1
+            take = min(cap, layers - cursor - reserve)
+            if take <= 0:
+                continue
+            end = cursor + take
+            node, spare = candidates[index]
+            need = shard_ram_need(need_ram_mb, layers, cursor, end, model)
+            if need > spare:
+                return None
+            shards.append(
+                {
+                    "node": node,
+                    "layer_start": cursor,
+                    "layer_end": end,
+                    "need_ram_mb": need,
+                    "spare_ram_mb": spare,
+                }
+            )
+            cursor = end
+        return shards if cursor == layers and len(shards) >= 2 else None
+
+    # Preserve an available ordered plan before considering a different
+    # execution order. The caller already tries lower-ping candidate prefixes.
+    count = len(candidates)
+    for last in range(1, count):
+        for first in range(last):
+            shards = fit(first, last, list(range(first + 1, last)))
+            if shards:
+                return shards
+    for first in range(count):
+        for last in range(count):
+            if first == last:
+                continue
+            middle = [i for i in range(count) if i not in (first, last)]
+            shards = fit(first, last, middle)
+            if shards:
+                return shards
+    return None
 
 
 def encode_activation(rows: list[list[float]]) -> str:
