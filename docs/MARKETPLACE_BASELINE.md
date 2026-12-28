@@ -69,6 +69,40 @@ incomplete report exits 2. There is no winner or ranking, and no assertion
 that source files actually came from different models. Record model/settings,
 timing, and verified costs separately.
 
+#### Optional offline timing and cost observations
+
+After collecting the eight answers separately, generate a blank observation
+file bound to the exact prompt and answer hashes. This does not run models:
+
+```sh
+python -m scripts.marketplace_acceptance measurement-template ./candidate-a > ./candidate-a/observations.json
+python -m scripts.marketplace_acceptance report --measurements ./candidate-a ./candidate-b
+```
+
+Generate one template per candidate and fill in the observations from your
+own measurements. Set `currency` to `EUR` (cents) or `ACP` (hundredths of
+ACP) for that candidate, and record nonnegative integer `duration_ms`
+(0–86,400,000) and `cost_minor_units` (0–1,000,000,000,000) for each case.
+Leave unknown values `null`; zero is a measured zero, not a placeholder.
+Use a consistent measurement scope (for example end-to-end response time
+and actual cost, including failed attempts for the returned answer). Leave
+currency `null` if no cost is known. Do not copy model prompts, secrets,
+account IDs or raw answers into this file. The template is printed to stdout;
+choose a new output file or preserve existing observations before overwriting.
+
+The explicitly enabled report reads only the fixed `observations.json` in
+each nominated directory (16 KiB maximum). It joins measurements to
+complete in-limit answer hashes and exact prompt hashes. Stale/missing
+hashes, unavailable answers and invalid files contribute no measurements;
+failed but hash-matched answers still contribute observed costs. It reports
+coverage per candidate, known cost subtotal, total only with all eight
+costs, and median duration only with all eight timings. No currency
+conversion, cross-currency sum, winner, or ranking. Exit status 2 also
+indicates incomplete observations when `--measurements` is requested.
+Observations are explicitly operator-supplied and unverified, not provider
+receipts, audited cost, proof of model provenance or an estimate of
+attempts that never yielded an in-limit saved answer.
+
 The creator case checks the factual skeleton of two drafts, not editorial
 quality or actual publication. The Web3 case uses fictional events, not live
 investment information. All records and source IDs are synthetic, so a pass

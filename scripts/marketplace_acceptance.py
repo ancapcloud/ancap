@@ -10,11 +10,17 @@ import argparse
 import hashlib
 import json
 import stat
+import re
+from statistics import median
 from dataclasses import dataclass
 from pathlib import Path
 
 SUITE_VERSION = "marketplace-acceptance-v1"
 MAX_ANSWER_BYTES = 32768
+MEASUREMENT_VERSION = "marketplace-observations-v1"
+MAX_MEASUREMENT_BYTES = 16384
+MAX_DURATION_MS = 86_400_000
+MAX_COST_MINOR = 10**12
 
 
 @dataclass(frozen=True)
@@ -253,6 +259,108 @@ def report_candidates(directories: list[str]) -> dict:
             "candidates": candidates}
 
 
+
+def measurement_template(directory: str) -> dict:
+    """Prepare blank observations bound to explicitly supplied answer files."""
+    report = report_candidates([directory])
+    cases = report["candidates"][0]["cases"]
+    return {"format": MEASUREMENT_VERSION, "suite": SUITE_VERSION, "currency": None,
+            "cases": {case_id: {"prompt_sha256": report["prompt_sha256"][case_id],
+                               "answer_sha256": (cases[case_id]["result"] or {}).get("answer_sha256"),
+                               "duration_ms": None, "cost_minor_units": None}
+                      for case_id in CASES}}
+
+
+def _hash_or_none(value):
+    return value is None or (type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value) is not None)
+
+
+def _bounded_integer_or_none(value, maximum):
+    return value is None or (type(value) is int and 0 <= value <= maximum)
+
+
+def _read_measurements(directory: str) -> tuple[str, dict | None]:
+    # Only this fixed file is read, and only on explicit --measurements.
+    path = Path(directory) / "observations.json"
+    try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            return "unreadable", None
+        with path.open("rb") as file:
+            raw = file.read(MAX_MEASUREMENT_BYTES + 1)
+    except FileNotFoundError:
+        return "missing", None
+    except OSError:
+        return "unreadable", None
+    if len(raw) > MAX_MEASUREMENT_BYTES:
+        return "invalid", None
+    try:
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object,
+                          parse_constant=_reject_constant)
+    except (UnicodeError, ValueError, RecursionError):
+        return "invalid", None
+    if (type(data) is not dict or set(data) != {"format", "suite", "currency", "cases"}
+            or data["format"] != MEASUREMENT_VERSION or data["suite"] != SUITE_VERSION
+            or data["currency"] not in (None, "EUR", "ACP") or type(data["cases"]) is not dict
+            or set(data["cases"]) != set(CASES)):
+        return "invalid", None
+    for item in data["cases"].values():
+        if (type(item) is not dict or set(item) != {"prompt_sha256", "answer_sha256", "duration_ms", "cost_minor_units"}
+                or not _hash_or_none(item["prompt_sha256"]) or not _hash_or_none(item["answer_sha256"])
+                or not _bounded_integer_or_none(item["duration_ms"], MAX_DURATION_MS)
+                or not _bounded_integer_or_none(item["cost_minor_units"], MAX_COST_MINOR)
+                or (data["currency"] is None and item["cost_minor_units"] is not None)):
+            return "invalid", None
+    return "read", data
+
+
+def report_with_measurements(directories: list[str]) -> dict:
+    """Join candidate answers with user-recorded cost/time, not verified billing.
+
+    A stale hash or unavailable full answer never contributes a measurement.
+    Missing values are not zero, and separate currencies are not converted.
+    Even a complete report does not verify how an answer was obtained.
+    """
+    report = report_candidates(directories)
+    report["measurement_format"] = MEASUREMENT_VERSION
+    report["measurement_source"] = "operator_supplied_unverified"
+    for directory, candidate in zip(directories, report["candidates"]):
+        status, data = _read_measurements(directory)
+        measurements = {}
+        durations = []
+        costs = []
+        for case_id, case in candidate["cases"].items():
+            item = data["cases"][case_id] if data is not None else None
+            answer_result = case["result"] or {}
+            answer_hash = answer_result.get("answer_sha256")
+            duration = cost = None
+            if item is None:
+                case_status = "missing"
+            elif (not answer_hash or item["answer_sha256"] is None or item["prompt_sha256"] is None):
+                case_status = "unbound"
+            elif (item["answer_sha256"] != answer_hash or
+                  item["prompt_sha256"] != report["prompt_sha256"][case_id]):
+                case_status = "mismatch"
+            else:
+                case_status = "matched"
+                duration, cost = item["duration_ms"], item["cost_minor_units"]
+                if duration is not None:
+                    durations.append(duration)
+                if cost is not None:
+                    costs.append(cost)
+            measurements[case_id] = {"status": case_status, "duration_ms": duration, "cost_minor_units": cost}
+        complete = len(durations) == len(costs) == len(CASES)
+        candidate["measurements"] = {"file_status": status, "complete": complete,
+            "currency": data["currency"] if data is not None else None,
+            "matched_cases": sum(item["status"] == "matched" for item in measurements.values()),
+            "timed_cases": len(durations), "costed_cases": len(costs),
+            "median_duration_ms": median(durations) if len(durations) == len(CASES) else None,
+            "total_cost_minor_units": sum(costs) if len(costs) == len(CASES) else None,
+            "known_cost_minor_units": sum(costs) if costs else None,
+            "cases": measurements}
+    report["measurements_complete"] = all(candidate["measurements"]["complete"] for candidate in report["candidates"])
+    return report
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -268,6 +376,9 @@ def main(argv: list[str] | None = None) -> int:
     pair.add_argument("after")
     report = sub.add_parser("report", help="compare local candidate answer directories (1–5)")
     report.add_argument("directories", nargs="+")
+    report.add_argument("--measurements", action="store_true", help="read local observations.json and bind measurements to answer hashes")
+    template = sub.add_parser("measurement-template", help="print a blank observations.json bound to current local answer hashes")
+    template.add_argument("directory")
     args = parser.parse_args(argv)
     if args.command == "list":
         print("\n".join(CASES))
@@ -275,12 +386,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "prompt":
         print(prompt(args.case), end="")
         return 0
+    if args.command == "measurement-template":
+        print(json.dumps(measurement_template(args.directory), indent=2))
+        return 0
     if args.command == "report":
         if len(args.directories) > 5:
             parser.error("report accepts at most five candidate directories")
-        result = report_candidates(args.directories)
+        result = (report_with_measurements(args.directories) if args.measurements
+                  else report_candidates(args.directories))
         print(json.dumps(result, indent=2))
-        return 2 if not result["complete"] else 0 if result["passed"] else 1
+        return 2 if not result["complete"] or (args.measurements and not result["measurements_complete"]) else 0 if result["passed"] else 1
     try:
         result = (score(args.case, _read_answer(args.answer)) if args.command == "score"
                   else score_pair(args.audience, _read_answer(args.before), _read_answer(args.after)))
