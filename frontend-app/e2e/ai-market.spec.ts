@@ -460,6 +460,66 @@ test("catalog sorts and filters before paging through all published offers", asy
 });
 
 
+test("compare public offer snapshots across pages without buying or refreshing them", async ({page}) => {
+  await page.setViewportSize({width:375,height:812});
+  let modelPosts=0;
+  let changed=false;
+  await page.route("**/v1/**", route => {
+    const req=route.request(), url=new URL(req.url());
+    if(url.pathname.endsWith("/users/me")) return route.fulfill({status:401,json:{}});
+    if(url.pathname.includes("/ai-models") && req.method()!=="GET") modelPosts++;
+    if(url.pathname.endsWith("/ai-models")) {
+      const offset=Number(url.searchParams.get("offset"));
+      const limit=Number(url.searchParams.get("limit"));
+      const offers=Array.from({length:15},(_,i)=>({
+        ...offer, id:String(i), model:"Comparison model "+i,
+        price_eur:changed && i===0 ? "0.20" : "0.13",
+        per_request:{...offer.per_request,charge_acp:changed && i===0?"20.00":"13.00"},
+        runtime:i===12?"local":"hosted",
+      }));
+      return route.fulfill({json:offers.slice(offset,offset+limit)});
+    }
+    return route.fulfill({json:{items:[]}});
+  });
+  const result=page.locator("#offer-comparison");
+  const snapshots=result.getByTestId("offer-snapshot");
+  const cards=page.locator("#catalog article");
+  const add= (i:number) => cards.nth(i).getByRole("button",{name:"Add to comparison",exact:true});
+  await page.goto("/ai/models");
+  await expect(cards).toHaveCount(12);
+  for(let i=0;i<4;i++) await add(i).click();
+  await expect(snapshots).toHaveCount(4);
+  await page.getByRole("button",{name:"Next",exact:true}).click();
+  await expect(cards).toHaveCount(3);
+  await add(0).click();
+  await expect(snapshots).toHaveCount(5);
+  await expect(snapshots.last()).toContainText("Comparison model 12");
+  await expect(snapshots.last()).toContainText("Local node");
+  await expect(add(1)).toBeDisabled();
+  await expect(result).toContainText("not live prices, checkout quotes or quality scores");
+  await page.getByRole("button",{name:"Previous",exact:true}).click();
+  await expect(cards).toHaveCount(12);
+  changed=true;
+  await page.locator("#catalog").getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect(cards.first()).toContainText("€0.20");
+  await expect(snapshots.first()).toContainText("€0.13");
+  await expect(snapshots.first()).toContainText("13.00 ACP");
+  await cards.first().getByRole("button",{name:"Remove from comparison",exact:true}).click();
+  await expect(snapshots).toHaveCount(4);
+  await add(0).click();
+  await expect(snapshots.last()).toContainText("€0.20");
+  await expect(snapshots.last()).toContainText("20.00 ACP");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await result.getByRole("button",{name:"Clear comparison",exact:true}).click();
+  await expect(snapshots).toHaveCount(0);
+  await add(0).click();
+  await expect(snapshots).toHaveCount(1);
+  await page.reload();
+  await expect(cards).toHaveCount(12);
+  await expect(snapshots).toHaveCount(0);
+  expect(modelPosts).toBe(0);
+});
+
 test("offers stay private until explicit publication and can be removed", async ({page}) => {
   let status = "";
   let allowed = false;
