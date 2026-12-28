@@ -96,6 +96,15 @@ the type label cannot turn it into a control job. Old untyped ordinary
 requests can still be claimed, but ambiguous pre-upgrade shard-looking
 requests are discarded rather than executed; their existing short-lived
 leases expire or are released by the caller. The node-facing API is unchanged.
+Before publishing an inference hop and again before dispatching it to a
+claiming node, the broker checks the selected model slot and the node's
+reported shard capability and exact pinned GGUF digest. A changed or
+missing digest or unsupported model is rejected; no prompt or activation
+is delivered by that claim. Data-free finish can still target the old run
+identity after a digest change while the matching shard slot is reported;
+the worker checks its existing run binding. This is a check of reported
+capability, not attestation or proof of a real model on the device. It
+does not enable multi-model polling or guarantee successful cleanup.
 The serialized worker retains at most one packed model/range cache,
 evicts it before loading a different assignment, and releases it when no
 active run needs another step with those exact weights. Interleaved

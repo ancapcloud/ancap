@@ -7,6 +7,23 @@ import pytest
 from app.services import pc_provider as pc
 
 
+DIGEST = "sha256:" + "a" * 64
+
+
+def shard_node(model=pc.MODEL):
+    return SimpleNamespace(
+        id=uuid4(), owner_id=uuid4(),
+        metrics={pc.MODELS[model]: True, "shard": True, "shard_digests": {model: DIGEST}},
+    )
+
+
+def shard_payload(model=pc.MODEL, phase="decode", **extra):
+    return {
+        "ancap": "shard", "model": model, "model_digest": DIGEST,
+        "phase": phase, **extra,
+    }
+
+
 @pytest.mark.asyncio
 async def test_bound_and_once(monkeypatch):
     node = SimpleNamespace(id=uuid4(), owner_id=uuid4())
@@ -29,14 +46,16 @@ async def test_bound_and_once(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_take_returns_shard_job(monkeypatch):
-    node = SimpleNamespace(id=uuid4(), owner_id=uuid4(), metrics={"qwen": True})
+    import json
+
+    node = shard_node()
     redis = AsyncMock()
     redis.__aenter__.return_value = redis
     monkeypatch.setattr(pc, "broker", lambda: redis)
     job = uuid4()
     key = pc.agent_key(node)
     context = f"{key}:{job}"
-    payload = '{"ancap":"shard","run":"r1","model":"qwen2.5:3b","layer_start":0,"layer_end":2,"phase":"prefill"}'
+    payload = json.dumps(shard_payload(phase="prefill", run="r1", layer_start=0, layer_end=2))
     values = {key: str(job), context: pc._encode_job(payload, context, "shard")}
     redis.get.side_effect = values.get
     redis.eval.side_effect = lambda _script, _count, slot, payload, expected: (
@@ -209,7 +228,7 @@ async def test_reply_accepts_only_first_answer_for_current_provider_slot(monkeyp
 async def test_consumed_answer_cannot_be_replaced_during_cleanup(monkeypatch, shard):
     import json
 
-    node = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    node = shard_node()
     worker = pc.Worker(node.id, node.owner_id)
     key = worker.key
     values = {}
@@ -292,7 +311,7 @@ async def test_consumed_answer_cannot_be_replaced_during_cleanup(monkeypatch, sh
     redis.eval.side_effect = eval_script
     monkeypatch.setattr(pc.asyncio, "sleep", worker_poll)
     if shard:
-        assert await pc.exchange(node, {"ancap": "shard", "phase": "decode"}) == {"text": "first"}
+        assert await pc.exchange(node, shard_payload()) == {"text": "first"}
     else:
         assert await pc.generate(worker, pc.MODEL, "prompt") == "first"
     assert accepted == [False, False]
@@ -335,7 +354,7 @@ async def test_release_preserves_successor_and_clears_only_old_job():
 async def test_acquisition_response_loss_releases_matching_slot(monkeypatch, shard, failure):
     import asyncio
 
-    node = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    node = shard_node()
     worker = pc.Worker(node.id, node.owner_id)
     key = worker.key
     values = {}
@@ -372,7 +391,7 @@ async def test_acquisition_response_loss_releases_matching_slot(monkeypatch, sha
     redis.eval.side_effect = eval_script
     async def request():
         if shard:
-            return await pc.exchange(node, {"ancap": "shard", "phase": "decode"})
+            return await pc.exchange(node, shard_payload())
         return await pc.generate(worker, pc.MODEL, "prompt")
 
     if failure == "cancel":
@@ -387,14 +406,14 @@ async def test_acquisition_response_loss_releases_matching_slot(monkeypatch, sha
 @pytest.mark.asyncio
 @pytest.mark.parametrize("shard", [False, True])
 async def test_busy_slot_does_not_publish_or_release_another_job(monkeypatch, shard):
-    node = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    node = shard_node()
     worker = pc.Worker(node.id, node.owner_id)
     redis = AsyncMock()
     redis.__aenter__.return_value = redis
     redis.eval.return_value = 0
     monkeypatch.setattr(pc, "broker", lambda: redis)
     if shard:
-        assert await pc.exchange(node, {"ancap": "shard", "phase": "decode"}) is None
+        assert await pc.exchange(node, shard_payload()) is None
     else:
         assert await pc.generate(worker, pc.MODEL, "prompt") is None
     redis.eval.assert_awaited_once()
@@ -516,11 +535,13 @@ async def test_shard_looking_customer_prompt_is_not_a_control_job(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_claim_rejects_relabelled_and_ambiguous_jobs(monkeypatch):
-    node = SimpleNamespace(id=uuid4(), owner_id=uuid4())
+    import json
+
+    node = shard_node()
     key = pc.agent_key(node)
     job = str(uuid4())
     context = f"{key}:{job}"
-    prompt = '{"ancap":"shard","phase":"finish","run":"example"}'
+    prompt = json.dumps(shard_payload(phase="finish", run="example"), separators=(",", ":"))
     values = {key: job}
     redis = AsyncMock()
     redis.__aenter__.return_value = redis
@@ -557,3 +578,109 @@ async def test_claim_rejects_relabelled_and_ambiguous_jobs(monkeypatch):
     values[context] = shard
     result = await pc.take(node)
     assert result["kind"] == "shard" and result["job"]["phase"] == "finish"
+
+
+@pytest.mark.asyncio
+async def test_shard_claim_rechecks_current_model_and_digest(monkeypatch):
+    import json
+
+    digest = "sha256:" + "a" * 64
+    node = SimpleNamespace(
+        id=uuid4(), owner_id=uuid4(),
+        metrics={"qwen": True, "shard": True, "shard_digests": {pc.MODEL: digest}},
+    )
+    key, job = pc.agent_key(node), str(uuid4())
+    context = f"{key}:{job}"
+    payload = {
+        "ancap": "shard", "run": "example", "model": pc.MODEL,
+        "phase": "prefill", "model_digest": digest, "prompt": "work",
+    }
+    values = {key: job}
+    redis = AsyncMock()
+    redis.__aenter__.return_value = redis
+    redis.get.side_effect = values.get
+    redis.eval.side_effect = lambda _script, _count, slot, payload_key, expected: (
+        values.pop(payload_key, None) if values.get(slot) == expected else None
+    )
+    monkeypatch.setattr(pc, "broker", lambda: redis)
+
+    # A worker may replace its model file after the scheduler selected it.
+    node.metrics["shard_digests"][pc.MODEL] = "sha256:" + "b" * 64
+    values[context] = pc._encode_job(json.dumps(payload), context, "shard")
+    assert await pc.take(node) is None
+
+
+@pytest.mark.asyncio
+async def test_shard_publication_rejects_incompatible_slots_before_broker(monkeypatch):
+    node = shard_node()
+    broker = AsyncMock()
+    monkeypatch.setattr(pc, "broker", broker)
+    for payload in (
+        shard_payload(model=pc.CPU_MODEL),
+        shard_payload(model="unknown"),
+        shard_payload(model=[]),
+        shard_payload(model_digest="invalid"),
+        shard_payload(model_digest="sha256:" + "b" * 64),
+        shard_payload(phase="unknown"),
+        shard_payload(phase="finish", prompt="not cleanup"),
+    ):
+        assert await pc.exchange(node, payload) is None
+    node.metrics["shard"] = False
+    assert await pc.exchange(node, shard_payload()) is None
+    node.metrics["shard"] = True
+    node.metrics["qwen_cpu"] = True
+    # The preferred slot is CPU. A 3B shard cannot be routed there.
+    assert await pc.exchange(node, shard_payload()) is None
+    broker.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_shard_claim_allows_matching_model_and_cleanup_only(monkeypatch):
+    import json
+
+    for model in (pc.MODEL, pc.CPU_MODEL):
+        node = shard_node(model)
+        key, job = pc.agent_key(node), str(uuid4())
+        context = f"{key}:{job}"
+        values = {key: job}
+        redis = AsyncMock()
+        redis.__aenter__.return_value = redis
+        redis.get.side_effect = values.get
+        redis.eval.side_effect = lambda _script, _count, slot, payload_key, expected: (
+            values.pop(payload_key, None) if values.get(slot) == expected else None
+        )
+        monkeypatch.setattr(pc, "broker", lambda: redis)
+        payload = shard_payload(model=model, phase="prefill", prompt="work")
+
+        async def claim(body):
+            values[context] = pc._encode_job(json.dumps(body), context, "shard")
+            return await pc.take(node)
+
+        assert (await claim(payload))["job"] == payload
+        node.metrics["shard"] = False
+        assert await claim(payload) is None
+        node.metrics["shard"] = True
+        node.metrics["shard_digests"] = {}
+        assert await claim(payload) is None
+        # Changing the model's reported digest cannot pass input, but may
+        # still permit a data-free finish for the worker's old run binding.
+        finish = shard_payload(model=model, phase="finish")
+        assert (await claim(finish))["job"] == finish
+        assert await claim({**finish, "activation": "not cleanup"}) is None
+        other = pc.CPU_MODEL if model == pc.MODEL else pc.MODEL
+        assert await claim({**finish, "model": other}) is None
+
+
+@pytest.mark.asyncio
+async def test_shard_publication_uses_exact_model_slot(monkeypatch):
+    for model in (pc.MODEL, pc.CPU_MODEL):
+        node = shard_node(model)
+        redis = AsyncMock()
+        redis.__aenter__.return_value = redis
+        redis.eval.return_value = 0  # Occupied; no new work is sent.
+        monkeypatch.setattr(pc, "broker", lambda: redis)
+        assert await pc.exchange(node, shard_payload(model=model)) is None
+        redis.eval.assert_awaited_once()
+        _, _, key, context, job, _, _, _ = redis.eval.await_args.args
+        assert key == pc.Worker(node.id, node.owner_id, model).key
+        assert context == f"{key}:{job}"
