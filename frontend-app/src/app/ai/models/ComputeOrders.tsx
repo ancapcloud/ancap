@@ -1,4 +1,6 @@
 "use client";
+import {trackEvent} from "@/lib/analytics";
+import {intent} from "../../network/intent";
 import {models} from "./ComputeTools";
 
 import {useEffect,useState} from "react";
@@ -19,11 +21,22 @@ type Match=Rating & {device?:string;cpu_threads?:number;free_ram_mb?:number;node
 type Order={charge_acp:string;answer?:string;device?:string;deadline:string;id:string;status:string;operation?:string;model?:string|null;counts:Record<string,number>|null};
 const field="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2";
 export function ComputeOrders(){
+  const [preset,setPreset]=useState<ReturnType<typeof intent>>(null);
+  useEffect(()=>{
+    if(location.hash!=="#compute-order")return;
+    const q=new URLSearchParams(location.search);
+    const op=q.get("operation")||"";
+    setPreset(intent(op==="local"?"local:"+ (q.get("model")||""):op,q.get("limit")||"",q.get("policy")||""));
+  },[]);
+  return <OrderPanel key={preset?"selected":"default"} preset={preset}/>;
+}
+
+function OrderPanel({preset}:{preset:ReturnType<typeof intent>}){
   const {lang}=useLanguage();
   const t=computeLabels[lang],p=paid[lang];
   const tools=useTools();
-  const [operation,choose]=useState("count");
-  const [model,setModel]=useState("");
+  const [operation,choose]=useState(preset?.operation??"count");
+  const [model,setModel]=useState(preset?.model??"");
   const local=!!models[operation];
   const [sources,setSources]=useState<{quote_id:string;answer:string}[]>([]);
   const [source,setSource]=useState("");
@@ -35,6 +48,7 @@ export function ComputeOrders(){
     }).catch(()=>{if(active)setMessage(aiMarket[lang].error)});
     return ()=>{active=false};
   },[local,lang]);
+  const [loaded,setLoaded]=useState(false);
   const [history,setHistory]=useState<{enabled:boolean;items:Order[]}>({enabled:false,items:[]});
   const [match,setMatch]=useState<Match|null>(null);
   const [busy,setBusy]=useState(false);
@@ -45,15 +59,19 @@ export function ComputeOrders(){
     async function refresh(){
       try{
         const data=await apiFetch("/compute/orders",{cache:"no-store",signal:controller.signal});
-        if (!controller.signal.aborted && Array.isArray(data?.items))setHistory(data);
+        if (!controller.signal.aborted && Array.isArray(data?.items)){setHistory(data);setLoaded(true);}
       } catch { if(!controller.signal.aborted)setMessage(aiMarket[lang].error); }
     }
     void refresh();
     const timer=window.setInterval(refresh,10000);
     return ()=>{controller.abort();window.clearInterval(timer);};
   },[lang,revision]);
-  if(!history.enabled && !history.items.length && !message)return null;
-  return <section className="mt-4 grid gap-3 rounded-xl bg-[var(--card)] p-4">
+  useEffect(()=>{
+    if(preset && history.enabled)document.getElementById("compute-order")?.scrollIntoView();
+  },[preset,history.enabled]);
+  if(!loaded && !message)return preset?<p role="status">{lang==="ru"?"Загрузка…":"Loading…"}</p>:null;
+  if(!history.enabled && !history.items.length && !message)return preset?<p role="status">{lang==="ru"?"Оформление пока недоступно":"Checkout currently unavailable"}</p>:null;
+  return <section id="compute-order" className="scroll-mt-24 mt-4 grid gap-3 rounded-xl bg-[var(--card)] p-4">
     <h3 className="font-semibold">{operation==="local"?(model||models.local):local?models[operation]:operation==="count"?t[0]:tools[kinds.indexOf(operation)]}</h3>
     {history.enabled && <form className="flex flex-wrap items-end gap-3" onSubmit={async e=>{
       e.preventDefault();
@@ -66,16 +84,16 @@ export function ComputeOrders(){
       setBusy(true);setMessage("");setMatch(null);
       try{
         const next=await apiFetch("/compute/match?max_eur="+encodeURIComponent(String(max))+"&operation="+operation+"&policy="+policy+"&"+resources+(operation==="local"?"&model="+encodeURIComponent(wanted):""),{cache:"no-store"});
-        if(next)setMatch(next);else setMessage(t[3]);
+        if(next){setMatch(next);trackEvent("compute_quote_ready",{from_network:!!preset});}else setMessage(t[3]);
       }catch{setMessage(aiMarket[lang].error);}
       finally{setBusy(false);}
     }}>
-      <Operation disabled={busy} local onChange={value=>{setSource("");choose(value);setMatch(null);}}/>
+      <Operation initial={preset?.operation} disabled={busy} local onChange={value=>{setSource("");choose(value);setMatch(null);}}/>
       {operation==="local"&&<label>{lang==="ru"?"Модель":"Model"} <input className={field} name="model" value={model} disabled={busy} maxLength={128} onChange={e=>{setModel(e.target.value);setMatch(null);}} required/></label>}
-      <label>{tools[14]} <select name="policy" disabled={busy} className={field} onChange={()=>setMatch(null)}>
+      <label>{tools[14]} <select defaultValue={preset?.policy} name="policy" disabled={busy} className={field} onChange={()=>setMatch(null)}>
         {["balanced","price","reliability"].map((value,i)=><option key={value} value={value}>{tools[i+3]}</option>)}
       </select></label>
-      <label>{t[1]} <input className={field} type="number" disabled={busy} min="0.01" max="10" step="0.01" defaultValue="0.10" name="max" required onChange={()=>setMatch(null)}/></label>
+      <label>{t[1]} <input className={field} type="number" disabled={busy} min="0.01" max="10" step="0.01" defaultValue={preset?.limit??"0.10"} name="max" required onChange={()=>setMatch(null)}/></label>
       <label>CPU ≥ <input name="threads" className={field+" w-24"} type="number" min={1} max={65536} defaultValue={1} disabled={busy} onChange={()=>setMatch(null)}/></label>
       <label>RAM ≥ <input name="ram" className={field+" w-28"} type="number" min={0} defaultValue={0} disabled={busy} onChange={()=>setMatch(null)}/> MiB</label>
       {local&&<label><input type="checkbox" name="gpu" disabled={busy} onChange={()=>setMatch(null)}/> {lang==="ru"?"Искать GPU":"Find GPU"}</label>}
@@ -88,6 +106,7 @@ export function ComputeOrders(){
       setBusy(true);setMessage("");
       try{
         await apiFetch("/compute/orders",{method:"POST",body:JSON.stringify({request_id:crypto.randomUUID(),operation,model:operation==="local"?match.model||model:undefined,workflow_id:local&&source?source:undefined,node_id:match.node_id,public_text:text,consent_public:true,confirmed_acp:match.charge_acp})});
+        trackEvent("compute_order_created",{from_network:!!preset});
       }catch{setMessage(aiMarket[lang].error+" "+p.retry);}
       finally{setBusy(false);setMatch(null);reload(n=>n+1);}
     }}>

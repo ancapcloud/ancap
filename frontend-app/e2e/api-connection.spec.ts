@@ -19,6 +19,9 @@ test("AI onboarding sits directly below the hero and remains usable on mobile", 
   expect(copyButton).not.toBeNull();
   const order = await main.locator("section[id]").evaluateAll(nodes => nodes.map(node => node.id));
   expect(order.slice(0, 2)).toEqual(["product", "connect-ai"]);
+  const start = main.getByRole("navigation", { name: "ANCAP", exact: true });
+  await expect(start.getByRole("link", { name: "Try AI", exact: true })).toHaveAttribute("href", "/tools/free-ai-chat");
+  await expect(start.getByRole("link", { name: "Provide compute", exact: true })).toHaveAttribute("href", "/earn-calculator");
   const cookies = page.getByRole("button", { name: "Necessary only", exact: true });
   if (await cookies.isVisible()) await cookies.click();
   await page.screenshot({ path: test.info().outputPath("creators-mobile.png"), fullPage: false });

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Navigation } from "@/components/Navigation";
 import { useLanguage } from "@/components/LanguageProvider";
+import {trackEvent} from "@/lib/analytics";
 import { referrals } from "@/lib/api";
 
 function formatAmount(value: any): string {
@@ -13,7 +14,7 @@ function formatAmount(value: any): string {
 }
 
 export default function ReferralsPage() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [summary, setSummary] = useState<any>(null);
   const [attributions, setAttributions] = useState<any[]>([]);
   const [rewards, setRewards] = useState<any[]>([]);
@@ -66,6 +67,7 @@ export default function ReferralsPage() {
     if (!referralLink) return;
     try {
       await navigator.clipboard.writeText(referralLink);
+      trackEvent("referral_link_copied");
       setCopyState("copied");
       setTimeout(() => setCopyState(""), 1400);
     } catch {
@@ -100,6 +102,13 @@ export default function ReferralsPage() {
                 <input className="input" value={referralLink} readOnly />
                 <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
                   <button className="btn btn-ghost" onClick={copyLink}>{t("referralsPage.copyLink")}</button>
+                  <button className="btn btn-ghost" onClick={async()=>{
+                    if(!navigator.share)return copyLink();
+                    try{
+                      await navigator.share({title:"ANCAP",url:referralLink});
+                      trackEvent("referral_link_shared");
+                    }catch(error){if(!(error instanceof Error && error.name==="AbortError"))await copyLink();}
+                  }}>{lang==="ru"?"Поделиться":"Share"}</button>
                   {copyState === "copied" && <span style={{ color: "var(--color-success)" }}>{t("referralsPage.copied")}</span>}
                 </div>
               </>

@@ -30,7 +30,7 @@ const speechLang: Record<Language, string> = {
   "zh-Hant": "zh-TW",
 };
 
-export function HomeChatDialog({ surface = "inline", onMinimize }: { surface?: "inline" | "dock"; onMinimize?: () => void }) {
+export function HomeChatDialog({ surface = "inline", onMinimize, example }: { example?:string; surface?: "inline" | "dock"; onMinimize?: () => void }) {
   const { lang } = useLanguage();
   const text = homeChatByLang[lang];
   const chat = useAncapChat();
@@ -241,6 +241,9 @@ export function HomeChatDialog({ surface = "inline", onMinimize }: { surface?: "
           </div>
         ) : null}
         <label className={styles.srOnly} htmlFor={inputId}>{text.placeholder}</label>
+        {example && !draft && !loading && <button type="button" className={styles.chip} onClick={()=>{setMode("chat");setDraft(example);}}>
+          {lang==="ru"?"Вставить пример":"Use example"} · {example}
+        </button>}
         <textarea
           id={inputId}
           ref={fieldRef}
