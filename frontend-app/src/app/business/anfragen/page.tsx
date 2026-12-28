@@ -43,6 +43,11 @@ export default function BusinessInbox() {
   </div>;
 }
 
+function searchInbox(path: string, offset: number, query: string, state: string): Promise<Inquiry[]> {
+  return apiFetch(path + "/search", { method: "POST", cache: "no-store",
+    body: JSON.stringify({ offset, query, state }) });
+}
+
 function Queue({ org }: { org: string }) {
   const path = "/business/" + org + "/inquiries";
   const [rows, setRows] = useState<Inquiry[]>([]);
@@ -52,24 +57,35 @@ function Queue({ org }: { org: string }) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [offset, setOffset] = useState(0);
+  const [query, setQuery] = useState("");
+  const [term, setTerm] = useState("");
+  const [state, setState] = useState("all");
+  const [copied, setCopied] = useState("");
   const row = rows.find(item => item.id === selected);
+  const dirty = draft !== (row?.draft ?? "");
+  const leave = () => !dirty || window.confirm("Ungespeicherte Änderungen verwerfen?");
   function choose(item?: Inquiry) {
+    setCopied("");
     setSelected(item?.id ?? "");
     setDraft(item?.draft ?? "");
   }
   useEffect(() => {
     let active = true;
-    apiFetch(path + "?offset=" + offset, { cache: "no-store" }).then((items: Inquiry[]) => {
+    searchInbox(path, offset, query, state).then((items: Inquiry[]) => {
       if (active) { setRows(items); choose(items[0]); }
     }).catch(() => { if (active) setError("Anfragen konnten nicht geladen werden."); })
       .finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [path, offset]);
-  function move(next: number) {
+  }, [path, offset, query, state]);
+  function move(next: number, search = query, filter = state) {
+    if (offset === next && search === query && filter === state) return;
+    if (!leave()) return;
+    setQuery(search); setState(filter); setTerm(search);
     setBusy(true); setError(""); setRows([]); choose(); setOffset(next);
   }
-  async function act(action: "create" | "approve" | "analyze" | "delete") {
+  async function act(action: "create" | "approve" | "analyze" | "delete" | "draft") {
     if (busy || (action !== "create" && !row)) return;
+    if (action === "create" && !leave()) return;
     if (action === "delete" && !window.confirm("Anfrage endgültig löschen?")) return;
     if (action === "analyze" && draft && !window.confirm("Bestehenden Text und Freigabe durch KI-Entwurf ersetzen?")) return;
     setBusy(true); setError("");
@@ -77,17 +93,22 @@ function Queue({ org }: { org: string }) {
       if (action === "delete" && row) {
         await apiFetch(path + "/" + row.id + "?version=" + row.version, { method: "DELETE" });
         setRows([]); choose();
-        const remaining: Inquiry[] = await apiFetch(path + "?offset=" + offset, { cache: "no-store" });
+        const remaining = await searchInbox(path, offset, query, state);
         setRows(remaining); choose(remaining[0]);
         return;
       }
       const create = action === "create";
       const item: Inquiry = await apiFetch(create ? path : path + "/" + row?.id + "/" + action, {
         method: "POST",
-        body: JSON.stringify(create ? { message } : { version: row?.version, ...(action === "approve" ? { draft } : {}) }),
+        body: JSON.stringify(create ? { message } : { version: row?.version, ...(["approve", "draft"].includes(action) ? { draft } : {}) }),
       });
-      if (create) { setMessage(""); setRows([item, ...rows].slice(0, 50)); }
-      else setRows(rows.map(r => r.id === item.id ? item : r));
+      if (create) { setMessage(""); setRows([item, ...rows].slice(0, 51)); }
+      else if (query || state !== "all") {
+        const updated = await searchInbox(path, offset, query, state);
+        setRows(updated);
+        choose(updated.find(r => r.id === item.id) ?? updated[0]);
+        return;
+      } else setRows(rows.map(r => r.id === item.id ? item : r));
       choose(item);
     } catch {
       setError(action === "analyze" ? "KI nicht verfügbar oder Anfrage geändert. Bitte neu laden oder manuell antworten."
@@ -98,7 +119,7 @@ function Queue({ org }: { org: string }) {
     {error && <p role="alert" className="mb-4 text-red-800">{error}</p>}
     <fieldset disabled={busy} className="grid min-w-0 items-start gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="grid min-w-0 gap-4">
-        {!offset && <section className={panel}>
+        {!offset && !query && state === "all" && <section className={panel}>
           <label className="font-semibold">Neue Anfrage
             <textarea className={input + " my-3 font-normal"} value={message} rows={4} maxLength={4000}
               placeholder="Nachricht hier einfügen …" onChange={e => setMessage(e.target.value)} />
@@ -107,14 +128,26 @@ function Queue({ org }: { org: string }) {
         </section>}
         <section className={panel}>
           <h2 className="mb-3 font-semibold">Posteingang</h2>
+          <form className="mb-3 space-y-2" onSubmit={e => { e.preventDefault(); move(0, term.trim()); }}>
+            <input type="search" className={input} aria-label="Alle Anfragen durchsuchen" maxLength={120}
+              placeholder="Nachricht, Antwort oder Gewerk" value={term} onChange={e => setTerm(e.target.value)} />
+            <select className={input} aria-label="Status" value={state} onChange={e => move(0, term.trim(), e.target.value)}>
+              <option value="all">Alle Anfragen</option><option value="new">Neu</option>
+              <option value="urgent">Dringend · offen</option><option value="draft">Entwurf</option>
+              <option value="approved">Freigegeben</option>
+            </select>
+            <button className={button}>Suchen</button>
+            <button type="button" className="ml-3 underline" onClick={() => {setTerm(""); move(0, "", "all");}}>Zurücksetzen</button>
+          </form>
           {!rows.length && !busy && "Keine Anfragen auf dieser Seite."}
-          {rows.map(r => <button key={r.id} aria-pressed={selected === r.id} onClick={() => choose(r)}
+          {rows.slice(0, 50).map(r => <button key={r.id} aria-pressed={selected === r.id} onClick={() => {if (leave()) choose(r);}}
             className="block w-full rounded-lg border-b p-3 text-left aria-pressed:bg-teal-50">
-            <span className="text-sm text-teal-800">{new Date(r.created_at).toLocaleDateString("de-DE")} · {r.approved_by ? "Freigegeben" : r.analysis ? "Entwurf" : "Neu"}</span>
+            <span className="text-sm text-teal-800">{new Date(r.created_at).toLocaleDateString("de-DE")} · {r.approved_by ? "Freigegeben" : r.draft ? "Entwurf" : "Neu"}</span>
+            {!r.approved_by && r.analysis?.urgency === "Dringend" && <strong className="ml-2 text-red-800">Dringend</strong>}
             <span className="block truncate">{r.message}</span>
           </button>)}
           {offset > 0 && <button className="p-2" onClick={() => move(offset - 50)}>Zurück</button>}
-          {rows.length === 50 && <button className="p-2" onClick={() => move(offset + 50)}>Weiter</button>}
+          {rows.length > 50 && <button className="p-2" onClick={() => move(offset + 50)}>Weiter</button>}
         </section>
       </div>
       <section className={panel + " min-w-0 space-y-4 break-words"}>
@@ -130,8 +163,14 @@ function Queue({ org }: { org: string }) {
           </div>}
           <label className="block">Antwortentwurf<textarea className={input + " mt-2"} rows={9} maxLength={4000}
             value={draft} onChange={e => setDraft(e.target.value)} /></label>
+          <button className="mr-3 underline disabled:opacity-50" disabled={!dirty || !draft.trim()}
+            onClick={() => act("draft")}>Entwurf speichern</button>
           <button className={button} disabled={!draft.trim() || Boolean(row.approved_by && draft === row.draft)}
             onClick={() => act("approve")}>Text freigeben</button>
+          {row.approved_by && !dirty && <button className="block underline" onClick={async () => {
+            try { await navigator.clipboard.writeText(row.draft); setCopied(row.id); }
+            catch { setError("Bitte den Text manuell kopieren."); }
+          }}>{copied === row.id ? "Kopiert" : "Antwort kopieren"}</button>}
           <p role="status">{row.approved_by && draft === row.draft ? "Freigegeben. " : "Nicht freigegeben. "}Kein E-Mail-Versand.</p>
         </> : "Wählen Sie eine Anfrage aus oder speichern Sie eine neue Nachricht."}
         {busy && <p role="status">Bitte warten …</p>}
