@@ -305,14 +305,25 @@ async def draft_terms(session, owner, body):
     return estimate, terms, min(o.checked_at + TTL for o, _ in pairs)
 
 
-async def catalog(session, offset, limit):
-    rows = (await session.execute(
+async def catalog(session, offset, limit, *, runtime="all", sort="price"):
+    # Filtering and ordering must happen before pagination. The UUID is a
+    # stable tie-breaker, so the look-ahead row never replaces a page member.
+    query = (
         select(Listing, Connection)
         .join(Connection)
         .where(Listing.status == "published", Listing.checked_at > now() - TTL)
-        .order_by(Listing.price_eur, Listing.id)
-        .offset(offset)
-        .limit(limit)
+    )
+    if runtime == "local":
+        query = query.where(Connection.kind == "pc_qwen")
+    elif runtime == "hosted":
+        query = query.where(Connection.kind != "pc_qwen")
+    ordering = {
+        "price": Listing.price_eur,
+        "latency": Listing.latency_ms.asc().nulls_last(),
+        "freshness": Listing.checked_at.desc(),
+    }[sort]
+    rows = (await session.execute(
+        query.order_by(ordering, Listing.id).offset(offset).limit(limit)
     )).all()
     opted = {
         str(offer.id): (conn.config_json or {}).get("qwen_demand_pricing")

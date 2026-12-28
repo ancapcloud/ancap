@@ -386,6 +386,80 @@ test("guest sees estimates and can page through the mobile catalog", async ({ pa
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+
+test("catalog sorts and filters before paging through all published offers", async ({page}) => {
+  const fixtures = Array.from({length: 15}, (_, i) => ({
+    ...offer, id: String(i), model: "Catalog model " + i,
+    price_eur: String((i + 1) / 100), latency_ms: 100 - i,
+    runtime: i >= 13 ? "local" : "hosted",
+    checked_at: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(),
+  }));
+  let modelPosts = 0;
+  let delayFirstHosted = true;
+  let releaseHosted!: () => void;
+  const heldHosted = new Promise<void>(resolve => { releaseHosted = resolve; });
+  let hostedStarted!: () => void;
+  const firstHosted = new Promise<void>(resolve => { hostedStarted = resolve; });
+  await page.route("**/v1/**", async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.pathname.endsWith("/users/me")) return route.fulfill({status:401, json:{}});
+    if (url.pathname.includes("/ai-models") && req.method() !== "GET") modelPosts++;
+    if (url.pathname.endsWith("/ai-models")) {
+      const runtime = url.searchParams.get("runtime");
+      const sort = url.searchParams.get("sort");
+      const offset = Number(url.searchParams.get("offset"));
+      const limit = Number(url.searchParams.get("limit"));
+      if (runtime === "hosted" && delayFirstHosted) {
+        delayFirstHosted = false;
+        hostedStarted();
+        await heldHosted;
+      }
+      const rows = fixtures.filter(row => runtime === "all" || row.runtime === runtime)
+        .sort((a,b) => sort === "latency" ? a.latency_ms - b.latency_ms :
+          sort === "freshness" ? Date.parse(b.checked_at) - Date.parse(a.checked_at) :
+          Number(a.price_eur) - Number(b.price_eur));
+      return route.fulfill({json:rows.slice(offset, offset + limit)});
+    }
+    return route.fulfill({json:{items:[]}});
+  });
+  const cards = page.locator("#catalog article h3");
+  const runtime = page.getByLabel("Runtime", {exact:true});
+  const sort = page.getByLabel("Sort", {exact:true});
+  await page.goto("/ai/models");
+  await expect(cards).toHaveCount(12);
+  await expect(cards.first()).toHaveText("Catalog model 0");
+  await page.getByRole("button",{name:"Next",exact:true}).click();
+  await expect(cards).toHaveCount(3);
+  await expect(cards.first()).toHaveText("Catalog model 12");
+  await sort.selectOption("latency");
+  await expect(cards).toHaveCount(12);
+  await expect(cards.first()).toHaveText("Catalog model 14");
+  await expect(cards.last()).toHaveText("Catalog model 3");
+  await page.getByRole("button",{name:"Next",exact:true}).click();
+  await expect(cards).toHaveCount(3);
+  await expect(cards.first()).toHaveText("Catalog model 2");
+  await runtime.selectOption("local");
+  await expect(cards).toHaveText(["Catalog model 14","Catalog model 13"]);
+  await expect(page.getByRole("button",{name:"Next",exact:true})).toHaveCount(0);
+  await runtime.selectOption("hosted");
+  await firstHosted;
+  await expect(cards).toHaveCount(0);
+  await runtime.selectOption("local");
+  releaseHosted();
+  await expect(cards).toHaveText(["Catalog model 14","Catalog model 13"]);
+  await sort.selectOption("freshness");
+  await expect(cards).toHaveText(["Catalog model 14","Catalog model 13"]);
+  fixtures.splice(13);
+  await page.getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect(page.getByText("No published models match this runtime.")).toBeVisible();
+  await expect(cards).toHaveCount(0);
+  await runtime.selectOption("all");
+  await expect(cards).toHaveCount(12);
+  await expect(cards.first()).toHaveText("Catalog model 12");
+  expect(modelPosts).toBe(0);
+});
+
+
 test("offers stay private until explicit publication and can be removed", async ({page}) => {
   let status = "";
   let allowed = false;

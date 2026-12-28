@@ -1027,6 +1027,67 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
         assert end[0] == after[0] - 2 and end[1] == after[1] + Decimal("1.90")
 
 
+
+def test_catalog_runtime_sort_and_pagination(client):
+    import asyncio
+    from datetime import datetime
+    from decimal import Decimal
+
+    from app.db.models import AIProviderListing, WorkflowConnection
+    from app.db.session import SessionLocal
+
+    now = providers.now()
+    # Cheap hosted rows precede the local models under default price ordering.
+    fixtures = [
+        ("hosted", "0.01", 100, 8, "published"),
+        ("hosted", "0.02", 90, 7, "published"),
+        ("local", "0.30", 5, 1, "published"),
+        ("local", "0.31", 5, 1, "published"),
+        ("local", "0.32", 1, 0, "pending"),
+        ("local", "0.33", 2, 1500, "published"),
+    ]
+    keys = [make_offer(client, SECRET + str(i))[2] for i in range(len(fixtures))]
+
+    async def configure():
+        async with SessionLocal.begin() as s:
+            for key, (runtime, price, latency, minutes, status) in zip(keys, fixtures):
+                row = await s.get(AIProviderListing, key)
+                conn = await s.get(WorkflowConnection, row.connection_id)
+                if runtime == "local":
+                    conn.kind = "pc_qwen"
+                row.price_eur = Decimal(price)
+                row.latency_ms = latency
+                row.checked_at = now - timedelta(minutes=minutes)
+                row.status = status
+
+    asyncio.run(configure())
+    headers = {"Authorization": ""}
+    path = "/v1/ai-models"
+    all_rows = list(catalog(client).values())
+    assert set(keys[:4]) <= {row["id"] for row in all_rows}
+    assert not set(keys[4:]) & {row["id"] for row in all_rows}
+    for runtime in ("all", "hosted", "local"):
+        subset = [row for row in all_rows if runtime == "all" or row["runtime"] == runtime]
+        for sort, key in (
+            ("price", lambda row: (Decimal(row["price_eur"]), row["id"])),
+            ("latency", lambda row: (row["latency_ms"], row["id"])),
+            ("freshness", lambda row: (-datetime.fromisoformat(row["checked_at"]).timestamp(), row["id"])),
+        ):
+            expected = sorted(subset, key=key)
+            for offset in (0, 1, max(0, len(expected) - 1)):
+                response = client.get(path, headers=headers, params={
+                    "runtime": runtime, "sort": sort, "offset": offset, "limit": 2,
+                })
+                assert response.status_code == 200
+                assert response.headers["cache-control"] == "no-store"
+                assert SECRET not in response.text and "Private account label" not in response.text
+                assert [row["id"] for row in response.json()] == [
+                    row["id"] for row in expected[offset:offset+2]
+                ]
+    assert client.get(path, headers=headers, params={"runtime": "other"}).status_code == 422
+    assert client.get(path, headers=headers, params={"sort": "quality"}).status_code == 422
+
+
 def test_listing_access(client, offer):
     owner, body, key = offer
     other = register(client)

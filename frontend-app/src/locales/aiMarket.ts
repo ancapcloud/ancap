@@ -78,6 +78,9 @@ export const aiMarket = {
     sortPrice: "EUR price",
     sortLatency: "Latency",
     sortFreshness: "Check freshness",
+    catalogFilterHint: "Filters and sorting apply to all published offers. Latency is from the last connection check, not an answer-quality or speed guarantee. Changing the page, sorting or filter reloads order forms; check existing orders before repeating a request.",
+    catalogNoMatch: "No published models match this runtime.",
+    catalogResetHint: "Select All to see other offers.",
     checkExpired: "Check expired · not available to order",
   },
   "ru": {
@@ -157,6 +160,9 @@ export const aiMarket = {
     sortPrice: "Цена EUR",
     sortLatency: "Задержка",
     sortFreshness: "Свежесть проверки",
+    catalogFilterHint: "Фильтры и сортировка применяются ко всем опубликованным предложениям. Задержка измерена при последней проверке подключения и не гарантирует качество или скорость ответа. Смена страницы, сортировки или фильтра обновляет формы заказа; перед повтором проверьте свои заказы.",
+    catalogNoMatch: "Нет опубликованных моделей этого типа.",
+    catalogResetHint: "Выберите «Все», чтобы увидеть другие предложения.",
     checkExpired: "Проверка просрочена · заказ недоступен",
   },
   "uk": {
@@ -236,6 +242,9 @@ export const aiMarket = {
     sortPrice: "Ціна EUR",
     sortLatency: "Затримка",
     sortFreshness: "Свіжість перевірки",
+    catalogFilterHint: "Фільтри й сортування діють для всіх опублікованих пропозицій. Затримка виміряна під час останньої перевірки підключення й не гарантує якість або швидкість відповіді. Зміна сторінки, сортування чи фільтра оновлює форми замовлення; перед повтором перевірте свої замовлення.",
+    catalogNoMatch: "Немає опублікованих моделей цього типу.",
+    catalogResetHint: "Виберіть «Усі», щоб побачити інші пропозиції.",
     checkExpired: "Перевірка прострочена · замовлення недоступне",
   },
   "de": {
@@ -315,6 +324,9 @@ export const aiMarket = {
     sortPrice: "EUR-Preis",
     sortLatency: "Latenz",
     sortFreshness: "Aktualität der Prüfung",
+    catalogFilterHint: "Filter und Sortierung gelten für alle veröffentlichten Angebote. Die Latenz stammt vom letzten Verbindungstest und garantiert weder Antwortqualität noch Geschwindigkeit. Seiten-, Sortier- oder Filterwechsel laden Bestellformulare neu; prüfen Sie vor einer Wiederholung Ihre Bestellungen.",
+    catalogNoMatch: "Keine veröffentlichten Modelle dieses Typs.",
+    catalogResetHint: "Wählen Sie „Alle“, um andere Angebote zu sehen.",
     checkExpired: "Prüfung abgelaufen · Bestellung nicht möglich",
   },
   "zh-Hant": {
@@ -394,6 +406,9 @@ export const aiMarket = {
     sortPrice: "EUR 價格",
     sortLatency: "延遲",
     sortFreshness: "檢查新鮮度",
+    catalogFilterHint: "篩選和排序適用於所有已發布的方案。延遲來自上次連線檢查，不保證回答品質或速度。切換頁面、排序或篩選條件會重新載入訂單表單；重試前請先檢查既有訂單。",
+    catalogNoMatch: "沒有符合此執行類型的已發布模型。",
+    catalogResetHint: "選取「全部」查看其他方案。",
     checkExpired: "檢查已過期 · 無法下單",
   },
 } satisfies Record<Language, Record<string, string>>;
