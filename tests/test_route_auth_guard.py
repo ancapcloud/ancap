@@ -30,6 +30,7 @@ AUTH_DEPENDENCY_NAMES = {
 
 # Reviewed public mutating routes: path -> reason.
 PUBLIC_MUTATING_ROUTES: dict[str, str] = {
+    "/v1/business/forms/{token}": "Owner-enabled, revocable, rate-limited write-only website form.",
     "/v1/auth/login": "credential exchange",
     "/v1/auth/users": "registration",
     "/v1/auth/password/forgot": "password reset request (rate limited)",

@@ -113,7 +113,7 @@ async def business_tick():
                     read_mail, settings, plan.mailbox, plan.cursor_uid, 50 - plan.imported), 25)
                 plan.cursor_uid = cursor
                 for text in messages:
-                    db.add(BusinessInquiry(org_id=org, message=text))
+                    db.add(BusinessInquiry(org_id=org, message=text, source="imap"))
                 plan.imported += len(messages)
                 state = "ok"
             except (OSError, ValueError, TypeError, IndexError, imaplib.IMAP4.error):
