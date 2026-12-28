@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import type { Language } from "@/locales/translations";
-import { compareClaims, maxAnswerLength, type Comparison } from "./claimComparison";
+import { compareClaims, claimPrompt, claimComparisonReport, comparisonCounts, maxAnswerLength, type Comparison } from "./claimComparison";
+
+import { downloadWorkflowJson } from "@/lib/workflowOps";
 
 const fieldClass = "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2";
 const buttonClass = "rounded-xl border border-[var(--border)] px-3 py-2 font-semibold disabled:opacity-50";
@@ -27,6 +29,10 @@ const copy = {
     conflict: "Conflict — needs review",
     unknown: "Unknown",
     sourceIds: "Source IDs",
+    prompt: "Shared model prompt (English)",
+    promptNote: "Use the same prompt, task and source material for every model. Only the response contract is generated here.",
+    download: "Download comparison JSON",
+    downloadNote: "The downloaded file contains the displayed values and source IDs. Review it before sharing.",
     errors: {
       configuration: "Enter unique fields (1–20) and known source IDs (1–50).",
       "answer-count": "Enter 2–5 answers.",
@@ -57,6 +63,10 @@ const copy = {
     conflict: "Расхождение — требуется проверка",
     unknown: "Неизвестно",
     sourceIds: "ID источников",
+    prompt: "Единый запрос для моделей (английский)",
+    promptNote: "Используйте для всех моделей одинаковый запрос, задачу и исходные материалы. Здесь формируется только формат ответа.",
+    download: "Скачать отчёт сравнения JSON",
+    downloadNote: "Файл содержит показанные значения и ID источников. Проверьте его перед отправкой другим.",
     errors: {
       configuration: "Укажите уникальные поля (1–20) и известные ID источников (1–50).",
       "answer-count": "Нужны 2–5 ответов.",
@@ -87,6 +97,10 @@ const copy = {
     conflict: "Розбіжність — потрібна перевірка",
     unknown: "Невідомо",
     sourceIds: "ID джерел",
+    prompt: "Єдиний запит для моделей (англійською)",
+    promptNote: "Використовуйте однаковий запит, завдання й матеріали для всіх моделей. Тут формується лише формат відповіді.",
+    download: "Завантажити звіт порівняння JSON",
+    downloadNote: "Файл містить показані значення та ID джерел. Перевірте його перед поширенням.",
     errors: {
       configuration: "Вкажіть унікальні поля (1–20) і відомі ID джерел (1–50).",
       "answer-count": "Потрібно 2–5 відповідей.",
@@ -117,6 +131,10 @@ const copy = {
     conflict: "Abweichung — Prüfung nötig",
     unknown: "Unbekannt",
     sourceIds: "Quellen-IDs",
+    prompt: "Gemeinsamer Modellprompt (Englisch)",
+    promptNote: "Nutzen Sie denselben Prompt, dieselbe Aufgabe und dieselben Quellen für jedes Modell. Hier wird nur das Antwortformat erstellt.",
+    download: "Vergleich als JSON herunterladen",
+    downloadNote: "Die Datei enthält die angezeigten Werte und Quellen-IDs. Prüfen Sie sie vor dem Teilen.",
     errors: {
       configuration: "Eindeutige Felder (1–20) und bekannte Quellen-IDs (1–50) angeben.",
       "answer-count": "2–5 Antworten eingeben.",
@@ -147,6 +165,10 @@ const copy = {
     conflict: "不一致 — 需要檢查",
     unknown: "未知",
     sourceIds: "來源 ID",
+    prompt: "共用模型提示（英文）",
+    promptNote: "對每個模型使用相同提示、任務與來源材料。這裡只產生回答格式。",
+    download: "下載比對 JSON",
+    downloadNote: "下載檔案包含畫面中的值與來源 ID。分享前請先檢查。",
     errors: {
       configuration: "請輸入不重複欄位（1–20）與已知來源 ID（1–50）。",
       "answer-count": "需要 2–5 則回答。",
@@ -169,6 +191,8 @@ export function LocalComparison() {
   const [sources, setSources] = useState("");
   const [answers, setAnswers] = useState(["", ""]);
   const [result, setResult] = useState<Comparison | null>(null);
+  const prompt = claimPrompt(splitIds(fields), splitIds(sources));
+  const counts = result?.ok ? comparisonCounts(result.rows) : null;
   const describeError = (code: string) => t.errors[code as keyof typeof t.errors] ?? code;
   return <details id="local-claim-comparison" className="my-5 min-w-0 rounded-2xl border border-[var(--border)] p-4">
     <summary className="cursor-pointer text-lg font-semibold">{t.title}</summary>
@@ -181,6 +205,10 @@ export function LocalComparison() {
       <label>{t.sources}
         <input autoComplete="off" maxLength={3300} className={fieldClass} value={sources} placeholder="A, B" onChange={event => { setSources(event.target.value); setResult(null); }}/>
       </label>
+      {prompt && <label className="min-w-0">{t.prompt}
+        <textarea readOnly rows={7} className={fieldClass + " font-mono"} value={prompt}/>
+        <span className="block text-[var(--text-muted)]">{t.promptNote}</span>
+      </label>}
       <p>{t.rules}</p>
       <pre className="whitespace-pre-wrap break-all rounded-xl bg-[var(--bg)] p-2">{'[{"field":"price_eur","value":"12","sources":["B"]},{"field":"delivery_date","value":null,"sources":[]}]'}</pre>
       {answers.map((answer, i) => <label key={i} className="min-w-0">{t.answer} {i + 1} (JSON)
@@ -195,7 +223,13 @@ export function LocalComparison() {
         <button type="button" className="rounded-xl bg-emerald-400 px-3 py-2 font-semibold text-slate-950" onClick={() => setResult(compareClaims(splitIds(fields), splitIds(sources), answers))}>{t.check}</button>
       </div>
       {result?.ok === false && <p role="alert">{result.answer !== undefined && t.answer + " " + result.answer + ": "}{describeError(result.code)}</p>}
-      {result?.ok && <div role="status" className="grid gap-3">
+      {result?.ok && counts && <div role="status" className="grid gap-3">
+        <p>{t.agreement}: {counts.agreement} · {t.unknownAll}: {counts.unknown} · {t.conflict}: {counts.conflict}</p>
+        <p>{t.downloadNote}</p>
+        <button type="button" className={buttonClass} onClick={()=>{
+          const report=claimComparisonReport(splitIds(fields),splitIds(sources),answers);
+          if(report)downloadWorkflowJson("ancap-local-comparison-v1.json",report);
+        }}>{t.download}</button>
         {result.rows.map(row => <section key={row.field} className="min-w-0 rounded-xl border border-[var(--border)] p-3">
           <h3 className="break-all font-semibold">{row.field} · {row.status === "agreement" ? t.agreement : row.status === "unknown" ? t.unknownAll : t.conflict}</h3>
           <ul className="mt-1 grid gap-1">{row.answers.map((claim, i) => <li key={i} className="whitespace-pre-wrap break-all">{i + 1}. {claim.value === null ? t.unknown : claim.value} · {t.sourceIds}: {claim.sources.join(", ") || "—"}</li>)}</ul>

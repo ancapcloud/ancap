@@ -10,10 +10,10 @@ type ErrorCode = "configuration" | "answer-count" | "invalid-json" | "invalid-sc
 export type Comparison = { ok: true; rows: ComparisonRow[] } | { ok: false; code: ErrorCode; answer?: number };
 
 export const maxAnswerLength = 16000;
-const idPattern = /^[A-Za-z0-9._-]{1,64}$/;
+const validId = (id: string) => id.length >= 1 && id.length <= 64 && !/[^A-Za-z0-9._-]/.test(id);
 
 function validIds(ids: string[], max: number) {
-  return ids.length > 0 && ids.length <= max && ids.every(id => idPattern.test(id)) &&
+  return ids.length > 0 && ids.length <= max && ids.every(validId) &&
     new Set(ids).size === ids.length;
 }
 
@@ -79,4 +79,51 @@ export function compareClaims(fields: string[], allowedSources: string[], inputs
       answer.sources.length === first.sources.length && answer.sources.every((source, i) => source === first.sources[i]));
     return { field, status: equal ? (first.value === null ? "unknown" : "agreement") : "conflict", answers };
   }) };
+}
+
+// Generate a common answer contract, not factual source material or a model
+// invocation. The buyer supplies the same task and real sources separately.
+export function claimPrompt(fields:string[],allowedSources:string[]):string|null {
+  if(!validIds(fields,20)||!validIds(allowedSources,50))return null;
+  return [
+    "Use only the task and source material I provide separately. Do not invent facts or source citations.",
+    "Return only a strict JSON array, without Markdown or explanation. Include exactly one object for each required field, no extra properties.",
+    "Required fields: "+JSON.stringify(fields),
+    "Allowed source IDs: "+JSON.stringify(allowedSources),
+    "Each object must contain field (exact required ID), value (nonempty string, maximum 500 characters, or null), and sources (array of unique allowed source IDs).",
+    "For an unsupported or unknown value use null and an empty sources array. Every non-null value must cite at least one source that actually supports it.",
+    "Use this structure and replace null only when the supplied evidence supports an answer:",
+    JSON.stringify(fields.map(field=>({field,value:null,sources:[]}))),
+  ].join("\n");
+}
+
+export function comparisonCounts(rows:ComparisonRow[]){
+  return {agreement:rows.filter(r=>r.status==="agreement").length,
+    unknown:rows.filter(r=>r.status==="unknown").length,
+    conflict:rows.filter(r=>r.status==="conflict").length};
+}
+
+// Re-evaluate the exact current inputs before preparing a download. The
+// resulting file contains normalized claims, not raw pasted JSON or a claim
+// of model identity, source authenticity, or factual correctness.
+export function claimComparisonReport(fields:string[],allowedSources:string[],inputs:string[]){
+  const result=compareClaims(fields,allowedSources,inputs);
+  if(!result.ok)return null;
+  return {
+    schema:"ancap.local-claim-comparison.v1",
+    scope:"structural_agreement_only",
+    candidates:inputs.length,
+    required_fields:[...fields],
+    allowed_source_ids:[...allowedSources],
+    counts:comparisonCounts(result.rows),
+    rows:result.rows.map(row=>({field:row.field,status:row.status,answers:row.answers.map((claim,i)=>({
+      candidate:i+1,value:claim.value,source_ids:[...claim.sources],
+    }))})),
+    limitations:[
+      "Candidate numbers reflect paste order, not verified model identity.",
+      "Agreement does not establish accuracy. Source IDs and actual material are not independently verified.",
+      "The report contains normalized values and source IDs, not original raw JSON, task or source documents.",
+      "No model calls, orders or factual verification were performed by this comparison.",
+    ],
+  };
 }
