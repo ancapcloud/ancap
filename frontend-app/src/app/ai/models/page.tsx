@@ -309,7 +309,7 @@ export default function AIModels() {
             {offset > 0 && <button className={button} onClick={() => setOffset(offset - size)}>{c.prev}</button>}
             {rows && rows.length > size && <button className={button} onClick={() => setOffset(offset + size)}>{c.next}</button>}
           </div>
-          {allowExternal && user && rows && <Workflow key={"workflow:" + user.id} offers={rows.slice(0,size).filter(row => row.paid_available && row.check_fresh !== false && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
+          {allowExternal && user && rows && <Workflow ownerId={user.id} key={"workflow:" + user.id} offers={rows.slice(0,size).filter(row => row.paid_available && row.check_fresh !== false && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
           <LocalComparison key={"comparison:" + (user?.id || "guest")} />
         </section>
         {allowExternal && (user ? <Seller key={user.id} onOwned={setOwned} refreshCatalog={() => { setOffset(0); refresh(n => n + 1); }} /> :

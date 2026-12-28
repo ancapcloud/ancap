@@ -157,7 +157,7 @@ for(const bundled of ["","coder","stats"]) test("workflow confirms the total and
         ...(bundled?{recipe_id:"sample",compute:{operation:bundled,node_id:"first",backup_id:"second",charge_acp:"2.00",consent_public:true}}:{}),
         steps:[{offer_id:"alpha",fallback_id:"beta",instruction:"Draft"},{offer_id:"gamma",fallback_id:null,instruction:"Edit"}] });
       submitted=true;
-      return ok({});
+      return ok({quote_id:"quote",status:"reserved"});
     }
     if (path.endsWith("/orders") && submitted) return ok([{quote_id:"quote",model:"Workflow",status:"review",
       executed_offers:["beta","gamma"],created_at:"2026-12-01T10:00:00Z",answer:"Final",charge_acp:"26.00"}]);

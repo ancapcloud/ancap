@@ -8,6 +8,7 @@ import { downloadWorkflowJson } from "@/lib/workflowOps";
 import { aiMarket } from "@/locales/aiMarket";
 import { paid } from "./paid";
 import {matchesSubmittedOrder} from "./checkoutRecovery";
+import {restoreWorkflowQuote,persistWorkflowQuote,clearWorkflowQuote} from "./workflowRecovery";
 import { workflowText } from "./workflowText";
 import { Attachment, models } from "./ComputeTools";
 
@@ -25,7 +26,7 @@ const comparisonCopy = {
 const field = "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2";
 const blank = { offer_id: "", fallback_id: "", instruction: "" };
 
-export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; done: () => void; preset?: (typeof blank)[] }) {
+export function Workflow({ ownerId, offers: initial, done, preset }: { ownerId: string; offers: Offer[]; done: () => void; preset?: (typeof blank)[] }) {
   const { lang } = useLanguage();
   const t = workflowText[lang];
   const c = paid[lang];
@@ -34,6 +35,16 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
   const [error, setError] = useState(false);
   const [quoteFailed, setQuoteFailed] = useState(false);
   const [pendingQuote, setPendingQuote] = useState<string|null>(null);
+  const [recoveryReady,setRecoveryReady]=useState(false);
+  const [recoveryBlocked,setRecoveryBlocked]=useState(false);
+  function restoreRecovery(){
+    const restored=restoreWorkflowQuote(ownerId);
+    setPendingQuote(restored.status==="pending"?restored.quoteId:null);
+    setRecoveryBlocked(restored.status==="blocked");
+    setRecoveryReady(true);
+    return restored.status==="empty";
+  }
+  useLayoutEffect(()=>{restoreRecovery();},[ownerId]);
   // Do not execute a quote that returns after this draft was discarded.
   const active = useRef(false);
   useLayoutEffect(() => { active.current=true; return () => {active.current=false;}; }, []);
@@ -196,17 +207,18 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
     try{
       const order=await apiFetch("/ai-models/orders/"+encodeURIComponent(pendingQuote),{cache:"no-store"});
       if(!active.current)return;
-      if(!matchesSubmittedOrder(order,pendingQuote))throw Error();
+      if(!matchesSubmittedOrder(order,pendingQuote)||!clearWorkflowQuote(ownerId,pendingQuote))throw Error();
       resetSubmittedDraft();done();
     }catch{ /* Absence or a failed read is not proof that execution never started. */ }
     finally{if(active.current)setBusy(false);}
   }
-  if (!offers.length && !pendingQuote) return null;
+  if (!offers.length && !pendingQuote && !recoveryBlocked) return null;
   return <details className="my-5 rounded-2xl border border-[var(--border)] p-4">
     <summary className="cursor-pointer text-lg font-semibold">{preset ? "Workflow · " + preset.length + " · " + amount + " ACP" : "Workflow · 2–5"}</summary>
     <form className="mt-4 grid gap-4 text-sm" onSubmit={async event => {
       event.preventDefault();
-      if (busy || pendingQuote || invalidMerge || invalidTeam || invalidBackup || overlongTeam || !complete || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
+      if (busy || !recoveryReady || recoveryBlocked || pendingQuote || invalidMerge || invalidTeam || invalidBackup || overlongTeam || !complete || !confirmed || (model&&(!tail||!consent)) || selected.some(o => !o)) return;
+      if(!restoreRecovery()){setConfirmed(false);return;}
       setBusy(true);setError(false);setQuoteFailed(false);
       let attemptedQuote: string|null = null;
       try {
@@ -217,8 +229,14 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
         if (typeof quote.id !== "string" || !quote.id || quote.status !== "current" || Number(quote.estimate.charge_acp) !== amount ||
           !Array.isArray(quote.offer_terms) || quote.offer_terms.length !== selected.length ||
           !selected.every((o,i) => !!o && sameOffer(quote.offer_terms[i],o))) throw Error();
-        attemptedQuote = quote.id;
-        await apiFetch("/ai-models/quotes/" + quote.id + "/workflow", {method:"POST",body:JSON.stringify({
+        const quoteId: string = quote.id;
+        if(!persistWorkflowQuote(ownerId,quoteId)){
+          if(restoreRecovery())setRecoveryBlocked(true);
+          setConfirmed(false);return;
+        }
+        attemptedQuote = quoteId;
+        setPendingQuote(quoteId);
+        const order=await apiFetch("/ai-models/quotes/" + encodeURIComponent(quoteId) + "/workflow", {method:"POST",body:JSON.stringify({
           steps:normalized,...(mode==="sequential"?{}:{mode}),
           recipe_id:recipe?.id,
           compute:tail?{operation:model,node_id:tail.node_id,backup_id:tail.backup_id,charge_acp:tail.charge_acp,consent_public:consent}:undefined,
@@ -226,6 +244,7 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
           compute_order_id:compute || undefined,
         })});
         if (!active.current) return;
+        if(!matchesSubmittedOrder(order,quoteId)||!clearWorkflowQuote(ownerId,quoteId))throw Error();
         resetSubmittedDraft();
       } catch {
         if (active.current) {setConfirmed(false);if(attemptedQuote)setPendingQuote(attemptedQuote);else setQuoteFailed(true);}
@@ -355,9 +374,10 @@ export function Workflow({ offers: initial, done, preset }: { offers: Offer[]; d
       </fieldset>
       <Attachment id={compute} change={id=>{attach(id);setConfirmed(false);}} disabled={busy}/>
       <label><input disabled={busy} required type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/> {mode==="sequential"?t.share:mode==="parallel"?(ru?"Отправить каждому исполнителю только его инструкцию.":"Send each provider only its own instruction."):(ru?"Передать все ответы исполнителю последнего шага. Общий запрос до 2 000 символов.":"Forward all answers to the final provider. Combined prompt limit 2,000 characters.")} {c.confirm}</label>
-      <button disabled={busy || !!pendingQuote || invalidMerge || invalidTeam || invalidBackup || overlongTeam || !!(model&&(!tail||!consent)) || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
+      <button disabled={busy || !recoveryReady || recoveryBlocked || !!pendingQuote || invalidMerge || invalidTeam || invalidBackup || overlongTeam || !!(model&&(!tail||!consent)) || !confirmed || !selected.every(Boolean) || steps.some(s => s.instruction.length > 500 || !s.instruction.trim())} className="rounded-xl bg-emerald-400 p-3 font-semibold text-slate-950 disabled:opacity-50">
         {busy ? aiMarket[lang].loading : c.reserve + " €" + (total/100).toFixed(2) + " · " + total + " ACP"}
       </button>
+      {recoveryBlocked && <p role="alert">{c.workflowRecoveryBlocked}</p>}
       {quoteFailed && <p role="alert">{c.quoteFailed}</p>}
       {pendingQuote && <div role="alert" className="grid gap-2">
         <p>{c.submissionUncertain} <span className="break-all">{pendingQuote}</span></p>

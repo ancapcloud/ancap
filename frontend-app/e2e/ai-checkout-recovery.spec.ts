@@ -62,6 +62,16 @@ for (const kind of ["workflow","recipe"]) {
     await approve();
     const warning=page.getByRole("alert").filter({hasText:"Submission not confirmed."});
     await expect(warning).toContainText("attempted");
+    if(kind==="workflow"){
+      expect(await page.evaluate(()=>sessionStorage.getItem("ancap-workflow-submitted-quote-v1:buyer"))).toBe("attempted");
+      await page.reload();
+      await page.getByText("Workflow · 2–5",{exact:true}).click();
+      await expect(warning).toContainText("attempted");
+      await page.getByLabel("Step 1").selectOption("alpha");
+      await page.getByLabel("Step 2").selectOption("alpha");
+      await page.getByLabel("Instruction 1").fill("Draft");
+      await page.getByLabel("Instruction 2").fill("Verify");
+    }
     const check=warning.getByRole("button",{name:"Check submitted order"});
     if(kind==="workflow")await consent.check();
     await expect(reserve).toBeDisabled();
@@ -79,7 +89,26 @@ for (const kind of ["workflow","recipe"]) {
     if(kind==="workflow"){
       await expect(page.getByLabel("Instruction 1")).toHaveValue("");
       await expect(consent).not.toBeChecked();
+      expect(await page.evaluate(()=>sessionStorage.getItem("ancap-workflow-submitted-quote-v1:buyer"))).toBeNull();
     }else await expect(reserve).toHaveCount(0);
     expect([quotes,executions,reads,subscriptions]).toEqual([2,1,3,0]);
+    if(kind==="workflow"){
+      await page.getByLabel("Step 1").selectOption("alpha");
+      await page.getByLabel("Step 2").selectOption("alpha");
+      await page.getByLabel("Instruction 1").fill("Another draft");
+      await page.getByLabel("Instruction 2").fill("Verify");
+      await page.evaluate(()=>{
+        const original=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(key,value){
+          if(key.startsWith("ancap-workflow-submitted-quote-v1:"))throw Error("Storage denied");
+          original.call(this,key,value);
+        };
+      });
+      await consent.check();
+      await reserve.click();
+      await expect(page.getByRole("alert").filter({hasText:"Paid Workflow submission is disabled."})).toBeVisible();
+      await expect(reserve).toBeDisabled();
+      expect([quotes,executions,reads,subscriptions]).toEqual([3,1,3,0]);
+    }
   });
 }
