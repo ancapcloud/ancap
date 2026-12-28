@@ -76,7 +76,8 @@ function Queue({ org }: { org: string }) {
     try {
       if (action === "delete" && row) {
         await apiFetch(path + "/" + row.id + "?version=" + row.version, { method: "DELETE" });
-        const remaining = rows.filter(r => r.id !== row.id);
+        setRows([]); choose();
+        const remaining: Inquiry[] = await apiFetch(path + "?offset=" + offset, { cache: "no-store" });
         setRows(remaining); choose(remaining[0]);
         return;
       }

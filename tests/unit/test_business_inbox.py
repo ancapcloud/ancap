@@ -39,27 +39,37 @@ def test_inbox_isolation_and_review():
     app.dependency_overrides[require_auth] = lambda: user
     path = f"/business/{org}/inquiries"
     with TestClient(app) as client:
-        assert client.get(path.replace(org, viewer)).status_code == 403
-        assert client.post(path, json={"message": " "}).status_code == 422
+        denied = client.get(path.replace(org, viewer))
+        invalid = client.post(path, json={"message": " "})
+        assert denied.status_code == 403
+        assert invalid.status_code == 422
         row = client.post(path, json={"message": "Heizung defekt"}).json()
         url = path + "/" + row["id"]
-        assert client.get(path.replace(org, other)).json() == []
-        assert client.post(url.replace(org, other) + "/approve", json={"version": 1, "draft": "X"}).status_code == 409
+        separate = client.get(path.replace(org, other))
+        cross = client.post(url.replace(org, other) + "/approve", json={"version": 1, "draft": "X"})
+        assert separate.json() == []
+        assert cross.status_code == 409
         settings = SimpleNamespace(ollama_base_url="http://localhost:11434", business_ollama_model="test")
         with patch.object(business_inbox, "get_settings", return_value=settings), patch.object(
             httpx.AsyncClient, "post", new_callable=AsyncMock
         ) as post:
             request = httpx.Request("POST", settings.ollama_base_url)
             post.return_value = httpx.Response(200, request=request, json={"response": "invalid"})
-            assert client.post(url + "/analyze", json={"version": 1}).status_code == 502
+            failed = client.post(url + "/analyze", json={"version": 1})
+            assert failed.status_code == 502
             post.return_value = httpx.Response(200, request=request, json={"response":
                 '{"category":"Heizung","urgency":"Unklar","summary":"Defekt","missing":"Ort","draft":"Wo?"}'})
             result = client.post(url + "/analyze", json={"version": 1}).json()
             assert result["draft"] == "Wo?" and result["analysis"]["missing"] == "Ort"
         data = {"version": 2, "draft": "Welcher Ort?"}
-        assert client.post(url + "/approve", json=data).json()["approved_by"] == user
-        assert client.post(url + "/approve", json=data).status_code == 409
-        assert client.get(path).json()[0]["draft"] == data["draft"]
-        assert client.delete(url + "?version=3").status_code == 204
-        assert client.get(path).json() == []
+        approved = client.post(url + "/approve", json=data)
+        stale = client.post(url + "/approve", json=data)
+        saved = client.get(path)
+        removed = client.delete(url + "?version=3")
+        empty = client.get(path)
+        assert approved.json()["approved_by"] == user
+        assert stale.status_code == 409
+        assert saved.json()[0]["draft"] == data["draft"]
+        assert removed.status_code == 204
+        assert empty.json() == []
     engine.dispose()
