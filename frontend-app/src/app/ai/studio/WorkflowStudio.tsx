@@ -8,6 +8,7 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { workflowOpsCopy } from "@/locales/workflowOps";
 import { aiMarket } from "@/locales/aiMarket";
 import { ResearchPanel } from "./ResearchPanel";
+import { VersionComparison } from "./VersionComparison";
 import { DraftCost, StepModel, useStepOffers } from "./StepModel";
 import { Workflow } from "../models/Workflow";
 import { PaidOrders } from "../models/PaidOrders";
@@ -240,6 +241,7 @@ export function WorkflowStudio() {
     project.owner_user_id === data.user_id ||
     project.members?.[data.user_id] === "editor";
   const published = automation?.versions.find(v => v.version === automation.published_version);
+  const selectedRevision = automation?.versions.find(v => v.version === version);
   // Manual/batch runs use the saved published revision, not the editor draft.
   const runConsentKey = published && automation ? JSON.stringify([
     data.user_id, automation.id, published.version, published.hash, maxCost, batchRows,
@@ -1384,6 +1386,7 @@ export function WorkflowStudio() {
                     </>
                   )}
                 </div>
+                {published && selectedRevision && <VersionComparison published={published} selected={selectedRevision} />}
                 {label(
                   c.loadPlan,
                   <input

@@ -98,6 +98,14 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   await expect(page.getByRole("button", { name: /^Queue paid run/ })).toBeDisabled();
   await expect(page.getByLabel("Version", {exact:true})).toHaveValue("2");
   await page.getByLabel("Version", {exact:true}).selectOption("1");
+  const comparison=page.locator("#studio-version-comparison");
+  await comparison.locator("summary").click();
+  await expect(comparison).toContainText("Published version 2 → Selected version 1");
+  await expect(comparison.getByText("Name · Changed",{exact:true})).toBeVisible();
+  await expect(comparison.getByText("Workflow inputs · Unchanged",{exact:true})).toBeVisible();
+  await expect(comparison.getByText("Step 1 · Unchanged",{exact:true})).toBeVisible();
+  await expect(comparison).not.toContainText("Keep me");
+  expect(writes).toEqual([]);
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", {name:"Download",exact:true}).click();
   expect((await downloadPromise).suggestedFilename()).toBe("ancap-workflow-plan-v1.json");
