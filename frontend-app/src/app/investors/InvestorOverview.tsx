@@ -1,5 +1,6 @@
 "use client";
 
+import { BusinessPilot } from "@/components/BusinessPilot";
 import Link from "next/link";
 import { Navigation } from "@/components/Navigation";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -36,6 +37,7 @@ export function InvestorOverview() {
         </aside>
       </section>
 
+      <BusinessPilot investor />
       <section className={s.section} aria-labelledby="customer-problem">
         <h2 id="customer-problem" className={s.heading}>{c.problem}</h2>
         <p className={s.lead}>{c.problemBody}</p>
