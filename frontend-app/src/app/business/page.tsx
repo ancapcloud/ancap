@@ -17,6 +17,7 @@ export default function BusinessPage() {
         </p>
         <div className="mt-8 grid gap-4 sm:grid-cols-2">
           {[
+            ["Anfragen", "/business/anfragen", "Kundenanfragen mit KI prüfen und Antworten freigeben"],
             ["Merchant dashboard", "/merchant", "Payment links, CSV export, webhooks"],
             ["Organizations", "/organizations", "Team roles and billing wallet"],
             ["Compliance", "/compliance", "MiCA-safe utility asset messaging"],

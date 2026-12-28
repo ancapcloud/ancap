@@ -1,0 +1,60 @@
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy import delete, select
+
+from app.api.deps import CommittedDbSession, require_auth
+from app.db.models import BusinessInquiry as Record
+from app.schemas.business_inbox import Approval, Inquiry, InquiryInput, Revision
+from app.services.business_inbox import check_access, revise, suggest
+
+
+async def authorize(org: UUID, session: CommittedDbSession, response: Response, user: str = Depends(require_auth)):
+    response.headers["Cache-Control"] = "private, no-store"
+    await check_access(session, str(org), user)
+
+
+router = APIRouter(prefix="/business/{org}/inquiries", dependencies=[Depends(authorize)])
+
+
+@router.get("", response_model=list[Inquiry])
+async def inbox(org: UUID, session: CommittedDbSession, offset: int = 0):
+    query = select(Record).where(Record.org_id == str(org)).order_by(Record.created_at.desc(), Record.id.desc())
+    return (await session.scalars(query.offset(max(0, offset)).limit(50))).all()
+
+
+@router.post("", response_model=Inquiry, status_code=201)
+async def create(org: UUID, data: InquiryInput, session: CommittedDbSession):
+    row = Record(org_id=str(org), message=data.message)
+    session.add(row)
+    await session.flush()
+    await session.refresh(row)
+    return row
+
+
+@router.post("/{key}/analyze", response_model=Inquiry)
+async def analyze(org: UUID, key: UUID, data: Revision, session: CommittedDbSession, user: str = Depends(require_auth)):
+    message = await session.scalar(select(Record.message).where(
+        Record.org_id == str(org), Record.id == str(key), Record.version == data.version,
+    ))
+    if message is None:
+        raise HTTPException(409, "Bitte neu laden")
+    await session.rollback()  # Release the read connection during inference.
+    result = await suggest(message)
+    await check_access(session, str(org), user)
+    return await revise(session, str(org), str(key), data.version, approved_by=None,
+                        draft=result.draft, analysis=result.model_dump(exclude={"draft"}))
+
+
+@router.post("/{key}/approve", response_model=Inquiry)
+async def approve(org: UUID, key: UUID, data: Approval, session: CommittedDbSession, user: str = Depends(require_auth)):
+    return await revise(session, str(org), str(key), data.version, draft=data.draft, approved_by=user)
+
+
+@router.delete("/{key}", status_code=204)
+async def remove(org: UUID, key: UUID, version: int, session: CommittedDbSession):
+    result = await session.execute(delete(Record).where(
+        Record.org_id == str(org), Record.id == str(key), Record.version == version,
+    ))
+    if not result.rowcount:
+        raise HTTPException(409, "Bitte neu laden")
