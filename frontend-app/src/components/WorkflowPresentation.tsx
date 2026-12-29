@@ -31,7 +31,7 @@ export function SolutionAreas({ compact = false }: { compact?: boolean }) {
         <div className={s.deliverable}><strong>{c.output}</strong><p>{copy.deliverable}</p></div>
         {compact ? <Link className={s.projectLink} href={`/projects#${area.id}`}>{c.open} →</Link> : <>
           <strong className={s.eyebrow}>{c.projects}</strong>
-          <div className={s.projects}>{area.routes.filter(([href]) => !isTestProjectRoute(href)).map(([href, name]) => <Link key={href} href={href} className={s.projectLink}>{name}</Link>)}</div>
+          <div className={s.projects}>{area.routes.filter(([href]) => !isTestProjectRoute(href)).map(([href, name]) => <Link key={href} href={href === "/starlink-install" ? "/field-services?group=starlink" : href} className={s.projectLink}>{name}</Link>)}</div>
           {area.routes.some(([href]) => isTestProjectRoute(href)) && <div className={s.projects}><Link href="/projects#test-projects" className={s.projectLink}>{testProjectsByLang[lang].title} →</Link></div>}
         </>}
       </article>;
