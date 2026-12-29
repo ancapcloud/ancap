@@ -15,7 +15,10 @@ export function estimate(watts:number, hours:number, days:number, rate:number, p
       || hours>24 || days>31 || !Number.isInteger(days) || paidPercent>100) return null;
   const energy=watts*hours*days/1000;
   const cost=energy*rate;
-  const gross=hours*days*paidPercent/100*reward;
+  const paidHours=hours*days*paidPercent/100;
+  const gross=paidHours*reward;
   if (![energy,cost,gross].every(Number.isFinite)) return null;
-  return {energy,cost,gross,net:gross-cost};
+  const threshold=paidHours>0 ? cost/paidHours : null;
+  const breakEven=threshold!==null && Number.isFinite(threshold) ? threshold : null;
+  return {energy,cost,gross,net:gross-cost,paidHours,breakEven};
 }
