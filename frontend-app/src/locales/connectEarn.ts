@@ -45,7 +45,7 @@ export type ConnectEarnCopy = {
 
 const en: ConnectEarnCopy = {
   title: "Connect a computer and earn ACP",
-  lead: "ANCAP is one system of many small joined nodes. A computer, server, or smaller node can offer spare capacity. The AI lives on the whole joined system, not on one machine.",
+  lead: "ANCAP connects eligible computing nodes. A computer, server, or smaller node can offer spare capacity for supported tasks.",
   oneSystem: "Connecting can pay ACP only after completed useful work. Income is not guaranteed.",
   depends: "Earnings depend on whether the system took work, whether the machine was free, whether the needed model was present, and whether the work finished.",
   signIn: "Sign in to get the setup command",
@@ -90,7 +90,7 @@ export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
   en,
   ru: {
     title: "Подключить компьютер и получать ACP",
-    lead: "ANCAP — одна система из многих маленьких вступивших нод. Компьютер, сервер или меньший узел может дать запасную мощность. ИИ живёт на всей вступившей системе, не на одной машине.",
+    lead: "ANCAP объединяет подходящие вычислительные узлы. Компьютер, сервер или меньший узел может предоставить свободную мощность для поддерживаемых задач.",
     oneSystem: "Подключение может приносить ACP только за завершённую полезную работу. Доход не гарантирован.",
     depends: "Доход зависит от того, взяла ли система работу, была ли машина свободна, была ли нужная модель и завершилась ли работа.",
     signIn: "Войти, чтобы получить команду установки",
@@ -132,7 +132,7 @@ export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
   },
   uk: {
     title: "Підключити комп’ютер і отримувати ACP",
-    lead: "ANCAP — одна система з багатьох маленьких вузлів, що вступили. Комп’ютер, сервер або менший вузол може дати запасну потужність. ШІ живе на всій системі, що вступила, а не на одній машині.",
+    lead: "ANCAP об’єднує відповідні обчислювальні вузли. Комп’ютер, сервер або менший вузол може надати вільну потужність для підтримуваних завдань.",
     oneSystem: "Підключення може приносити ACP лише за завершену корисну роботу. Дохід не гарантовано.",
     depends: "Дохід залежить від того, чи взяла система роботу, чи була машина вільна, чи була потрібна модель і чи завершилася робота.",
     signIn: "Увійти, щоб отримати команду встановлення",
@@ -174,7 +174,7 @@ export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
   },
   de: {
     title: "Computer verbinden und ACP verdienen",
-    lead: "ANCAP ist ein System aus vielen kleinen beigetretenen Knoten. Ein Computer, Server oder kleinerer Knoten kann freie Kapazität geben. Die KI lebt auf dem ganzen beigetretenen System, nicht auf einer Maschine.",
+    lead: "ANCAP verbindet geeignete Rechenknoten. Ein Computer, Server oder kleinerer Knoten kann freie Kapazität für unterstützte Aufgaben bereitstellen.",
     oneSystem: "Eine Verbindung kann ACP nur für abgeschlossene nützliche Arbeit zahlen. Einkommen ist nicht garantiert.",
     depends: "Das Einkommen hängt davon ab, ob das System Arbeit nahm, die Maschine frei war, das nötige Modell vorhanden war und die Arbeit endete.",
     signIn: "Anmelden, um den Einrichtungsbefehl zu erhalten",
@@ -216,7 +216,7 @@ export const connectEarnByLang: Record<Language, ConnectEarnCopy> = {
   },
   "zh-Hant": {
     title: "連接電腦並賺取 ACP",
-    lead: "ANCAP 是由許多已加入小節點組成的一套系統。電腦、伺服器或更小的節點可以提供備用容量。AI 運行在整個已加入的系統上，而不是單一機器。",
+    lead: "ANCAP 連接符合條件的運算節點。電腦、伺服器或較小的節點可為支援的任務提供閒置容量。",
     oneSystem: "連接只有在完成有用工作後才可能支付 ACP。收入沒有保證。",
     depends: "收入取決於系統是否接下工作、機器是否空閒、是否有所需模型，以及工作是否完成。",
     signIn: "登入以取得安裝命令",

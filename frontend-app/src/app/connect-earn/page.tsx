@@ -11,6 +11,7 @@ import { NodeModelClassConsent } from "@/app/ai/models/NodeModelClassConsent";
 import { NodeControls, NodeSafetyNote, type OwnerNode } from "@/app/ai/models/NodeOwnerControls";
 import { apiFetch } from "@/lib/api";
 import { connectEarnByLang } from "@/locales/connectEarn";
+import { providerGuide } from "./guide";
 
 type Offer = {
   id: string;
@@ -40,6 +41,7 @@ function money(value: string | number | null | undefined) {
 export default function ConnectEarnPage() {
   const { lang } = useLanguage();
   const text = connectEarnByLang[lang];
+  const guide = providerGuide[lang];
   const { isAuthenticated, isLoading } = useAuth();
   const [offers, setOffers] = useState<Offer[]>([]);
   const [owner, setOwner] = useState<OwnerView | null>(null);
@@ -113,6 +115,14 @@ export default function ConnectEarnPage() {
           ) : (
             <p className="mt-2 text-white/65">{text.noMarketplace}</p>
           )}
+        </section>
+
+        <section className="mt-6 space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-sm">
+          <h2 className="text-xl font-semibold">{guide.heading}</h2>
+          <ol className="list-decimal space-y-3 pl-5 leading-7 text-white/72">
+            {guide.steps.map((step) => <li key={step}>{step}</li>)}
+          </ol>
+          <Link className="underline" href="/earn-calculator">{guide.calculator}</Link>
         </section>
 
         {!isLoading && !isAuthenticated ? (

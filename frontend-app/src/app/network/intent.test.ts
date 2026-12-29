@@ -15,3 +15,15 @@ it("charges energy even without demand and bounds inputs",()=>{
   expect(estimate(150,8,30,0.3,101,1)).toBeNull();
   expect(estimate(NaN,8,30,0.3,50,1)).toBeNull();
 });
+
+it("calculates electricity break-even only when assumed paid hours are positive",()=>{
+  const example=estimate(150,8,30,0.3,25,0.18);
+  expect(example?.paidHours).toBe(60);
+  expect(example?.cost).toBeCloseTo(10.8);
+  expect(example?.breakEven).toBeCloseTo(0.18);
+  expect(example?.net).toBeCloseTo(0);
+  expect(estimate(150,8,30,0.3,0,1)?.breakEven).toBeNull();
+  expect(estimate(150,0,30,0.3,25,1)?.breakEven).toBeNull();
+  expect(estimate(150,8,30,0,25,1)?.breakEven).toBe(0);
+  expect(estimate(1e300,1,1,1,1e-100,0)?.breakEven).toBeNull();
+});
