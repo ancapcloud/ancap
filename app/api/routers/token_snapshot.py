@@ -1,14 +1,11 @@
-"""Free token risk snapshot (public lead magnet).
+"""Free first-pass token evidence check.
 
-Performs a real first-pass check instead of a client-side demo score:
-- For EVM contract addresses with a configured chain RPC, verifies contract
-  code exists and reads the ERC-20 interface (name/symbol/decimals/totalSupply).
-- Scores from observable evidence; anything unverifiable is reported as
-  "needs_evidence" and pushed toward the paid Token Risk Report Pro workflow.
+For EVM addresses on a configured chain RPC, check for deployed bytecode
+and strictly decode supported ERC-20 metadata. Missing or malformed RPC
+evidence is not proof of an absent contract or unsafe token.
 """
 from __future__ import annotations
 
-import logging
 import re
 
 import httpx
@@ -22,7 +19,6 @@ from app.schemas.token_snapshot import (
 )
 from app.services.rate_limit import enforce_rate_limit, get_request_ip
 
-logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/token-snapshot", tags=["Token snapshot"])
 
 _EVM_ADDRESS_RE = re.compile(r"^0x[a-fA-F0-9]{40}$")
@@ -35,8 +31,9 @@ _SEL_TOTAL_SUPPLY = "0x18160ddd"
 
 _DISCLAIMER = (
     "Free first-pass snapshot based on public on-chain evidence only. "
-    "Not financial advice. Liquidity, holder concentration, and treasury "
-    "controls require the full Token Risk Report Pro workflow."
+    "Not financial advice. The score is a limited check, not a safety rating. "
+    "Liquidity, holder concentration, and treasury controls are not verified; "
+    "they require separate evidence."
 )
 
 
@@ -50,44 +47,69 @@ def _rpc_url_for_chain(chain: str) -> str | None:
     return None
 
 
-async def _eth_call(client: httpx.AsyncClient, rpc: str, to: str, data: str) -> str | None:
+def _is_hex_data(value: object) -> bool:
+    # EVM DATA is a 0x-prefixed even number of hexadecimal digits. Empty
+    # bytes ("0x") are valid; quantities ("0x0") are not DATA.
+    return (
+        isinstance(value, str)
+        and len(value) % 2 == 0
+        and re.fullmatch(r"0x[0-9a-fA-F]*", value) is not None
+    )
+
+
+async def _rpc_data(
+    client: httpx.AsyncClient, rpc: str, method: str, params: list
+) -> str | None:
     try:
-        r = await client.post(
+        response = await client.post(
             rpc,
-            json={
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "eth_call",
-                "params": [{"to": to, "data": data}, "latest"],
-            },
+            json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
         )
-        payload = r.json()
+        response.raise_for_status()
+        payload = response.json()
+        if (
+            not isinstance(payload, dict)
+            or payload.get("jsonrpc") != "2.0"
+            or type(payload.get("id")) is not int
+            or payload["id"] != 1
+            or "error" in payload
+        ):
+            return None
         result = payload.get("result")
-        return result if isinstance(result, str) else None
-    except Exception:
+        return result if _is_hex_data(result) else None
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, RecursionError):
         return None
+
+
+async def _eth_call(client: httpx.AsyncClient, rpc: str, to: str, data: str) -> str | None:
+    return await _rpc_data(client, rpc, "eth_call", [{"to": to, "data": data}, "latest"])
 
 
 def _decode_string(hex_result: str | None) -> str | None:
-    if not hex_result or not hex_result.startswith("0x") or len(hex_result) < 130:
+    # ABI return of a single dynamic string: offset, length, padded UTF-8 bytes.
+    # Limit decoded strings to 256 bytes; reject truncated or noncanonical data.
+    if hex_result is None or not 130 <= len(hex_result) <= 642 or not _is_hex_data(hex_result):
         return None
     raw = bytes.fromhex(hex_result[2:])
+    if int.from_bytes(raw[:32], "big") != 32:
+        return None
+    length = int.from_bytes(raw[32:64], "big")
+    if not 0 < length <= 256:
+        return None
+    padded_length = (length + 31) // 32 * 32
+    if len(raw) != 64 + padded_length or any(raw[64 + length:]):
+        return None
     try:
-        length = int.from_bytes(raw[32:64], "big")
-        if length <= 0 or length > 256:
-            return None
-        return raw[64 : 64 + length].decode("utf-8", errors="replace").strip() or None
-    except Exception:
+        return raw[64:64 + length].decode("utf-8").strip() or None
+    except UnicodeDecodeError:
         return None
 
 
 def _decode_uint(hex_result: str | None) -> int | None:
-    if not hex_result or not hex_result.startswith("0x"):
+    # ABI static uint values occupy exactly one unsigned 32-byte word.
+    if hex_result is None or len(hex_result) != 66 or not _is_hex_data(hex_result):
         return None
-    try:
-        return int(hex_result, 16)
-    except ValueError:
-        return None
+    return int(hex_result, 16)
 
 
 async def _analyze_contract(rpc: str, address: str) -> dict:
@@ -97,19 +119,15 @@ async def _analyze_contract(rpc: str, address: str) -> dict:
         "symbol": None,
         "decimals": None,
         "total_supply": None,
-        "rpc_reachable": False,
+        "code_response_valid": False,
     }
     async with httpx.AsyncClient(timeout=8) as client:
-        try:
-            r = await client.post(
-                rpc,
-                json={"jsonrpc": "2.0", "id": 1, "method": "eth_getCode", "params": [address, "latest"]},
-            )
-            code = r.json().get("result")
-            out["rpc_reachable"] = True
-            out["has_code"] = isinstance(code, str) and len(code) > 4
-        except Exception:
+        code = await _rpc_data(client, rpc, "eth_getCode", [address, "latest"])
+        if code is None:
             return out
+        # A successful, valid empty result is the only evidence of no code.
+        out["code_response_valid"] = True
+        out["has_code"] = code != "0x"
 
         if not out["has_code"]:
             return out
@@ -145,23 +163,23 @@ async def token_snapshot(request: Request, body: TokenSnapshotRequest):
         rpc = _rpc_url_for_chain(chain)
         if rpc:
             info = await _analyze_contract(rpc, subject.lower())
-            if not info["rpc_reachable"]:
+            if not info["code_response_valid"]:
                 checks.append(TokenSnapshotCheck(
                     key="onchain_lookup", label="On-chain lookup", status="needs_evidence",
-                    note=f"Chain RPC for '{chain}' is unreachable right now; re-run or use the full report.",
+                    note=f"No valid contract-code response received from the RPC for '{chain}'; retry the check. Contract presence is unknown.",
                 ))
             elif not info["has_code"]:
                 score -= 30
                 checks.append(TokenSnapshotCheck(
                     key="contract_code", label="Contract deployed", status="warn",
-                    note="No contract bytecode found at this address on the selected chain — wrong chain or not a contract.",
+                    note="The configured RPC returned empty bytecode at this address. Check the address and network.",
                 ))
             else:
                 onchain_verified = True
                 score += 15
                 checks.append(TokenSnapshotCheck(
                     key="contract_code", label="Contract deployed", status="pass",
-                    note="Contract bytecode verified on-chain.",
+                    note="Non-empty bytecode returned by the configured RPC. This does not establish contract safety.",
                 ))
                 token_name = info["name"]
                 token_symbol = info["symbol"]
@@ -171,14 +189,13 @@ async def token_snapshot(request: Request, body: TokenSnapshotRequest):
                 if erc20_ok:
                     score += 15
                     checks.append(TokenSnapshotCheck(
-                        key="erc20_interface", label="ERC-20 interface", status="pass",
+                        key="erc20_interface", label="ERC-20 metadata", status="pass",
                         note=f"Readable token metadata: {token_symbol}, {token_decimals} decimals.",
                     ))
                 else:
-                    score -= 10
                     checks.append(TokenSnapshotCheck(
-                        key="erc20_interface", label="ERC-20 interface", status="warn",
-                        note="Standard ERC-20 metadata calls did not fully resolve — non-standard or proxy contract.",
+                        key="erc20_interface", label="ERC-20 metadata", status="needs_evidence",
+                        note="Token metadata could not be fully decoded. This may reflect an RPC failure or unsupported return format; contract behavior remains unverified.",
                     ))
         else:
             checks.append(TokenSnapshotCheck(
@@ -192,7 +209,7 @@ async def token_snapshot(request: Request, body: TokenSnapshotRequest):
         ))
         score -= 5
 
-    # Evidence areas the free snapshot cannot verify — the paid report covers these.
+    # Evidence areas the free snapshot cannot verify.
     for key, label in [
         ("holder_concentration", "Holder concentration"),
         ("liquidity_proof", "Liquidity proof"),
@@ -201,7 +218,7 @@ async def token_snapshot(request: Request, body: TokenSnapshotRequest):
     ]:
         checks.append(TokenSnapshotCheck(
             key=key, label=label, status="needs_evidence",
-            note="Requires the full Token Risk Report Pro analysis.",
+            note="Not checked by this snapshot; independent evidence is required.",
         ))
 
     score = max(5, min(95, score))
