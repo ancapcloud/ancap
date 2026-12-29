@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 test("local comparison detects conflicts without a provider call or checkout", async ({page, context, baseURL}) => {
   await context.addCookies([{ name: "ancap-lang", value: "en", url: baseURL! }]);
@@ -68,8 +69,8 @@ test("offline CLI report shows measured coverage locally and clears invalid repl
   const tool=page.locator("#offline-acceptance-report");
   await tool.locator("summary").click();
   const file=tool.getByLabel("Open local report JSON");
-  const fixture=(await import("./fixtures/offline-acceptance-report.json")).default;
-  await file.setInputFiles({name:"report.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(fixture))});
+  const fixture=readFileSync("e2e/fixtures/offline-acceptance-report.json");
+  await file.setInputFiles({name:"report.json",mimeType:"application/json",buffer:fixture});
   const candidates=tool.getByTestId("benchmark-candidate");
   await expect(candidates).toHaveCount(2);
   await expect(candidates.nth(0)).toContainText("350 ms");
