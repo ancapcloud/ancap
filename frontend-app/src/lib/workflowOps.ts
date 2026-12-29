@@ -75,42 +75,69 @@ export function portableDraftPlan(draft: {
   return plan;
 }
 
+export const WORKFLOW_CSV_MAX_BYTES = 64000;
+
+// Decode strictly: File.text() would replace invalid UTF-8 bytes with U+FFFD.
+export function parseWorkflowCsvBytes(bytes: Uint8Array): Record<string, string>[] {
+  if (bytes.byteLength > WORKFLOW_CSV_MAX_BYTES) throw new Error("CSV exceeds 64 KB");
+  let text: string;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { throw new Error("CSV must be valid UTF-8"); }
+  return parseWorkflowCsv(text);
+}
+
 export function parseWorkflowCsv(raw: string): Record<string, string>[] {
-  if (new TextEncoder().encode(raw).length > 64000)
+  if (raw.length > WORKFLOW_CSV_MAX_BYTES || new TextEncoder().encode(raw).length > WORKFLOW_CSV_MAX_BYTES)
     throw new Error("CSV exceeds 64 KB");
+  if (raw.includes("\0")) throw new Error("CSV contains a NUL character");
   const rows: string[][] = [];
-  let row: string[] = [],
-    field = "",
-    quoted = false;
+  let row: string[] = [], field = "", started = false;
+  let state: "unquoted" | "quoted" | "closed" = "unquoted";
+  const finishField = () => {
+    row.push(field);
+    if (row.length > 30) throw new Error("CSV has more than 30 columns");
+    field = "";
+    state = "unquoted";
+  };
+  const finishRow = () => {
+    finishField();
+    // Reject empty records instead of silently dropping a requested batch row.
+    if (!row.some(value => value.trim() !== "")) throw new Error("CSV contains an empty row");
+    rows.push(row);
+    if (rows.length > 21) throw new Error("CSV requires headers and 1–20 rows");
+    row = [];
+    started = false;
+  };
   const text = raw.replace(/^\uFEFF/, "");
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === '"') {
-      if (quoted && text[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (quoted) quoted = false;
-      else if (field === "") quoted = true;
-      else throw new Error("Invalid CSV quote");
-    } else if (c === "," && !quoted) {
-      row.push(field);
-      field = "";
-    } else if ((c === "\n" || c === "\r") && !quoted) {
+    if (state === "quoted") {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else state = "closed";
+      } else field += c;
+      continue;
+    }
+    if (c === ",") { started = true; finishField(); }
+    else if (c === "\n" || c === "\r") {
       if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(field);
-      if (row.some(Boolean)) rows.push(row);
-      row = [];
-      field = "";
-    } else field += c;
+      finishRow();
+    } else {
+      // After a closing quote, only a separator, record terminator or EOF is legal.
+      if (state === "closed") throw new Error("Unexpected text after CSV closing quote");
+      started = true;
+      if (c === '"') {
+        if (field !== "") throw new Error("Invalid CSV quote");
+        state = "quoted";
+      } else field += c;
+    }
   }
-  if (quoted) throw new Error("Unclosed CSV quote");
-  row.push(field);
-  if (row.some(Boolean)) rows.push(row);
-  if (rows.length < 2 || rows.length > 21)
+  if (state === "quoted") throw new Error("Unclosed CSV quote");
+  if (started || row.length) finishRow();
+  if (rows.length < 2)
     throw new Error("CSV requires headers and 1–20 rows");
   const headers = rows[0].map((h) => h.trim());
   if (
-    headers.length > 30 ||
     headers.some(
       (h) =>
         !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(h) ||

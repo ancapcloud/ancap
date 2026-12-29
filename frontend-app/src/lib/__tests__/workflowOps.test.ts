@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   parseWorkflowCsv,
+  parseWorkflowCsvBytes,
   quoteWorkflowPlan,
   validateWorkflowPlan,
   portableDraftPlan,
@@ -79,6 +80,23 @@ describe("workflow operations inputs", () => {
       "name\n" + Array(21).fill("x").join("\n"),
     ])
       expect(() => parseWorkflowCsv(data)).toThrow();
+  });
+  it("keeps literal cell content and row order including quoted, empty and multiline cells", () => {
+    expect(parseWorkflowCsv('name,description,tag\r\n"First, Inc.","line 1\r\nline 2",""\r\nSecond,,"  note  "\r\n'))
+      .toEqual([{name:"First, Inc.",description:"line 1\r\nline 2",tag:""},{name:"Second",description:"",tag:"  note  "}]);
+    expect(parseWorkflowCsv('name\n""""')).toEqual([{name:'"'}]);
+  });
+  it.each([
+    'name\n"a"b', 'name\n"a" "b"', 'name\n"a""', 'name\n"abc" ', 'name\nabc"def',
+    'name\nA\n\nB', 'name\n""', 'name,tag\n,', 'name,tag\nA,B\n,', 'name\n   ',
+    'name\nA\n\n', 'name\nA\0B',
+  ])("rejects ambiguous quotes and empty records instead of changing the batch", csv => {
+    expect(() => parseWorkflowCsv(csv)).toThrow();
+  });
+  it("rejects malformed or oversized UTF-8 before parsing", () => {
+    expect(() => parseWorkflowCsvBytes(new Uint8Array([0x6e,0x61,0x6d,0x65,0x0a,0xff]))).toThrow("valid UTF-8");
+    expect(() => parseWorkflowCsvBytes(new Uint8Array(64001))).toThrow("64 KB");
+    expect(parseWorkflowCsvBytes(new TextEncoder().encode("\uFEFFname\nMünster"))).toEqual([{name:"Münster"}]);
   });
   it("calculates exact multi-step batch prices without assumed exchange rates", () => {
     expect(quoteWorkflowPlan(["588307.86", "1117784.92"], 3)).toBe(
