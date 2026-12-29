@@ -39,6 +39,9 @@ describe("public chat name and homepage SEO", () => {
       expect(metadata.alternates?.canonical).toBe("/");
       expect(metadata.title).toEqual({ absolute: title });
       expect(title).toContain(chatName);
+      expect(title.length).toBeLessThanOrEqual(60);
+      expect(title.length).toBeGreaterThanOrEqual(lang === "zh-Hant" ? 25 : 50);
+      expect(String(metadata.description).length).toBeLessThanOrEqual(140);
       expect(typeof metadata.description).toBe("string");
       expect(String(metadata.description)).toContain(chatName);
       expect(metadata.openGraph?.title).toBe(title);

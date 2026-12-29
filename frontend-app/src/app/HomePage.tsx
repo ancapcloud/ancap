@@ -21,6 +21,7 @@ import {
   WorkflowFooter,
 } from "@/components/WorkflowPresentation";
 import { StartLinks } from "@/components/StartLinks";
+import { homeFaq } from "@/lib/homeSeo";
 import { positioningByLang } from "@/locales/positioning";
 
 export function HomePage() {
@@ -242,6 +243,15 @@ export function HomePage() {
           <p className={s.note}>
             {c.robotsPlanNote}
           </p>
+        </section>
+        <section id="faq" className={s.section}>
+          <h2 className={s.heading}>FAQ</h2>
+          {homeFaq[lang].map(([question, answer]) => (
+            <details key={question} className={s.lead}>
+              <summary style={{ cursor: "pointer" }}>{question}</summary>
+              <p>{answer}</p>
+            </details>
+          ))}
         </section>
       </main>
 

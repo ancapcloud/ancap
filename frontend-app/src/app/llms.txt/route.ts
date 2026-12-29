@@ -5,6 +5,10 @@ const body = `# ANCAP
 ANCAP is a paid AI-workflow platform for crypto teams, AI agents, and workflow creators.
 Users buy useful AI execution with ACP, creators publish paid workflows, and every paid run should produce a proof-backed receipt.
 
+## Customer questions
+- ${SITE_URL}/#faq - Free AI answers questions on the homepage. Review the price before confirming a paid workflow. 1 EUR = 100 ACP.
+- ${SITE_URL}/sitemap.xml - public pages.
+
 ## Core positioning
 - Primary offer: paid AI workflows for crypto teams and AI agents.
 - Internal currency: ACP. External token: rACP on Robinhood Chain. Display conversion: 1 ACP = 10 rACP equivalents.
