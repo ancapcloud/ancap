@@ -20,6 +20,7 @@ import {
   parseWorkflowCsv,
   validateWorkflowPlan,
   portableDraftPlan,
+  starterTemplatePlan,
   quoteWorkflowPlan,
   resultSummary,
 } from "@/lib/workflowOps";
@@ -605,6 +606,32 @@ export function WorkflowStudio() {
                 <p className="mt-2 text-xs text-[var(--text-muted)]">Steps: {item.steps.map((step) => step.slug).join(", ")}</p>
                 <p className="mt-2 text-xs text-[var(--text-muted)]">Required text: {item.test_cases.flatMap((testCase) => testCase.required_text).join(", ")}</p>
                 <p className="mt-2 text-xs text-[var(--text-muted)]">{item.note || c.templatesLead}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" className={button} disabled={busy}
+                    onClick={() => {
+                      setNotice("");
+                      try {
+                        const plan = starterTemplatePlan(item, catalog.map(t => t.slug), lang);
+                        downloadWorkflowJson("ancap-starter-plan.json", plan);
+                      } catch (e) {
+                        setNotice(`${c.error}: ${e instanceof Error ? e.message : String(e)}`);
+                      }
+                    }}>{c.downloadStarter}</button>
+                  <button type="button" className={button} disabled={busy}
+                    onClick={() => {
+                      setNotice("");
+                      try {
+                        const plan = starterTemplatePlan(item, catalog.map(t => t.slug), lang);
+                        // Explicitly acknowledge replacing the current editor (not a saved revision).
+                        if (!window.confirm(c.previewStarterConfirm)) return;
+                        applyDefinition(plan.definition);
+                        setTab("builder");
+                      } catch (e) {
+                        setNotice(`${c.error}: ${e instanceof Error ? e.message : String(e)}`);
+                      }
+                    }}>{c.previewStarter}</button>
+                </div>
+                <p className="mt-2 text-xs leading-6 text-[var(--text-muted)]">{c.localStarterNote}</p>
                 {isAuthenticated ? (
                   <button
                     className={`${button} mt-3`}

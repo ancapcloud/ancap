@@ -128,6 +128,10 @@ export const workflowOpsCopy = {
     templatesLead: "Read-only crypto starters. Copying creates a draft with your ids. Templates are not sold and are not executed.",
     takeDraft: "Take as draft",
     templateGuest: "Sign in to copy this template",
+    downloadStarter: "Download starter plan",
+    previewStarter: "Preview in editor",
+    previewStarterConfirm: "Replace the current editor with this starter? Unsaved edits will be lost. Saved versions are unchanged.",
+    localStarterNote: "Free local draft: no workspace, model call, payment or server save. Select your project before saving.",
   },
   ru: {
     title: "Рабочий кабинет AI",
@@ -257,6 +261,10 @@ export const workflowOpsCopy = {
     templatesLead: "Шаблоны только для чтения. Копия создаёт черновик с вашими id. Шаблон не продаётся и не исполняется.",
     takeDraft: "Взять в черновик",
     templateGuest: "Войдите, чтобы скопировать шаблон",
+    downloadStarter: "Скачать стартовый план",
+    previewStarter: "Открыть в редакторе",
+    previewStarterConfirm: "Заменить текущий черновик этим шаблоном? Несохранённые правки будут потеряны. Сохранённые версии не изменятся.",
+    localStarterNote: "Бесплатный локальный черновик: без вызова модели, оплаты или сохранения на сервере. Перед сохранением выберите проект.",
   },
   uk: {
     title: "Робочий кабінет AI",
@@ -386,6 +394,10 @@ export const workflowOpsCopy = {
     templatesLead: "Шаблони лише для читання. Копія створює чернетку з вашими id. Шаблон не продається і не виконується.",
     takeDraft: "Взяти в чернетку",
     templateGuest: "Увійдіть, щоб скопіювати шаблон",
+    downloadStarter: "Завантажити стартовий план",
+    previewStarter: "Відкрити в редакторі",
+    previewStarterConfirm: "Замінити поточну чернетку цим шаблоном? Незбережені зміни буде втрачено. Збережені версії не зміняться.",
+    localStarterNote: "Безкоштовна локальна чернетка: без виклику моделі, оплати чи збереження на сервері. Перед збереженням оберіть проєкт.",
   },
   de: {
     title: "AI-Arbeitsbereich",
@@ -515,6 +527,10 @@ export const workflowOpsCopy = {
     templatesLead: "Nur-lesen-Vorlagen. Die Kopie erzeugt einen Entwurf mit Ihren Ids. Vorlagen werden nicht verkauft und nicht ausgeführt.",
     takeDraft: "Als Entwurf übernehmen",
     templateGuest: "Anmelden, um diese Vorlage zu kopieren",
+    downloadStarter: "Startplan herunterladen",
+    previewStarter: "Im Editor öffnen",
+    previewStarterConfirm: "Aktuellen Entwurf durch diese Vorlage ersetzen? Ungespeicherte Änderungen gehen verloren. Gespeicherte Versionen bleiben unverändert.",
+    localStarterNote: "Kostenloser lokaler Entwurf ohne Modellaufruf, Zahlung oder Speicherung auf dem Server. Vor dem Speichern ein Projekt wählen.",
   },
   "zh-Hant": {
     title: "AI 工作空間",
@@ -640,5 +656,9 @@ export const workflowOpsCopy = {
     templatesLead: "唯讀範本。複製會以您的 id 建立草稿。範本不會販售，也不會執行。",
     takeDraft: "取為草稿",
     templateGuest: "登入以複製此範本",
+    downloadStarter: "下載起始計畫",
+    previewStarter: "在編輯器中預覽",
+    previewStarterConfirm: "以此範本取代目前草稿？未儲存的修改將遺失，已儲存版本不會變更。",
+    localStarterNote: "免費本機草稿：不呼叫模型、不付款、不儲存至伺服器。儲存前請選擇專案。",
   },
 } as const satisfies Record<Language, Record<string, string>>;
