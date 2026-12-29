@@ -564,6 +564,16 @@ test("compare public offer snapshots across pages without buying or refreshing t
   await expect(snapshots.last()).toContainText("Local node");
   await expect(add(1)).toBeDisabled();
   await expect(result).toContainText("not live prices, checkout quotes or quality scores");
+  const scenario=result.locator("#team-cost-scenario");
+  await scenario.getByLabel("Planned runs (1–100)").fill("3");
+  await scenario.getByLabel("Optional budget (ACP)").fill("190");
+  await expect(scenario.getByTestId("team-cost-total")).toHaveText("€1.95 · 195.00 ACP");
+  await expect(scenario).toContainText("Budget shortfall");
+  await expect(scenario.getByTestId("team-budget-difference")).toHaveText("5.00 ACP");
+  await scenario.getByLabel("Planned runs (1–100)").fill("101");
+  await expect(scenario.getByTestId("team-cost-total")).toHaveCount(0);
+  await scenario.getByLabel("Planned runs (1–100)").fill("3");
+
   await page.getByRole("button",{name:"Previous",exact:true}).click();
   await expect(cards).toHaveCount(12);
   changed=true;
@@ -571,14 +581,17 @@ test("compare public offer snapshots across pages without buying or refreshing t
   await expect(cards.first()).toContainText("€0.20");
   await expect(snapshots.first()).toContainText("€0.13");
   await expect(snapshots.first()).toContainText("13.00 ACP");
+  await expect(scenario.getByTestId("team-cost-total")).toHaveText("€1.95 · 195.00 ACP");
   await cards.first().getByRole("button",{name:"Remove from comparison",exact:true}).click();
   await expect(snapshots).toHaveCount(4);
   await add(0).click();
   await expect(snapshots.last()).toContainText("€0.20");
   await expect(snapshots.last()).toContainText("20.00 ACP");
+  await expect(scenario.getByTestId("team-cost-total")).toHaveText("€2.16 · 216.00 ACP");
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await result.getByRole("button",{name:"Clear comparison",exact:true}).click();
   await expect(snapshots).toHaveCount(0);
+  await expect(scenario).toHaveCount(0);
   await add(0).click();
   await expect(snapshots).toHaveCount(1);
   await page.reload();

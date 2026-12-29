@@ -4,6 +4,7 @@ import { aiMarket } from "@/locales/aiMarket";
 import { useLanguage } from "@/components/LanguageProvider";
 import type { Language } from "@/locales/translations";
 import { formatAcp } from "./formatAcp";
+import { TeamCostScenario } from "./TeamCostScenario";
 import { maxComparedOffers, type OfferSnapshot } from "./offerSnapshots";
 
 export const offerComparisonCopy = {
@@ -78,5 +79,6 @@ export function OfferComparison({selected, remove, clear}: {
         <button type="button" className={button + " mt-3"} onClick={() => remove(item.id)}>{t.remove}</button>
       </div>)}
     </div>
+    {selected.length >= 2 && <TeamCostScenario selected={selected}/>}
   </section>;
 }
