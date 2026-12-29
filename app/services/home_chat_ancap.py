@@ -13,7 +13,7 @@ async def available(settings) -> bool:
     if not url or not settings.home_chat_enabled:
         return False
     try:
-        async with asyncio.timeout(3), httpx.AsyncClient(trust_env=False) as client:
+        async with asyncio.timeout(3), httpx.AsyncClient(trust_env=False, timeout=3) as client:
             response = await client.get(url.rstrip("/") + "/api/tags")
             models = response.raise_for_status().json()["models"]
             return any(item["name"] == MODEL for item in models)
