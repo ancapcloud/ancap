@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { updateDraftQualityCase, validDraftQualityCases } from "./qualityCases";
+import { updateDraftQualityCase, validDraftQualityCases, previewDraftQuality } from "./qualityCases";
 
 describe("Studio draft quality test groups", () => {
   it("preserves literal punctuation, whitespace and unrelated groups", () => {
@@ -21,5 +21,29 @@ describe("Studio draft quality test groups", () => {
     expect(validDraftQualityCases(Array(11).fill(group))).toBe(false);
     expect(validDraftQualityCases([{...group,required_text:Array(11).fill("yes")}])).toBe(false);
     expect(validDraftQualityCases([{...group,name:"x".repeat(121)}])).toBe(false);
+  });
+});
+
+describe("local draft text preview", () => {
+  const cases=[{name:"A",required_text:["token bio","listing answers, exact"]},{name:"B",required_text:["[literal]"," spaced "]}];
+  it("reports all literal matches per group without case or regex interpretation",()=>{
+    expect(previewDraftQuality(cases,'{"text": "TOKEN BIO; LISTING ANSWERS, EXACT; literal spaced "}')).toEqual({
+      status:"checked",groups:[
+        {name:"A",passed:true,phrases:[{text:"token bio",found:true},{text:"listing answers, exact",found:true}]},
+        {name:"B",passed:false,phrases:[{text:"[literal]",found:false},{text:" spaced ",found:true}]},
+      ],
+    });
+  });
+  it("uses the exact pasted representation and never reports empty checks as passing",()=>{
+    expect(previewDraftQuality([], "hello")).toEqual({status:"no_checks"});
+    expect(previewDraftQuality(cases,"   ")).toEqual({status:"empty"});
+    expect(previewDraftQuality([{name:"A",required_text:[""]}],"hello")).toEqual({status:"invalid_checks"});
+    const result=previewDraftQuality([{name:"A",required_text:["a, b"]}], "a,b");
+    expect(result).toMatchObject({status:"checked",groups:[{passed:false}]});
+  });
+  it("bounds UTF-8 bytes before evaluating",()=>{
+    expect(previewDraftQuality(cases,"中".repeat(21334))).toEqual({status:"too_large"});
+    expect(previewDraftQuality(cases,"a".repeat(64000))).toMatchObject({status:"checked"});
+    expect(previewDraftQuality([{name:"A",required_text:["a".repeat(64001)]}],"a")).toEqual({status:"too_large"});
   });
 });

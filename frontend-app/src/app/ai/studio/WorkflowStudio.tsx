@@ -8,6 +8,7 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { workflowOpsCopy } from "@/locales/workflowOps";
 import { aiMarket } from "@/locales/aiMarket";
 import { ResearchPanel } from "./ResearchPanel";
+import { QualityPreview } from "./QualityPreview";
 import { QualityCaseEditor } from "./QualityCaseEditor";
 import { validDraftQualityCases } from "./qualityCases";
 import { VersionComparison } from "./VersionComparison";
@@ -214,6 +215,7 @@ export function WorkflowStudio() {
     [reportLanguage, setReportLanguage] = useState<string>(lang),
     [assets, setAssets] = useState(""),
     [testCases, setTestCases] = useState<Definition["test_cases"]>([]),
+    [previewRevision, setPreviewRevision] = useState(0),
     [requireReview, setRequireReview] = useState(true),
     [connectionIds, setConnectionIds] = useState<string[]>([]),
     [providerId, setProviderId] = useState(""),
@@ -371,6 +373,7 @@ export function WorkflowStudio() {
     setConnectionIds(id ? d.connection_ids : []);
     setProviderId(id ? d.provider_connection_id || "" : "");
     setTestCases(d.test_cases);
+    setPreviewRevision(n => n + 1);
     setConfirmedRun(null);
     setConfirmedSchedule(null);
   }
@@ -1069,6 +1072,7 @@ export function WorkflowStudio() {
                     setBudget("");
                     setIntervalMinutes(1440);
                     setTestCases([]);
+                    setPreviewRevision(n => n + 1);
                     setConnectionIds([]);
                     setProviderId("");
                     resetRunDraft();
@@ -1247,6 +1251,7 @@ export function WorkflowStudio() {
                   />,
                 )}
                 <QualityCaseEditor lang={lang} cases={testCases} onChange={setTestCases} disabled={!isOwner} />
+                <QualityPreview key={JSON.stringify([ownerId, previewRevision])} lang={lang} cases={testCases} />
                 <p className="text-xs leading-6 text-[var(--text-muted)]">
                   {c.qualityNote}
                 </p>
