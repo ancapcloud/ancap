@@ -1,4 +1,5 @@
 "use client";
+import { SupportAnchor } from "./SupportAnchor";
 import { webInstallByLang } from "@/locales/webInstall";
 import Link from "next/link";
 import { useLanguage } from "./LanguageProvider";
@@ -43,6 +44,6 @@ export function WorkflowFooter() {
   return <footer className={s.footer}><div className={s.footerBrand}><svg viewBox="0 0 40 38" aria-hidden="true"><path d="M4 32 19 6h6l13 26H28L20 17 11 32Z" fill="currentColor"/></svg><div><strong>ANCAP</strong><p>{c.kicker}</p></div></div><nav className={s.projects} aria-label={c.platform}>
     <Link href="/install">{webInstallByLang[lang].link}</Link><Link href="/computer-help">Computer help</Link><Link href="/connect-earn">Connect and earn</Link><Link href="/investors">{c.investors}</Link><Link href="/legal/terms">{t("legal.termsLink")}</Link>
     <Link href="/legal/privacy">{t("legal.privacyLink")}</Link><Link href="/legal/refunds">{t("legal.refundsLink")}</Link>
-    <Link href="/legal">{t("nav.legal")}</Link><a href="mailto:support@ancap.cloud">support@ancap.cloud</a>
+    <Link href="/legal">{t("nav.legal")}</Link><SupportAnchor href="mailto:support@ancap.cloud">support<span>@</span>ancap.cloud</SupportAnchor>
   </nav></footer>;
 }
