@@ -51,9 +51,9 @@ class HomeChatRequest(BaseModel):
             return str(UUID(text))
         except ValueError:
             pass
-        if text.lower() in {"openrouter/free", "ancap/guide"} or _SESSION_MODEL.fullmatch(text):
+        if text.lower() in {"openrouter/free", "ancap/guide", "ancap-qwen:9b"} or _SESSION_MODEL.fullmatch(text):
             return text
-        raise ValueError("session_model must be a marketplace listing id, ancap/guide, or a free OpenRouter model id")
+        raise ValueError("session_model must be a marketplace listing id, ancap-qwen:9b, ancap/guide, or a free OpenRouter model id")
 
     @model_validator(mode="after")
     def _last_message_is_user(self) -> "HomeChatRequest":

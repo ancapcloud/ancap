@@ -1,4 +1,4 @@
-"""Public homepage dialog. Marketplace models first; free fallback if needed."""
+"""Public homepage dialog. ANCAP first, then marketplace models; free fallback if needed."""
 from __future__ import annotations
 
 import time
@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from app.api.deps import DbSession, get_current_user_id
 from app.config import get_settings
 from app.schemas.home_chat import HomeChatRequest, HomeChatResponse, HomeChatStatus
+from app.services import home_chat_ancap
 from app.services.home_chat import (
     HomeChatError,
     complete_home_chat,
@@ -84,6 +85,10 @@ def _guest_cookie_headers(request: Request, guest_id: str) -> dict[str, str]:
 
 @router.get("/status", response_model=HomeChatStatus)
 async def home_chat_status_route(session: DbSession) -> HomeChatStatus:
+    if await home_chat_ancap.available(get_settings()):
+        status = home_chat_status()
+        status.update(configured=True, provider="ancap", label=home_chat_ancap.MODEL)
+        return HomeChatStatus(**status)
     ready, label = await marketplace_chat_available(session)
     return HomeChatStatus(**home_chat_status(marketplace_ready=ready, marketplace_label=label))
 
@@ -138,6 +143,11 @@ async def post_home_chat(
                 label=fact.label,
                 selection="automatic",
                 provider="ancap",
+            )
+        primary = await home_chat_ancap.answer(settings, payload)
+        if primary:
+            return HomeChatResponse(
+                reply=primary.reply, model=primary.model, label=primary.label, provider="ancap",
             )
         marketplace = await answer_with_marketplace(
             session,
