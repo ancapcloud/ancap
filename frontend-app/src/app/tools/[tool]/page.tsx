@@ -1,3 +1,5 @@
+import { publicPageMetadata } from "@/lib/siteSeo";
+import { PublicPageSchema } from "@/components/SeoJsonLd";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import {tools} from "@/lib/startTools";
@@ -12,13 +14,14 @@ function entry(tool:string){
 }
 export async function generateMetadata({params}:Props){
   const {tool}=await params;
-  const [title,description]=entry(tool);
-  return {title:title+" | ANCAP",description,alternates:{canonical:"https://ancap.cloud/tools/"+tool}};
+  entry(tool);
+  return publicPageMetadata(("/tools/"+tool) as Parameters<typeof publicPageMetadata>[0]);
 }
 export default async function Page({params}:Props){
   const {tool}=await params;
   const [title,description,example]=entry(tool);
   return <main className="mx-auto max-w-5xl space-y-5 px-5 py-10">
+    <PublicPageSchema path={"/tools/"+tool} title={title} description={description}/>
     <Link href="/" className="font-semibold">← ANCAP</Link>
     <h1 className="text-3xl font-semibold">{title}</h1>
     <p>{description} Use public text only. Guest limits apply.</p>

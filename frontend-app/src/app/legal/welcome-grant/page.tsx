@@ -1,11 +1,9 @@
+import { publicPageMetadata, sitePages } from "@/lib/siteSeo";
+import { PublicPageSchema } from "@/components/SeoJsonLd";
 import { WelcomeGrantView } from "@/components/legal/LegalViews";
 
-export const metadata = {
-  title: "ANCAP welcome grant — 100 ACP access credit",
-  description:
-    "100 ACP registration grant is a promotional platform credit (nominal $100 label): not a charitable donation, not e-money, not a MiCA public offer, not USD/EUR cash, and not tax-deductible under EU/US/RU rules.",
-};
+export const metadata = publicPageMetadata("/legal/welcome-grant");
 
 export default function LegalWelcomeGrantPage() {
-  return <WelcomeGrantView />;
+  return <><PublicPageSchema path="/legal/welcome-grant" title={sitePages["/legal/welcome-grant"][0]} description={sitePages["/legal/welcome-grant"][1]}/><WelcomeGrantView /></>;
 }

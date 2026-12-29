@@ -1,3 +1,4 @@
+import { publicPageMetadata } from "@/lib/siteSeo";
 import Link from "next/link";
 import { Navigation } from "@/components/Navigation";
 import { SiteLegalFooter } from "@/components/legal/LegalViews";
@@ -8,11 +9,7 @@ import {
   RACP_NETWORK,
 } from "@/lib/racpToken";
 
-export const metadata = {
-  title: "Connect MetaMask from Chrome on iPhone",
-  description:
-    "Use Chrome on iPhone with MetaMask Connect: approve in the MetaMask app, return to Chrome, then add Robinhood Chain and rACP.",
-};
+export const metadata = publicPageMetadata("/docs/racp/metamask");
 
 export default function RacpMetamaskPage() {
   return (

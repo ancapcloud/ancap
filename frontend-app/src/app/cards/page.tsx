@@ -1,13 +1,10 @@
+import { publicPageMetadata } from "@/lib/siteSeo";
 import Link from "next/link";
 import { Navigation } from "@/components/Navigation";
 import { CardsWaitlistForm } from "@/components/CardsWaitlistForm";
 import { WebIdPartnerStatus } from "@/components/WebIdPartnerStatus";
 
-export const metadata = {
-  title: "Physical card / Apple Pay waitlist | ANCAP",
-  description:
-    "Future ACP spend card and Apple Pay interest waitlist. ANCAP does not issue payment cards; KYC may use WebID or an equivalent partner.",
-};
+export const metadata = publicPageMetadata("/cards");
 
 export default function CardsWaitlistPage() {
   return (

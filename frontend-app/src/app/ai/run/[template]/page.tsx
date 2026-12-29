@@ -2,29 +2,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Navigation } from "@/components/Navigation";
 import { WorkflowRunPanel } from "@/components/workflow/WorkflowRunPanel";
-import { catalogPriceLabel, getFallbackWorkflowTemplate, type WorkflowTemplate } from "@/lib/workflowStore";
-import { getServerApiBase, serverApiFetch } from "@/lib/serverApi";
+import { catalogPriceLabel } from "@/lib/workflowStore";
+import { getPublicWorkflowTemplate } from "@/lib/publicWorkflowTemplate";
+import { pageMetadata, conciseDescription } from "@/lib/siteSeo";
+import { PublicPageSchema } from "@/components/SeoJsonLd";
 
-const API_BASE = getServerApiBase();
-
-async function getWorkflowTemplate(template: string): Promise<WorkflowTemplate | null> {
-  try {
-    const res = await serverApiFetch(`${API_BASE}/workflow-store/templates/${template}`, {
-      next: { revalidate: 60 },
-    });
-
-    if (res.status === 404) {
-      return getFallbackWorkflowTemplate(template);
-    }
-
-    if (!res.ok) {
-      return getFallbackWorkflowTemplate(template);
-    }
-
-    return (await res.json()) as WorkflowTemplate;
-  } catch {
-    return getFallbackWorkflowTemplate(template);
-  }
+export async function generateMetadata({params}:{params:Promise<{template:string}>}){
+  const {template}=await params;
+  const workflow=await getPublicWorkflowTemplate(template);
+  if(!workflow)return {title:"Workflow not found",robots:{index:false,follow:true}};
+  return pageMetadata("/ai/run/"+workflow.slug,workflow.title+" workflow",conciseDescription(workflow.summary+" "+workflow.description));
 }
 
 export default async function WorkflowRunTemplatePage({
@@ -33,7 +20,7 @@ export default async function WorkflowRunTemplatePage({
   params: Promise<{ template: string }>;
 }) {
   const { template } = await params;
-  const workflow = await getWorkflowTemplate(template);
+  const workflow = await getPublicWorkflowTemplate(template);
 
   if (!workflow) {
     notFound();
@@ -41,6 +28,7 @@ export default async function WorkflowRunTemplatePage({
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      <PublicPageSchema path={"/ai/run/"+workflow.slug} title={workflow.title+" workflow"} description={conciseDescription(workflow.summary+" "+workflow.description)}/>
       <Navigation />
       <main className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-10">
         <div className="mb-6">

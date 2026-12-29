@@ -16,12 +16,12 @@ export function NetworkBackground({ embedded = false }: { embedded?: boolean }) 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Respect the user's "Reduce motion" OS preference. We still draw a
+    // Respect reduced motion and avoid continuous canvas work on narrow screens. Draw a
     // single static frame so the page does not look empty, but the
     // requestAnimationFrame loop is never started.
     const motionQuery =
       typeof window !== "undefined" && typeof window.matchMedia === "function"
-        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        ? window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 767px)")
         : null;
     let prefersReducedMotion = motionQuery?.matches ?? false;
 
@@ -181,7 +181,11 @@ export function NetworkBackground({ embedded = false }: { embedded?: boolean }) 
       startLoop();
     }
 
-    window.addEventListener("resize", resize);
+    function onResize() {
+      resize();
+      if (prefersReducedMotion) drawFrame(false);
+    }
+    window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onScroll, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityChange);
     motionQuery?.addEventListener?.("change", onMotionChange);
@@ -190,7 +194,7 @@ export function NetworkBackground({ embedded = false }: { embedded?: boolean }) 
     startLoop();
 
     return () => {
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onScroll);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       motionQuery?.removeEventListener?.("change", onMotionChange);

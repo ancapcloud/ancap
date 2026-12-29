@@ -1,10 +1,9 @@
+import { publicPageMetadata, sitePages } from "@/lib/siteSeo";
+import { PublicPageSchema } from "@/components/SeoJsonLd";
 import { TermsView } from "@/components/legal/LegalViews";
 
-export const metadata = {
-  title: "User Agreement",
-  description: "ANCAP user agreement for paid AI workflows, ACP payments, creator listings, API usage, and proof receipts.",
-};
+export const metadata = publicPageMetadata("/legal/terms");
 
 export default function TermsPage() {
-  return <TermsView />;
+  return <><PublicPageSchema path="/legal/terms" title={sitePages["/legal/terms"][0]} description={sitePages["/legal/terms"][1]}/><TermsView /></>;
 }

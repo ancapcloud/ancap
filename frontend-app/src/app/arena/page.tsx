@@ -224,7 +224,7 @@ export default function ArenaPage() {
           ))}
         </section>
 
-        <Link href="/wallet" className="inline-block text-sm text-slate-400 underline">
+        <Link href="/wallet/acp" className="inline-block text-sm text-slate-400 underline">
           {t("arenaPage.acpWallet")}
         </Link>
       </div>

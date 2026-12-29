@@ -4,6 +4,8 @@ from uuid import uuid4
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
+from fastapi.openapi.docs import get_swagger_ui_oauth2_redirect_html
+from app.api.docs_page import render_docs
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -259,10 +261,30 @@ app = FastAPI(
     lifespan=lifespan,
     # Public OpenAPI/Swagger: site links and BscScan/dev expect
     # https://ancap.cloud/api/docs (nginx strips /api → FastAPI /docs).
-    docs_url="/docs",
+    docs_url=None,
     redoc_url="/redoc",
     openapi_url="/openapi.json",
 )
+
+@app.api_route("/docs", methods=["GET", "HEAD"], include_in_schema=False)
+async def public_api_docs(request: Request):
+    root_path = request.scope.get("root_path", "").rstrip("/")
+    # The main host strips /api before forwarding to FastAPI. Preserve the
+    # directly served api.ancap.cloud route and the framework root-path support.
+    host = request.url.hostname or ""
+    oauth_path = root_path + "/docs/oauth2-redirect"
+    if not root_path and host in {"ancap.cloud", "www.ancap.cloud"}:
+        oauth_path = "/api" + oauth_path
+    return render_docs(
+        openapi_url=root_path + app.openapi_url,
+        oauth2_redirect_url=oauth_path,
+    )
+
+
+@app.api_route("/docs/oauth2-redirect", methods=["GET", "HEAD"], include_in_schema=False)
+async def public_api_docs_oauth_redirect():
+    return get_swagger_ui_oauth2_redirect_html()
+
 
 _cors_origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
 app.add_middleware(AccountKeyUsageMiddleware)

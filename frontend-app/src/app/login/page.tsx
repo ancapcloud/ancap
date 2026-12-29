@@ -1,10 +1,8 @@
 import { Suspense } from "react";
-import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/siteSeo";
 import { LoginForm } from "./LoginForm";
 
-export const metadata: Metadata = {
-  title: "Login · ANCAP Platform",
-};
+export const metadata=pageMetadata("/login","Sign in","Sign in to your ANCAP account to manage your workflows, wallet and execution receipts.",false);
 
 export default function LoginPage() {
   return (
