@@ -4,6 +4,7 @@ import {
   quoteWorkflowPlan,
   validateWorkflowPlan,
   portableDraftPlan,
+  starterTemplatePlan,
 } from "../workflowOps";
 
 describe("workflow operations inputs", () => {
@@ -86,5 +87,36 @@ describe("workflow operations inputs", () => {
     expect(quoteWorkflowPlan(["0.1", "0.2"], 2)).toBe("0.6");
     expect(quoteWorkflowPlan(["-1"])).toBeNull();
     expect(quoteWorkflowPlan(["1"], 21)).toBeNull();
+  });
+});
+
+
+describe("portable public starter templates", () => {
+  const starter = {
+    id: "listing-pack", title: "Listing pack draft", summary: "Reusable listing answers.",
+    steps: [{slug:"token-listing-pack",inputs:{audience:"listing editors"}}],
+    test_cases: [{name:"Listing sections",required_text:["Token bio","Listing answers, exact"]}],
+    require_review:true,sellable:false,executes:false,connection_ids:[],provider_connection_id:null,
+  };
+  it("uses the same portable schema and retains public per-step inputs and grouped tests", () => {
+    const plan = starterTemplatePlan({...starter, project_id:"ignored-project", monthly_budget_acp:"99"}, ["token-listing-pack"], "de");
+    expect(plan.definition).toEqual({name:starter.title,project_id:"",steps:starter.steps,
+      inputs:{task_description:starter.summary,language:"de"},coin_ids:[],require_review:true,
+      connection_ids:[],provider_connection_id:null,test_cases:starter.test_cases});
+    expect(() => validateWorkflowPlan(JSON.parse(JSON.stringify(plan)))).not.toThrow();
+    expect(JSON.stringify(plan)).not.toMatch(/ignored-project|monthly_budget_acp/);
+  });
+  it("rejects unavailable slugs and non-read-only or bound templates", () => {
+    expect(() => starterTemplatePlan(starter, [], "en")).toThrow();
+    for (const invalid of [{...starter,sellable:true},{...starter,executes:true},{...starter,require_review:false},
+      {...starter,connection_ids:["delivery"]},{...starter,provider_connection_id:"provider"},
+      {...starter,steps:[{...starter.steps[0],model_offer_id:"model"}]}])
+      expect(() => starterTemplatePlan(invalid, ["token-listing-pack"], "en")).toThrow();
+  });
+  it("rejects malformed or oversized starters before applying the editor", () => {
+    for (const invalid of [{...starter,title:" "},{...starter,steps:[]},{...starter,summary:"x".repeat(12001)},
+      {...starter,test_cases:[{name:"test",required_text:[1]}]},
+      {...starter,steps:[{slug:"token-listing-pack",inputs:{text:"界".repeat(70000)}}]}])
+      expect(() => starterTemplatePlan(invalid, ["token-listing-pack"], "en")).toThrow();
   });
 });

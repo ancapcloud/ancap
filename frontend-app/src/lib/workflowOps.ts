@@ -166,3 +166,36 @@ export function resultSummary(value: unknown): string {
       "",
   );
 }
+
+// A public starter may be inspected or downloaded before the user creates a
+// workspace. Reuse the same portable definition format as the Studio editor.
+export function starterTemplatePlan(item: unknown, supportedSlugs: readonly string[], language: string) {
+  const object = (v: unknown): v is Record<string, unknown> =>
+    !!v && typeof v === "object" && !Array.isArray(v);
+  if (!object(item) || item.sellable !== false || item.executes !== false ||
+      item.require_review !== true || item.provider_connection_id !== null ||
+      !Array.isArray(item.connection_ids) || item.connection_ids.length !== 0 ||
+      typeof item.title !== "string" || typeof item.summary !== "string" ||
+      item.summary.length > 12000 || !Array.isArray(item.steps) || !Array.isArray(item.test_cases))
+    throw new Error("Unsupported public starter template");
+  const steps = item.steps.map(step => {
+    if (!object(step) || typeof step.slug !== "string" || !supportedSlugs.includes(step.slug) ||
+        !object(step.inputs) || Object.hasOwn(step, "model_offer_id"))
+      throw new Error("Unsupported starter step");
+    return {slug: step.slug, inputs: step.inputs};
+  });
+  const test_cases = item.test_cases.map(test => {
+    if (!object(test) || typeof test.name !== "string" || !Array.isArray(test.required_text) ||
+        !test.required_text.every(t => typeof t === "string"))
+      throw new Error("Invalid starter quality checks");
+    return {name: test.name, required_text: [...test.required_text] as string[]};
+  });
+  return portableDraftPlan({
+    name: item.title,
+    steps,
+    inputs: {task_description: item.summary, language},
+    coin_ids: [],
+    require_review: true,
+    test_cases,
+  });
+}

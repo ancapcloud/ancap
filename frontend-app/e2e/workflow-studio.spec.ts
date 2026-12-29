@@ -596,3 +596,49 @@ test("Studio does not send paid manual runs when the recovery record cannot be s
   await expect(queue).toBeDisabled();
   expect(posts).toBe(0);
 });
+
+test("guest can download and preview a starter without saving, replacing only after confirmation", async ({page}) => {
+  const writes:string[] = [];
+  const privateReads:string[] = [];
+  const starter = {id:"listing-pack", title:"Listing pack draft", summary:"Reusable listing answers.",
+    steps:[{slug:"token-listing-pack",inputs:{audience:"listing editors"}}],
+    test_cases:[{name:"Listing sections",required_text:["Token bio","Listing answers, exact"]}],
+    require_review:true,sellable:false,executes:false,connection_ids:[],provider_connection_id:null};
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if (req.method()!=="GET") writes.push(path);
+    if (path.endsWith("/workflow-ops") || path.endsWith("/ai-providers")) privateReads.push(path);
+    if (path.endsWith("/users/me")) return route.fulfill({status:401,json:{}});
+    if (path.endsWith("/workflow-ops/capabilities")) return ok({workflow_slugs:["token-listing-pack"]});
+    if (path.endsWith("/workflow-store/templates")) return ok({items:[{slug:"token-listing-pack",title:"Listing pack",price:{amount:"10",currency:"ACP"}}]});
+    if (path.endsWith("/workflow-ops/templates")) return ok({items:[starter]});
+    return ok([]);
+  });
+  await page.goto("/ai/studio");
+  const download=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Download starter plan",exact:true}).click();
+  const file=await download;
+  expect(file.suggestedFilename()).toBe("ancap-starter-plan.json");
+  const plan=JSON.parse(await readFile((await file.path())!,"utf8"));
+  expect(plan).toMatchObject({format:"ancap-workflow-plan/v1",definition:{
+    name:starter.title,project_id:"",steps:starter.steps,test_cases:starter.test_cases,
+    inputs:{task_description:starter.summary,language:"en"},require_review:true,
+    coin_ids:[],connection_ids:[],provider_connection_id:null,
+  }});
+  await page.getByRole("button",{name:"Builder",exact:true}).click();
+  await page.getByLabel("Automation name").fill("Keep this draft");
+  page.once("dialog", dialog=>dialog.dismiss());
+  await page.getByRole("button",{name:"Preview in editor",exact:true}).click();
+  await expect(page.getByLabel("Automation name")).toHaveValue("Keep this draft");
+  page.once("dialog",dialog=>dialog.accept());
+  await page.getByRole("button",{name:"Preview in editor",exact:true}).click();
+  await expect(page.getByLabel("Automation name")).toHaveValue(starter.title);
+  await expect(page.getByLabel("Task description")).toHaveValue(starter.summary);
+  await expect(page.getByLabel("Workflow language")).toHaveValue("en");
+  await expect(page.getByLabel("Step model 1")).toHaveValue("");
+  await expect(page.getByText("New editor draft")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Save",exact:true})).toBeDisabled();
+  expect(writes).toEqual([]);
+  expect(privateReads).toEqual([]);
+});
