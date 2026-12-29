@@ -87,6 +87,7 @@ export function WorkflowsCatalog({
             <div>
               <p className={w.groupLabel}>{t("workflowsPage.actionMore")}</p>
               <div className={w.secondaryRow}>
+                <Link href="/ai" className={w.quiet}>ANCAP AI</Link>
                 <Link href="/ai/studio" className={w.quiet}>{t("positioning.studio")}</Link>
                 <Link href="/ai/models" className={w.quiet}>{aiMarket[lang].title}</Link>
                 <Link href="/pricing" className={w.quiet}>{t("workflowsPage.pricing")}</Link>
