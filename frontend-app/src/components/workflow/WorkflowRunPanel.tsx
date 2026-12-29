@@ -9,6 +9,8 @@ import { workflowStore } from "@/lib/api";
 import { catalogPriceLabel } from "@/lib/workflowStore";
 import type { WorkflowTemplate } from "@/lib/workflowStore";
 
+import { emptyListingPackForm, listingPackInputs, readListingPackForm, type ListingPackForm } from "./listingPackInputs";
+
 type WorkflowRun = {
   id: string;
   workflow_slug: string;
@@ -31,16 +33,6 @@ type WorkflowRun = {
   };
   created_at: string;
   owner_user_id?: string | null;
-};
-
-type ListingPackForm = {
-  project_name: string;
-  token_symbol: string;
-  token_type: string;
-  audience: string;
-  chain: string;
-  market: string;
-  liquidity_model: string;
 };
 
 type CampaignBuilderForm = {
@@ -85,16 +77,6 @@ type ReferralEarningsForm = {
   goals_text: string;
   channels_text: string;
   constraints_text: string;
-};
-
-const DEFAULT_LISTING_PACK_FORM: ListingPackForm = {
-  project_name: "",
-  token_symbol: "",
-  token_type: "utility token",
-  audience: "crypto teams",
-  chain: "Base",
-  market: "global crypto market",
-  liquidity_model: "DEX-led liquidity",
 };
 
 const DEFAULT_CAMPAIGN_BUILDER_FORM: CampaignBuilderForm = {
@@ -168,17 +150,7 @@ function buildInputsFromStructuredForm(
   tokenRiskForm: TokenRiskForm,
   referralEarningsForm: ReferralEarningsForm,
 ) {
-  if (workflowSlug === "token-listing-pack") {
-    return {
-      project_name: listingPackForm.project_name.trim(),
-      token_symbol: listingPackForm.token_symbol.trim(),
-      token_type: listingPackForm.token_type.trim(),
-      audience: listingPackForm.audience.trim(),
-      chain: listingPackForm.chain.trim(),
-      market: listingPackForm.market.trim(),
-      liquidity_model: listingPackForm.liquidity_model.trim(),
-    };
-  }
+  if (workflowSlug === "token-listing-pack") return listingPackInputs(listingPackForm);
 
   if (workflowSlug === "crypto-campaign-builder") {
     return {
@@ -249,17 +221,8 @@ function hydrateStructuredFormFromInputs(
   referralEarningsForm?: ReferralEarningsForm;
 } {
   if (workflowSlug === "token-listing-pack") {
-    return {
-      listingPackForm: {
-        project_name: String(inputs.project_name || ""),
-        token_symbol: String(inputs.token_symbol || ""),
-        token_type: String(inputs.token_type || DEFAULT_LISTING_PACK_FORM.token_type),
-        audience: String(inputs.audience || DEFAULT_LISTING_PACK_FORM.audience),
-        chain: String(inputs.chain || DEFAULT_LISTING_PACK_FORM.chain),
-        market: String(inputs.market || DEFAULT_LISTING_PACK_FORM.market),
-        liquidity_model: String(inputs.liquidity_model || DEFAULT_LISTING_PACK_FORM.liquidity_model),
-      },
-    };
+    const form = readListingPackForm(inputs);
+    return form ? { listingPackForm: form } : {};
   }
 
   if (workflowSlug === "crypto-campaign-builder") {
@@ -338,7 +301,7 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
   const [unlockFullResult, setUnlockFullResult] = useState(true);
   const [useStructuredForm, setUseStructuredForm] = useState(supportsStructuredWorkflow(workflow.slug));
   const [inputsText, setInputsText] = useState(JSON.stringify({}, null, 2));
-  const [listingPackForm, setListingPackForm] = useState<ListingPackForm>(DEFAULT_LISTING_PACK_FORM);
+  const [listingPackForm, setListingPackForm] = useState<ListingPackForm>(emptyListingPackForm);
   const [campaignBuilderForm, setCampaignBuilderForm] = useState<CampaignBuilderForm>(DEFAULT_CAMPAIGN_BUILDER_FORM);
   const [telegramGrowthForm, setTelegramGrowthForm] = useState<TelegramGrowthForm>(DEFAULT_TELEGRAM_GROWTH_FORM);
   const [airdropBountyForm, setAirdropBountyForm] = useState<AirdropBountyForm>(DEFAULT_AIRDROP_BOUNTY_FORM);
@@ -360,6 +323,10 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
   );
 
   const pricePreview = catalogPriceLabel(workflow);
+  const listingWorkflow = workflow.slug === "token-listing-pack";
+  const displayedInputsText = listingWorkflow && useStructuredForm
+    ? JSON.stringify(listingPackInputs(listingPackForm), null, 2)
+    : inputsText;
 
   useEffect(() => {
     const prefillMode = searchParams?.get("prefill");
@@ -384,6 +351,12 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
       }
 
       if (supportsStructuredForm) {
+        if (workflow.slug === "token-listing-pack") {
+          const listingForm = readListingPackForm(nextInputs);
+          setUseStructuredForm(listingForm !== null);
+          if (listingForm) setListingPackForm(listingForm);
+          return;
+        }
         setUseStructuredForm(true);
         const hydrated = hydrateStructuredFormFromInputs(workflow.slug, nextInputs);
         if (hydrated.listingPackForm) setListingPackForm(hydrated.listingPackForm);
@@ -399,7 +372,7 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
   }, [prefillAppliedKey, searchParams, workflow.slug, workflow.accepted_currencies, supportsStructuredForm]);
 
   useEffect(() => {
-    if (!supportsStructuredForm || !useStructuredForm) return;
+    if (!supportsStructuredForm || !useStructuredForm || workflow.slug === "token-listing-pack") return;
     const nextInputs = buildInputsFromStructuredForm(
       workflow.slug,
       listingPackForm,
@@ -456,7 +429,7 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
     setSubmitting(true);
     setError("");
     try {
-      const parsed = JSON.parse(inputsText || "{}");
+      const parsed = JSON.parse(displayedInputsText || "{}");
       const inputs =
         requiresAdultAttestation
           ? { ...parsed, adult_age_attested: true, age_gate: "18_or_21_by_jurisdiction" }
@@ -532,7 +505,27 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setUseStructuredForm((value) => !value)}
+                  onClick={() => {
+                    if (!listingWorkflow) {
+                      setUseStructuredForm(value => !value);
+                      return;
+                    }
+                    setError("");
+                    if (useStructuredForm) {
+                      setInputsText(displayedInputsText);
+                      setUseStructuredForm(false);
+                      return;
+                    }
+                    try {
+                      const form = readListingPackForm(JSON.parse(inputsText));
+                      if (form) {
+                        setListingPackForm(form);
+                        setUseStructuredForm(true);
+                        return;
+                      }
+                    } catch { /* Preserve invalid JSON for correction. */ }
+                    setError(t("workflowRunPanel.listingJsonPreserve"));
+                  }}
                   className="rounded-full border border-white/15 px-4 py-2 text-sm font-semibold text-white/85 transition hover:border-white/30 hover:text-white"
                 >
                   {useStructuredForm ? t("workflowRunPanel.switchToJson") : t("workflowRunPanel.switchToForm")}
@@ -543,6 +536,7 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
 
           {useStructuredForm && workflow.slug === "token-listing-pack" && (
             <div className="grid gap-4 md:grid-cols-2">
+              <p className="md:col-span-2 text-sm text-white/65">{t("workflowRunPanel.listingEvidenceHint")}</p>
               <InputField label={t("workflowRunPanel.projectName")} value={listingPackForm.project_name} onChange={(value) => setListingPackForm((prev) => ({ ...prev, project_name: value }))} />
               <InputField label={t("workflowRunPanel.tokenSymbol")} value={listingPackForm.token_symbol} onChange={(value) => setListingPackForm((prev) => ({ ...prev, token_symbol: value }))} />
               <InputField label={t("workflowRunPanel.tokenType")} value={listingPackForm.token_type} onChange={(value) => setListingPackForm((prev) => ({ ...prev, token_type: value }))} />
@@ -551,6 +545,13 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
               <InputField label={t("workflowRunPanel.market")} value={listingPackForm.market} onChange={(value) => setListingPackForm((prev) => ({ ...prev, market: value }))} />
               <div className="md:col-span-2">
                 <InputField label={t("workflowRunPanel.liquidityModel")} value={listingPackForm.liquidity_model} onChange={(value) => setListingPackForm((prev) => ({ ...prev, liquidity_model: value }))} />
+              </div>
+              <InputField label={t("workflowRunPanel.listingContractAddress")} value={listingPackForm.contract_address} onChange={value => setListingPackForm(prev => ({ ...prev, contract_address: value }))} />
+              <div className="md:col-span-2 grid gap-4">
+                {(["project_overview", "problem", "solution", "token_utility"] as const).map((field) => (
+                  <TextareaField key={field} label={t(`workflowRunPanel.listing_${field}`)} rows={3}
+                    value={listingPackForm[field]} onChange={value => setListingPackForm(prev => ({ ...prev, [field]: value }))} />
+                ))}
               </div>
             </div>
           )}
@@ -626,8 +627,10 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
           <div>
             <div className="mb-2 text-xs uppercase tracking-[0.18em] text-white/45">{t("workflowRunPanel.inputsJson")}</div>
             <textarea
-              value={inputsText}
+              aria-label={t("workflowRunPanel.inputsJson")}
+              value={displayedInputsText}
               onChange={(e) => {
+                if (listingWorkflow) setError("");
                 setUseStructuredForm(false);
                 setInputsText(e.target.value);
               }}
@@ -732,6 +735,7 @@ function InputField({ label, value, onChange }: { label: string; value: string; 
     <div>
       <div className="mb-2 text-xs uppercase tracking-[0.18em] text-white/45">{label}</div>
       <input
+        aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="w-full rounded-2xl border border-white/10 bg-[var(--bg)] px-4 py-3 text-sm text-white outline-none"
@@ -745,6 +749,7 @@ function TextareaField({ label, value, rows, onChange }: { label: string; value:
     <div>
       <div className="mb-2 text-xs uppercase tracking-[0.18em] text-white/45">{label}</div>
       <textarea
+        aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         rows={rows}
