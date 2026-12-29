@@ -175,11 +175,23 @@ def _workflow_prompt(template: WorkflowTemplatePublic, inputs: dict[str, Any]) -
             "Do not infer risk severity or safety from missing evidence; give concrete verification steps.\n"
             "Explicitly state the verification limits and that this is not investment advice.\n"
         )
+    launch_listing_extra = ""
+    if template.slug in {"token-launch-audit-pack", "exchange-listing-submission-pack"}:
+        launch_listing_extra = (
+            "This is an input-only checklist or draft, not an independent audit or venue decision.\n"
+            "No external source retrieval, blockchain verification, eligibility check, or submission is performed.\n"
+            "Label supplied claims as unverified. Do not invent token utility, liquidity, customers, "
+            "partners, regulatory approval, legal status, or venue requirements.\n"
+            "Missing evidence is not a finding of readiness or risk severity. "
+            "Use needs_evidence, null numeric readiness scores, and not_assessed launch status.\n"
+            "For listing answers, identify missing information rather than filling gaps with invented facts.\n"
+            "Do not give a go/no-go verdict, listing approval, or permission to launch.\n"
+        )
     return (
         "You are ANCAP's paid AI-workflow execution engine.\n"
         "Return ONLY valid JSON. Do not include markdown fences.\n"
         "Do not promise token price certainty, yield, listing approval, or guaranteed investment returns.\n"
-        f"{markets_extra}{token_risk_extra}"
+        f"{markets_extra}{token_risk_extra}{launch_listing_extra}"
         "The JSON must include: status, workflow_slug, template_title, delivery, deliverable, execution_summary.\n\n"
         f"Workflow slug: {template.slug}\n"
         f"Workflow title: {template.title}\n"
@@ -444,6 +456,33 @@ async def execute_paid_workflow_with_llm(
             result["verification_scope"] = scope
             if isinstance(result.get("deliverable"), dict):
                 result["deliverable"]["verification_scope"] = scope
+        if template.slug in {"token-launch-audit-pack", "exchange-listing-submission-pack"}:
+            scope = (
+                "Model-generated draft based on buyer inputs only. ANCAP did not "
+                "independently verify claims, liquidity, venue eligibility or launch readiness. "
+                "No application was submitted. Not an audit or launch approval."
+            )
+            result["verification_scope"] = scope
+            if isinstance(result.get("deliverable"), dict):
+                result["deliverable"]["verification_scope"] = scope
+            if template.slug == "token-launch-audit-pack":
+                # These structured fields are assessment outcomes, not model judgments.
+                # Preserve the input-only checklist even if the provider returns numbers
+                # or substitutes an unexpected scorecard type.
+                checklist = execute_workflow_template(template, inputs or {})["deliverable"]["scorecard"]
+                for container in (result, result.get("deliverable")):
+                    if not isinstance(container, dict):
+                        continue
+                    container["launch_readiness_score"] = None
+                    container["evidence_status"] = "needs_evidence"
+                    container["go_no_go"] = {
+                        "status": "not_assessed",
+                        "reason": "Independent evidence review is required; model output is not a launch decision.",
+                    }
+                    if "scorecard" in container or container is result.get("deliverable"):
+                        container["scorecard"] = {
+                            domain: dict(details) for domain, details in checklist.items()
+                        }
         summary = result.setdefault("execution_summary", {})
         if isinstance(summary, dict):
             summary["mode"] = summary.get("mode") or "llm_generated"

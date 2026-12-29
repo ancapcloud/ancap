@@ -12,12 +12,13 @@ type SampleReport = { score: string; summary: string; sections: { title: string;
 
 const shellBySlug: Record<string, SampleReport> = {
   "token-launch-audit-pack": {
-    score: "78 / 100",
-    summary: "Conditional go: launch narrative is usable, but liquidity proof and evidence links need tightening.",
-    quality_contract: ["Launch readiness score", "Gap matrix", "Priority fixes"],
+    score: "Not assessed — evidence required",
+    summary: "Illustrative launch checklist only. Readiness requires independent review of real product, liquidity, disclosures and venue requirements.",
+    quality_contract: ["Launch assessment status", "Gap matrix", "Priority fixes"],
     sections: [
-      { title: "Launch readiness score", body: "Shell sample only. Open a crypto-focus sample for a full editorial report." },
-      { title: "Gap matrix", body: "This page lists sections. It is not a paid audit." },
+      { title: "Launch assessment status", body: "No score or launch recommendation is assigned. Gather current asset identity, liquidity and disclosure evidence." },
+      { title: "Gap matrix", body: "This page lists sections. It is not a paid audit. A missing document is not a readiness finding." },
+      { title: "Priority fixes", body: "Review real product claims, treasury controls and the selected venue’s eligibility requirements before any submission." },
     ],
   },
 };
@@ -54,7 +55,7 @@ export default async function SampleReportPage({ params }: { params: Promise<{ s
   const sample = sampleForWorkflow(workflow);
   const price = servicePriceParts(workflow);
   const full = Boolean(getEditorialSample(slug));
-  const unassessedRisk = slug === "token-risk-report" || slug === "token-risk-report-pro";
+  const unassessedReview = slug === "token-risk-report" || slug === "token-risk-report-pro" || slug === "token-launch-audit-pack";
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
@@ -74,8 +75,8 @@ export default async function SampleReportPage({ params }: { params: Promise<{ s
           <p className="mt-3 max-w-3xl text-sm leading-6 text-amber-100/90">{full ? SAMPLE_DISCLAIMER : "Illustrative outline only. No task has been executed or purchased, and no outcome, inspection or service completion is claimed."}</p>
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-white/10 bg-black/15 p-4">
-              <div className="text-xs uppercase tracking-[0.18em] text-white/45">{unassessedRisk ? "Assessment status" : "Sample score"}</div>
-              <div className={`mt-2 text-xl font-semibold ${unassessedRisk ? "text-amber-100" : "text-emerald-300"}`}>{sample.score}</div>
+              <div className="text-xs uppercase tracking-[0.18em] text-white/45">{unassessedReview ? "Assessment status" : "Sample score"}</div>
+              <div className={`mt-2 text-xl font-semibold ${unassessedReview ? "text-amber-100" : "text-emerald-300"}`}>{sample.score}</div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-black/15 p-4">
               <div className="text-xs uppercase tracking-[0.18em] text-white/45">Price</div>
