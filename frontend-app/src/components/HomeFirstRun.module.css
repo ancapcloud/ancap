@@ -99,3 +99,10 @@ main.homeMain { max-width: 1600px; padding-inline: 48px; }
 
 @media(min-width: 1600px) { .hero h1 { font-size: 86px; } }
 @media(min-width: 1001px) { .offer, .path { padding: 42px; } .offer h3 { font-size: 40px; } .offerBody { font-size: 16px; max-width: 610px; } .offerIcon { width: 52px; height: 52px; border-radius: 15px; } .offerStages { margin-top: 32px; padding-top: 27px; gap: 30px; } .offerStages li { font-size: 13px; flex: 1; } .offerStages span { font-size: 11px; } .path h3 { font-size: 15px; } .path li p { font-size: 14px; max-width: 360px; } .path li { padding-bottom: 30px; } .discoveryCard { padding: 32px; } .discoveryCard p { font-size: 14px; } .discoveryCard h3 { font-size: 26px; margin-top: 28px; } .textLink { font-size: 13px; } .principles > div { padding-block: 30px; } .principles h2 { font-size: 13px; } .principles p { font-size: 13px; } }
+
+@media (max-width: 620px) {
+  main.homeMain > section:not(:first-child) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 600px;
+  }
+}

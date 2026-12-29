@@ -30,6 +30,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Keep localized metadata in <head> even for crawlers with generic user agents.
+  htmlLimitedBots: /.*/,
   reactStrictMode: true,
   transpilePackages: ["@heliofi/checkout-react", "@metamask/connect-evm", "@metamask/connect-multichain"],
   // Avoid one slow SSR page (e.g. tokenomics RPC) killing the whole Docker build.
