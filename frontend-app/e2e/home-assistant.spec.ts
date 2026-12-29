@@ -26,10 +26,15 @@ test("assistant sends a message, pins the model, and supports accessible fullscr
   await page.goto("/");
   await page.getByRole("button", { name: "Necessary only", exact: true }).click();
   const input = page.getByTestId("home-chat-input");
+  const assistant = page.getByTestId("home-chat-model");
+  await expect(assistant).toHaveText("ANCAP");
   await input.fill("Help me find a workflow");
   await page.getByTestId("home-chat-send").click();
   await expect(page.locator("#ask")).toContainText("Fixture response for UI verification.");
-  await expect(page.getByTestId("home-chat-model")).toHaveText("Fixture model");
+  await expect(assistant).toHaveText("ANCAP");
+  await assistant.click();
+  await expect(page.getByTestId("chat-answer-source")).toHaveText("Fixture model");
+  await assistant.click();
   const expand = page.getByTestId("home-chat-fullscreen");
   await expand.click();
   await expect(page.getByRole("dialog", { name: "Free AI" })).toBeVisible();

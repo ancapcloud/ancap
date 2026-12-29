@@ -278,14 +278,14 @@ export function HomeChatDialog({ surface = "inline", onMinimize, example }: { ex
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => setModelOpen((open) => !open)}
               >
-                <span className={styles.modelLabel}>{label}</span>
+                <span className={styles.modelLabel}>ANCAP</span>
                 <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
                   <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
                 </svg>
               </button>
               {modelOpen && (
                 <div className={`${styles.menu} ${styles.menuRight}`} onPointerDown={(event) => event.stopPropagation()}>
-                  <button type="button">{label}</button>
+                  <strong data-testid="chat-answer-source">{label}</strong>
                   <p>{sessionModel ? text.pinnedHint : text.autoHint}</p>
                 </div>
               )}
