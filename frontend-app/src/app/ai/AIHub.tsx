@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Navigation } from "@/components/Navigation";
 import { useLanguage } from "@/components/LanguageProvider";
+import { hubGuide } from "./hubGuide";
 
 const copy = {
   en: {
@@ -55,9 +56,10 @@ const copy = {
 export default function AiHubPage() {
   const { lang } = useLanguage();
   const t = copy[lang];
+  const guide = hubGuide[lang];
   const links = [
     ["/ai/models", t.models],
-    ["/ai/reports", lang === "ru" ? "Отчёты для бизнеса · Качество и продажи" : "Business reports · Quality & Sales"],
+    ["/ai/reports", guide.reports],
     ["/ai/workflows", t.workflows],
     ["/ai/studio", t.studio],
     ["/computer-help", t.help],
@@ -69,15 +71,25 @@ export default function AiHubPage() {
       <main className="mx-auto max-w-3xl px-4 py-10">
         <h1 className="text-3xl font-semibold tracking-[-0.03em]">{t.title}</h1>
         <p className="mt-3 text-sm leading-7 text-[var(--text-muted)]">{t.lead}</p>
-        <ul className="mt-8 grid gap-3">
-          {links.map(([href, label]) => (
+        <h2 className="mt-8 text-xl font-semibold">{guide.heading}</h2>
+        <ul className="mt-4 grid gap-3">
+          {links.map(([href, label], index) => (
             <li key={href}>
-              <Link className="block rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 py-4 font-semibold" href={href}>
-                {label}
+              <Link className="block rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 py-4 font-semibold" href={href} aria-label={label} aria-describedby={`hub-option-${index}`}>
+                <span className="block">{label}</span>
+                <span id={`hub-option-${index}`} className="mt-2 block text-sm font-normal leading-6 text-[var(--text-muted)]">{guide.descriptions[index]}</span>
               </Link>
             </li>
           ))}
         </ul>
+        <section className="mt-8 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+          <h2 className="text-xl font-semibold">{guide.checkTitle}</h2>
+          <p className="text-sm leading-7 text-[var(--text-muted)]">{guide.checkBody}</p>
+          <div className="flex flex-wrap gap-4 text-sm underline">
+            <Link href="/proof-center">{guide.proof}</Link>
+            <Link href="/pricing">{guide.pricing}</Link>
+          </div>
+        </section>
       </main>
     </div>
   );
