@@ -48,3 +48,17 @@ test("public API documentation retains Swagger with crawlable description and he
   expect(html).toContain("<h1>ANCAP Core API reference</h1>");
   expect(html).toContain("SwaggerUIBundle");
 });
+
+test("economy detail metadata uses its own public project and not the catalog canonical", async ({request})=>{
+  const res=await request.get("/economy/aeterna-longevity-brief");
+  expect(res.status()).toBe(200);
+  const head=(await res.text()).split("</head>")[0];
+  expect(head).toContain('rel="canonical" href="https://ancap.cloud/economy/aeterna-longevity-brief"');
+  expect(head).not.toContain('rel="canonical" href="https://ancap.cloud/economy"');
+  const unknown=await request.get("/economy/not-a-real-ancap-project");
+  expect((await unknown.text()).split("</head>")[0]).toContain("noindex");
+  for(const path of ["/developers/usage","/developers/webhooks"]){
+    const detail=await request.get(path);
+    expect((await detail.text()).split("</head>")[0]).toContain("noindex");
+  }
+});
