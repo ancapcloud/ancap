@@ -1817,3 +1817,59 @@ def test_local_qwen_failover_and_repeat_earnings(client, monkeypatch):
             assert await has_live_subscription(s, [a, b], [rid])
 
     asyncio.run(verify_demand_and_subscription())
+
+
+def test_team_terms_are_fresh_buyer_scoped_and_read_only(client, monkeypatch):
+    from app.config import get_settings
+
+    async def passed(*args):
+        return True
+
+    monkeypatch.setattr(providers, "probe", passed)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "ff_ai_paid_calls", True)
+    owner_a, connection_a, a = make_offer(client, SECRET + "-a")
+    owner_b, connection_b, b = make_offer(client, SECRET + "-b")
+    _, _, private = make_offer(client, SECRET + "-private")
+    buyer = register(client)
+    for owner, key in [(owner_a, a), (owner_b, b)]:
+        response = client.post(f"{ROOT}/{key}/checks", headers=owner,
+                               json={"confirm_provider_call": True, "publish_on_success": True})
+        assert response.status_code == 200
+        response = client.post(f"{ROOT}/{key}/consent", headers=owner,
+                               json={"allow_one_call": True})
+        assert response.status_code == 200, response.text
+
+    path = "/v1/ai-models/team-offers"
+    def inspect(headers, ids):
+        return client.get(path, headers=headers, params=[("offer_id", key) for key in ids])
+
+    before_a = client.get(ROOT, headers=owner_a).json()
+    before_b = client.get(ROOT, headers=owner_b).json()
+    result = inspect(buyer, [b, a])
+    assert result.status_code == 200, result.text
+    assert result.headers["cache-control"] == "private, no-store"
+    assert [row["id"] for row in result.json()] == [b, a]
+    assert all(row["paid_available"] and row["check_fresh"] for row in result.json())
+    assert all(row["price_eur"] == "0.13" and row["model"] == "test-model" for row in result.json())
+    for hidden in [SECRET, connection_a["connection_id"], connection_b["connection_id"], "Private account label"]:
+        assert hidden not in result.text
+    assert client.get(ROOT, headers=owner_a).json() == before_a
+    assert client.get(ROOT, headers=owner_b).json() == before_b
+    assert [row["id"] for row in inspect(owner_a, [a, b]).json()] == [b]
+    assert [row["id"] for row in inspect(buyer, [private, a, str(uuid4())]).json()] == [a]
+    assert inspect(buyer, [a, a]).status_code == 422
+    assert inspect(buyer, [a]).status_code == 422
+    assert inspect(buyer, [str(uuid4()) for _ in range(6)]).status_code == 422
+    assert inspect(buyer, [a, "not-a-uuid"]).status_code == 422
+    assert inspect({"Authorization": ""}, [a, b]).status_code in (401, 403)
+
+    monkeypatch.setattr(settings, "ff_ai_paid_calls", False)
+    assert inspect(buyer, [a, b]).json() == []
+    monkeypatch.setattr(settings, "ff_ai_paid_calls", True)
+    assert client.post(f"{ROOT}/{b}/consent", headers=owner_b,
+                       json={"allow_one_call": False}).status_code == 200
+    assert [row["id"] for row in inspect(buyer, [b, a]).json()] == [a]
+    future = providers.now() + timedelta(hours=25)
+    monkeypatch.setattr(providers, "now", lambda: future)
+    assert inspect(buyer, [a, b]).json() == []

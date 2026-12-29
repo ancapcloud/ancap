@@ -1227,3 +1227,59 @@ test("seller readiness explains listing visibility without contacting providers"
   await expect(seller.getByText("Published for estimates only: no current permission for paid calls.")).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+test("comparison team uses fresh exact public offers from different catalogue pages", async ({page})=>{
+  const selectedIds:string[]=[];
+  let reads=0, writes=0, partial=false;
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me"))return ok({id:"buyer",email:"buyer@example.test",display_name:"Buyer"});
+    if(path.endsWith("/keys/account"))return ok(accountKey);
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.includes("/ai-models")&&req.method()!=="GET")writes++;
+    if(path.endsWith("/ai-models")){
+      const offset=Number(url.searchParams.get("offset")),limit=Number(url.searchParams.get("limit"));
+      return ok(Array.from({length:14},(_,i)=>({...offer,id:`offer-${i}`,model:`Model ${i}`,paid_available:true,check_fresh:true})).slice(offset,offset+limit));
+    }
+    if(path.endsWith("/ai-models/team-offers")){
+      reads++;
+      selectedIds.splice(0,selectedIds.length,...url.searchParams.getAll("offer_id"));
+      expect(req.method()).toBe("GET");
+      const data=selectedIds.map((id,i)=>({...offer,id,model:"Fresh model "+i,price_eur:i===0?"0.20":"0.30",paid_available:true,check_fresh:true}));
+      return ok(partial?data.slice(0,1):data);
+    }
+    return ok([]);
+  });
+  const cards=page.locator("#catalog article");
+  const add= (i:number)=>cards.nth(i).getByRole("button",{name:"Add to comparison",exact:true});
+  await page.goto("/ai/models");
+  await expect(cards).toHaveCount(12);
+  await add(1).click();
+  await page.getByRole("button",{name:"Next",exact:true}).click();
+  await expect(cards).toHaveCount(2);
+  await add(0).click();
+  const workflow=page.locator("#comparison-workflow");
+  await workflow.locator("summary").click();
+  const load=workflow.getByRole("button",{name:/Use selected comparison offers/});
+  await load.click();
+  await expect(workflow.getByLabel("Step 1",{exact:true})).toHaveValue("offer-1");
+  await expect(workflow.getByLabel("Step 2",{exact:true})).toHaveValue("offer-12");
+  await expect(workflow.getByLabel("Step 1",{exact:true}).locator("option:checked")).toHaveText(/Fresh model 0 · €0.20/);
+  await expect(workflow.getByLabel("Step 2",{exact:true}).locator("option:checked")).toHaveText(/Fresh model 1 · €0.30/);
+  await expect(workflow.getByLabel("Step execution")).toHaveValue("parallel");
+  await expect(workflow.getByLabel("Instruction 1",{exact:true})).toHaveValue("");
+  await expect(workflow.getByRole("button",{name:/Reserve.*50 ACP/})).toBeDisabled();
+  expect(selectedIds).toEqual(["offer-1","offer-12"]);
+  expect(reads).toBe(1);
+  // A failed inspection must not destroy or silently change the current draft.
+  await workflow.getByLabel("Instruction 1",{exact:true}).fill("Keep my draft");
+  partial=true;
+  page.once("dialog", dialog=>dialog.accept());
+  await load.click();
+  await expect(workflow.getByText("The selected offers changed or are unavailable.",{exact:false})).toBeVisible();
+  await expect(workflow.getByLabel("Instruction 1",{exact:true})).toHaveValue("Keep my draft");
+  await expect(workflow.getByLabel("Step 1",{exact:true})).toHaveValue("offer-1");
+  expect(reads).toBe(2);
+  expect(writes).toBe(0);
+});

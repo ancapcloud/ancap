@@ -368,7 +368,7 @@ export default function AIModels() {
           <OfferComparison selected={selectedOffers}
             remove={id => setSelectedOffers(items => items.filter(item => item.id !== id))}
             clear={() => setSelectedOffers([])} />
-          {allowExternal && user && rows && <Workflow ownerId={user.id} key={"workflow:" + user.id} offers={rows.slice(0,size).filter(row => row.paid_available && row.check_fresh !== false && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
+          {allowExternal && user && rows && <Workflow ownerId={user.id} key={"workflow:" + user.id} offers={rows.slice(0,size).filter(row => row.paid_available && row.check_fresh !== false && !owned.includes(row.id))} comparisonIds={selectedOffers.map(o=>o.id)} done={() => updateOrders(n => n + 1)} />}
           <LocalComparison key={"comparison:" + (user?.id || "guest")} />
           <AcceptanceRehearsal key={"rehearsal:" + (user?.id || "guest")} />
           <AcceptanceReport key={"acceptance:" + (user?.id || "guest")} />

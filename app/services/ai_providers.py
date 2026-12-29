@@ -356,6 +356,29 @@ async def catalog(session, offset, limit, *, runtime="all", sort="price", model_
     ]
 
 
+async def inspect_team_offers(session, buyer, keys):
+    """Bounded, buyer-scoped snapshot of requested orderable public terms."""
+    if not get_settings().ff_ai_paid_calls:
+        return []
+    rows = (await session.execute(
+        select(Listing, Connection)
+        .join(Connection)
+        .where(
+            Listing.id.in_([str(key) for key in keys]),
+            Listing.status == "published",
+            Listing.checked_at > now() - TTL,
+            Connection.owner_user_id != str(buyer),
+        )
+    )).all()
+    # Do not expose connection metadata or a reason for missing private offers.
+    terms = {
+        str(row.id): public_offer(row, runtime="local" if conn.kind == "pc_qwen" else "hosted")
+        for row, conn in rows if eligible(row, conn)
+    }
+    return [terms[str(key)] for key in keys
+            if str(key) in terms and terms[str(key)].paid_available]
+
+
 def public_offer(row, *, demand_price_cap_acp=None, runtime="hosted"):
     """Estimate a standalone request in hundredths of ACP, with no tier discount."""
     charge = eur_to_acp(row.price_eur)
