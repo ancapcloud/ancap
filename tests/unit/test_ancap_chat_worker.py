@@ -36,3 +36,14 @@ def test_no_wrong_model():
         return httpx.Response(200, json={"model":"other","done_reason":"stop","message":{"content":"wrong"}})
     with httpx.Client(transport=httpx.MockTransport(respond), base_url="http://localhost", timeout=1) as local:
         assert generate(local, "test") == ""
+
+
+def test_chat_lease_blocks_background_only_on_dedicated_node(monkeypatch):
+    broker = AsyncMock()
+    broker.__aenter__.return_value = broker
+    monkeypatch.setattr(pc.pc, "broker", lambda: broker)
+    node = SimpleNamespace(id=pc.NODE, owner_id="owner")
+    asyncio.run(pc.pc.busy(node))
+    assert pc.SLOT in broker.exists.call_args.args
+    asyncio.run(pc.pc.busy(node, include_chat=False))
+    assert pc.SLOT not in broker.exists.call_args.args

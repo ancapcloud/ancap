@@ -619,6 +619,12 @@ async def claim_ancap_chat(
     await compute_consent.require_active(session, str(node.owner_id))
     if not accepts_new_jobs(node):
         return None
+    from app.services import compute_splice
+
+    # A separate worker cannot preempt an in-flight local inference. Leave it
+    # untouched and let the visitor use the fallback if this host stays busy.
+    if await compute_splice._busy(session, node, claiming_chat=True):
+        return None
     job = await home_chat_pc.claim()
     if job:
         consume_job_slot(node)

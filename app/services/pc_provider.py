@@ -204,11 +204,15 @@ def _decode_job(box, context):
         return None
 
 
-async def busy(node) -> bool:
+async def busy(node, *, include_chat: bool = True) -> bool:
     """Whether a chat or shard request holds either provider slot for this node."""
     keys = [
         Worker(node.id, node.owner_id, model).key for model in (MODEL, CPU_MODEL)
     ]
+    if include_chat:
+        from app.services.home_chat_pc import NODE, SLOT
+        if str(node.id) == NODE:
+            keys.append(SLOT)
     try:
         async with broker() as r:
             return bool(await r.exists(*keys))

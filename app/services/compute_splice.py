@@ -204,7 +204,7 @@ async def settle(session, operator: str, attempt_id, amount: Decimal) -> dict:
     return attempt_view(attempt)
 
 
-async def _busy(session, node, *, exclude_splice: bool = False) -> bool:
+async def _busy(session, node, *, exclude_splice: bool = False, claiming_chat: bool = False) -> bool:
     stamp = now()
     if await session.scalar(select(trial_active(node.id))):
         return True
@@ -229,7 +229,10 @@ async def _busy(session, node, *, exclude_splice: bool = False) -> bool:
         for row in (node.benchmark or {}).get("loads") or []
     ):
         return True
-    if await pc_provider.busy(node):
+    if claiming_chat:
+        if await pc_provider.busy(node, include_chat=False):
+            return True
+    elif await pc_provider.busy(node):
         return True
     if not exclude_splice and await session.scalar(
         select(ComputeSpliceAttempt.id)
