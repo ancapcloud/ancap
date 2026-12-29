@@ -8,6 +8,8 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { workflowOpsCopy } from "@/locales/workflowOps";
 import { aiMarket } from "@/locales/aiMarket";
 import { ResearchPanel } from "./ResearchPanel";
+import { QualityCaseEditor } from "./QualityCaseEditor";
+import { validDraftQualityCases } from "./qualityCases";
 import { VersionComparison } from "./VersionComparison";
 import { editorRevisionStatus } from "./editorRevisionStatus";
 import { DraftCost, StepModel, useStepOffers } from "./StepModel";
@@ -211,8 +213,7 @@ export function WorkflowStudio() {
     [task, setTask] = useState(""),
     [reportLanguage, setReportLanguage] = useState<string>(lang),
     [assets, setAssets] = useState(""),
-    [requiredText, setRequiredText] = useState(""),
-    [loadedTestCases, setLoadedTestCases] = useState<Definition["test_cases"] | null>(null),
+    [testCases, setTestCases] = useState<Definition["test_cases"]>([]),
     [requireReview, setRequireReview] = useState(true),
     [connectionIds, setConnectionIds] = useState<string[]>([]),
     [providerId, setProviderId] = useState(""),
@@ -369,8 +370,7 @@ export function WorkflowStudio() {
     setRequireReview(d.require_review);
     setConnectionIds(id ? d.connection_ids : []);
     setProviderId(id ? d.provider_connection_id || "" : "");
-    setLoadedTestCases(d.test_cases);
-    setRequiredText(d.test_cases.flatMap((t) => t.required_text).join(", "));
+    setTestCases(d.test_cases);
     setConfirmedRun(null);
     setConfirmedSchedule(null);
   }
@@ -409,19 +409,7 @@ export function WorkflowStudio() {
     require_review: requireReview,
     connection_ids: connectionIds,
     provider_connection_id: providerId || null,
-    // Keep saved test names, grouping and literal punctuation unless the user
-    // deliberately edits the simplified required-text field.
-    test_cases: loadedTestCases ?? (requiredText.trim()
-      ? [
-          {
-            name: "Required text",
-            required_text: requiredText
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean),
-          },
-        ]
-      : []),
+    test_cases: testCases,
   });
   const editorStatus = automationId ? editorRevisionStatus(definition(), selectedRevision?.definition, loadedEditorLanguage) : "new";
   function canReview(run: Operation) {
@@ -1080,8 +1068,7 @@ export function WorkflowStudio() {
                     setVersion(1);
                     setBudget("");
                     setIntervalMinutes(1440);
-                    setRequiredText("");
-                    setLoadedTestCases(null);
+                    setTestCases([]);
                     setConnectionIds([]);
                     setProviderId("");
                     resetRunDraft();
@@ -1259,19 +1246,7 @@ export function WorkflowStudio() {
                     disabled={!isOwner}
                   />,
                 )}
-                {label(
-                  c.quality,
-                  <input
-                    className={field}
-                    placeholder="Required text, required phrase"
-                    value={requiredText}
-                    onChange={(e) => {
-                      setRequiredText(e.target.value);
-                      setLoadedTestCases(null);
-                    }}
-                    disabled={!isOwner}
-                  />,
-                )}
+                <QualityCaseEditor lang={lang} cases={testCases} onChange={setTestCases} disabled={!isOwner} />
                 <p className="text-xs leading-6 text-[var(--text-muted)]">
                   {c.qualityNote}
                 </p>
@@ -1350,6 +1325,7 @@ export function WorkflowStudio() {
                       !isAuthenticated ||
                       !isOwner ||
                       !autoName ||
+                      !validDraftQualityCases(testCases) ||
                       !projectId
                     }
                     onClick={() =>
@@ -1370,7 +1346,7 @@ export function WorkflowStudio() {
                   <button
                     className={button}
                     type="button"
-                    disabled={busy || !isAuthenticated || !isOwner || data.user_id !== ownerId || !autoName.trim()}
+                    disabled={busy || !isAuthenticated || !isOwner || data.user_id !== ownerId || !autoName.trim() || !validDraftQualityCases(testCases)}
                     onClick={() => {
                       setNotice("");
                       try {

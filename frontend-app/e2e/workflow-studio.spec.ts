@@ -164,6 +164,27 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   expect(saved.inputs.language).toBe("de");
   expect(saved.require_review).toBe(true);
   expect(saved.test_cases).toEqual(definition.test_cases);
+  const cases=page.locator("#studio-quality-cases");
+  await expect(cases.getByLabel("Required phrase 1.1")).toHaveValue("first, exact phrase");
+  await expect(cases.getByLabel("Group name 2")).toHaveValue("Sources");
+  await cases.getByLabel("Required phrase 1.1").fill(" first, exact phrase ");
+  await cases.getByRole("button",{name:"Add phrase 1",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Save",exact:true})).toBeDisabled();
+  await expect(page.getByRole("button",{name:"Download editor draft",exact:true})).toBeDisabled();
+  await cases.getByLabel("Required phrase 1.2").fill("literal, comma");
+  await cases.getByRole("button",{name:"Add test group",exact:true}).click();
+  await cases.getByLabel("Group name 3").fill("Temporary");
+  await cases.getByRole("button",{name:"Remove test group 3",exact:true}).click();
+  await expect(cases.getByLabel("Group name 2")).toHaveValue("Sources");
+  await expect(cases.getByLabel("Required phrase 2.2")).toHaveValue("third");
+  await expect(writes).toHaveLength(1);
+  await page.getByRole("button",{name:"Save",exact:true}).click();
+  await expect.poll(()=>writes.length).toBe(2);
+  expect((writes[1] as typeof definition).test_cases).toEqual([
+    {name:"Brand",required_text:[" first, exact phrase ","literal, comma"]},
+    definition.test_cases[1],
+  ]);
+
 });
 
 test("Studio distinguishes editor changes from saved and published revisions", async ({page}) => {
