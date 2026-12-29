@@ -115,6 +115,14 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   expect(writes).toEqual([]);
   const imported = {...definition, steps: [{...definition.steps[0], model_offer_id: offerId}]};
   await page.getByLabel("Import workflow plan", { exact: true }).setInputFiles({ name: "plan.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "ancap-workflow-plan/v1", definition: imported })) });
+  const planPreview=page.locator("#studio-plan-import");
+  await expect(planPreview.getByRole("status")).toContainText("Review the imported plan");
+  await planPreview.getByText("Show exact imported inputs and checks").click();
+  await expect(planPreview.locator("pre")).toContainText("Founders");
+  await expect(planPreview.locator("pre")).not.toContainText(offerId);
+  await expect(planPreview.locator("pre")).not.toContainText(project.id);
+  await expect(page.getByLabel("Automation name")).toHaveValue("Agency report");
+  await planPreview.getByRole("button",{name:"Replace editor with imported plan",exact:true}).click();
   const model = (n: number) => page.getByRole("combobox", {name: "Step model " + n});
   await expect(model(1)).toHaveValue("");
   await expect(page.getByLabel("Workflow language")).toHaveValue("de");
@@ -164,9 +172,49 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   await expect(page.getByLabel("Automation name")).toHaveValue("Unsaved Agency draft");
   await expect(model(1)).toHaveValue(offerId);
   expect(writes).toEqual([]);
-  await page.getByLabel("Import workflow plan",{exact:true}).setInputFiles({
-    name:"ancap-workflow-draft.json",mimeType:"application/json",buffer:Buffer.from(rawDraft),
+  // Reproduce a file read which finishes after the user edits the draft.
+  await page.evaluate(() => {
+    const native=File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer=async function() {
+      if (this.name==="slow-plan.json") {
+        await new Promise<void>(resolve => { (window as any).releasePlanRead=resolve; });
+      }
+      const bytes=await native.call(this);
+      if (this.name==="slow-plan.json") (window as any).slowPlanReadComplete=true;
+      return bytes;
+    };
   });
+  await importPlan.setInputFiles({
+    name:"slow-plan.json",mimeType:"application/json",buffer:Buffer.from(rawDraft),
+  });
+  await expect(planPreview.getByRole("status")).toContainText("Reading workflow plan");
+  await page.getByLabel("Automation name").fill("Later edit");
+  await expect(planPreview.getByRole("status")).toContainText("The editor changed");
+  await page.evaluate(() => (window as any).releasePlanRead());
+  await expect.poll(() => page.evaluate(() => (window as any).slowPlanReadComplete)).toBe(true);
+  await expect(planPreview.getByRole("button",{name:"Replace editor with imported plan",exact:true})).toHaveCount(0);
+  await expect(page.getByLabel("Automation name")).toHaveValue("Later edit");
+  await expect(model(1)).toHaveValue(offerId);
+
+  const file={name:"ancap-workflow-draft.json",mimeType:"application/json",buffer:Buffer.from(rawDraft)};
+  await importPlan.setInputFiles(file);
+  await expect(planPreview.getByRole("status")).toContainText("Review the imported plan");
+  await expect(page.getByLabel("Automation name")).toHaveValue("Later edit");
+  await expect(model(1)).toHaveValue(offerId);
+  await planPreview.getByRole("button",{name:"Discard import",exact:true}).click();
+  await expect(planPreview).toHaveCount(0);
+  await expect(page.getByLabel("Automation name")).toHaveValue("Later edit");
+  // The same file can be selected again. An editor change also revokes a
+  // completed preview, not just a pending read.
+  await importPlan.setInputFiles(file);
+  await expect(planPreview.getByRole("status")).toContainText("Review the imported plan");
+  await page.getByLabel("Automation name").fill("Another edit");
+  await expect(planPreview.getByRole("status")).toContainText("The editor changed");
+  await expect(planPreview.getByRole("button",{name:"Replace editor with imported plan",exact:true})).toHaveCount(0);
+  await importPlan.setInputFiles(file);
+  await expect(planPreview.getByRole("status")).toContainText("Review the imported plan");
+  expect(writes).toEqual([]);
+  await planPreview.getByRole("button",{name:"Replace editor with imported plan",exact:true}).click();
   await expect(page.getByLabel("Automation name")).toHaveValue("Unsaved Agency draft");
   await expect(model(1)).toHaveValue("");
   await model(1).selectOption(offerId);
