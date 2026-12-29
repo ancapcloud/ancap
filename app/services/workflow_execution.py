@@ -96,12 +96,12 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="token-launch-audit-pack",
         title="Token Launch Audit Pack",
         category="Audit",
-        summary="Audit launch readiness across token narrative, liquidity proof, campaign plan, and trust signals.",
-        description="Produces a launch-readiness audit with scoring, gaps, mitigation tasks, and a proof-backed delivery receipt.",
+        summary="Organize token launch evidence, disclosure gaps, campaign review, and next checks.",
+        description="Produces an input-only readiness checklist and delivery receipt, not an independent audit, numerical rating, or launch approval.",
         price=Money(amount="79", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=55,
-        preview_items=["Launch readiness score", "Gap matrix", "Priority fixes"],
+        preview_items=["Launch assessment status", "Gap matrix", "Priority fixes"],
         output_items=["Audit scorecard", "Launch risk matrix", "Fix backlog", "Proof receipt"],
         receipt_items=["workflow_slug", "price_snapshot", "input_hash", "provider_cost_estimate", "margin_snapshot", "status_timeline"],
         tags=["audit", "launch", "risk", "premium"],
@@ -110,14 +110,14 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="exchange-listing-submission-pack",
         title="Exchange Listing Submission Pack",
         category="Listings",
-        summary="Prepare exchange-facing answers, due-diligence pack, market narrative, and submission checklist.",
-        description="Creates a premium exchange listing submission pack designed for cleaner reviewer handoff and repeat submissions.",
+        summary="Prepare source-labeled exchange-facing draft answers and a due-diligence checklist.",
+        description="Organizes buyer-supplied claims for reviewer handoff. Does not verify eligibility, submit an application, or secure a listing.",
         price=Money(amount="149", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=90,
         preview_items=["Exchange answer map", "Reviewer checklist", "Submission sequence"],
         output_items=["Exchange form answers", "Due-diligence packet", "Reviewer memo", "Proof receipt"],
-        receipt_items=["workflow_slug", "price_snapshot", "input_hash", "listing_readiness", "margin_snapshot", "status_timeline"],
+        receipt_items=["workflow_slug", "price_snapshot", "input_hash", "margin_snapshot", "status_timeline"],
         tags=["listing", "exchange", "launch", "premium"],
     ),
     WorkflowTemplatePublic(
@@ -2182,39 +2182,66 @@ def execute_workflow_template(template: WorkflowTemplatePublic, inputs: dict[str
         }
     elif template.slug == "token-launch-audit-pack":
         deliverable = {
-            "launch_readiness_score": 78,
+            "verification_scope": (
+                "Input-only launch checklist. No independent review of contract, "
+                "liquidity, disclosures, eligibility, or campaign evidence was performed. "
+                "This is not an audit, listing decision, or permission to launch."
+            ),
+            "supplied_asset_reference": _token_risk_input_reference(payload),
+            "launch_readiness_score": None,
+            "evidence_status": "needs_evidence",
             "scorecard": {
-                "positioning": {"score": 82, "note": f"{project_name} has a clear buyer narrative for {audience} if proof examples are visible."},
-                "liquidity_proof": {"score": 64, "note": f"{liquidity_model} needs lock, depth, and counterparty evidence before premium promotion."},
-                "listing_readiness": {"score": 76, "note": "Core listing materials can be prepared, but reviewer evidence should be attached."},
-                "campaign_quality": {"score": 84, "note": "Campaign can lead with execution outcomes and avoid investment-return language."},
+                "positioning": {"score": None, "status": "needs_evidence",
+                                "note": "Review actual product use, buyer examples and public claims."},
+                "liquidity_proof": {"score": None, "status": "needs_evidence",
+                                    "note": "Verify pool depth, lock evidence and withdrawal controls."},
+                "listing_readiness": {"score": None, "status": "needs_evidence",
+                                      "note": "Check the selected venue's current requirements and supporting materials."},
+                "campaign_quality": {"score": None, "status": "needs_evidence",
+                                     "note": "Review campaign content, disclosures and attribution evidence."},
             },
             "priority_fixes": [
-                "Publish a one-page token utility memo with non-yield language",
-                "Attach liquidity lock or treasury-control evidence",
-                "Prepare proof links for website, docs, team/contact, and socials",
-                "Create a reviewer-facing launch checklist before paid distribution",
+                "Document the actual token purpose and check claims against the implementation",
+                "Collect current liquidity lock or treasury-control evidence",
+                "Collect official website, docs, team/contact and disclosure references",
+                "Have qualified reviewers assess the evidence and applicable requirements before distribution",
             ],
             "go_no_go": {
-                "status": "conditional_go",
-                "reason": "Launch can proceed after evidence pack and liquidity proof are tightened.",
+                "status": "not_assessed",
+                "reason": "No launch recommendation can be made from unverified buyer inputs.",
             },
-            "proof_requests": ["liquidity lock", "top holder distribution", "treasury signer model", "official links"],
+            "proof_requests": [
+                "exact asset identity and chain", "liquidity lock and current pool depth",
+                "top holder distribution", "treasury signer model", "official links",
+                "applicable venue requirements", "campaign disclosures",
+            ],
         }
         execution_summary = {
             "mode": "workflow_specific",
             "artifact_kind": "launch_audit",
-            "sections_generated": 5,
-            "focus": ["readiness score", "gap matrix", "evidence requests", "launch fixes"],
+            "sections_generated": len(deliverable),
+            "focus": ["assessment status", "gap matrix", "evidence requests", "review steps"],
         }
     elif template.slug == "exchange-listing-submission-pack":
+        def draft_answer(*keys: str) -> str:
+            for key in keys:
+                value = payload.get(key)
+                if isinstance(value, str) and value.strip():
+                    return f"Buyer-supplied draft (unverified): {value.strip()}"
+            return "Not provided — request a factual answer and supporting evidence."
+
         deliverable = {
-            "submission_positioning": f"{project_name} should present {token_symbol} as product access and operational coordination, not as a passive return instrument.",
+            "verification_scope": (
+                "Input-only draft. ANCAP did not verify the supplied claims, venue "
+                "requirements or eligibility, and did not submit an application."
+            ),
+            "supplied_asset_reference": _token_risk_input_reference(payload),
+            "submission_positioning": "Describe the actual product and token purpose; do not invent utility, customers, or partner relationships.",
             "exchange_answer_bank": {
-                "project_overview": f"{project_name} serves {audience} with crypto-native execution tooling on {chain}.",
-                "token_utility": f"{token_symbol} is framed as a {token_type} tied to platform access, fees, incentives, and proof-backed operations.",
-                "market_need": f"{market} buyers need concise launch, listing, campaign, and risk artifacts with auditable receipts.",
-                "compliance_posture": "Do not promise yield, price appreciation, or investment outcomes; keep claims tied to software/service execution.",
+                "project_overview": draft_answer("project_overview", "project_description", "description"),
+                "token_utility": draft_answer("token_utility"),
+                "market_need": draft_answer("market_need"),
+                "compliance_posture": "Request applicable legal and venue requirements; do not claim regulatory approval, yield, price appreciation, or listing certainty.",
             },
             "reviewer_packet": [
                 "Token contract and chain details",
@@ -2222,15 +2249,21 @@ def execute_workflow_template(template: WorkflowTemplatePublic, inputs: dict[str
                 "Liquidity and treasury evidence",
                 "Token utility memo",
                 "Risk and disclosure note",
+                "Current requirements and legal/eligibility review for the chosen venue",
             ],
-            "submission_sequence": ["directory listing", "DEX analytics profile", "centralized exchange intake", "partner marketplace update"],
-            "red_line_claims": ["guaranteed returns", "risk-free yield", "price target", "exchange approval guarantee"],
+            "submission_sequence": [
+                "Identify the desired venue and check its current eligibility requirements",
+                "Collect evidence and have the applicant approve draft answers",
+                "Use the official submission channel only after review and authorization",
+                "Record actual acknowledgement or decision separately",
+            ],
+            "red_line_claims": ["guaranteed returns", "risk-free yield", "price target", "exchange approval guarantee", "unverified partner or regulatory approval"],
         }
         execution_summary = {
             "mode": "workflow_specific",
             "artifact_kind": "exchange_listing_submission",
-            "sections_generated": 5,
-            "focus": ["exchange answers", "reviewer packet", "submission sequence", "safe claims"],
+            "sections_generated": len(deliverable),
+            "focus": ["source-labeled draft answers", "reviewer packet", "submission checklist", "safe claims"],
         }
     elif template.slug == "kol-telegram-campaign-builder":
         deliverable = {
