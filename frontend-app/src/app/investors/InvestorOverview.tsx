@@ -11,6 +11,8 @@ import { DemoEvidencePanel } from "@/components/workflow/DemoEvidencePanel";
 import { PeopleAiEconomySection } from "@/components/PeopleAiEconomySection";
 import styles from "./investors.module.css";
 
+import { SupportAnchor } from "@/components/SupportAnchor";
+
 const contactHref = "mailto:support@ancap.cloud?subject=ANCAP%20investment%20discussion";
 
 export function InvestorOverview() {
@@ -25,7 +27,7 @@ export function InvestorOverview() {
           <h1 id="investor-title" className={styles.title}>{c.title}</h1>
           <p className={s.lead}>{c.lead}</p>
           <div className={s.actions}>
-            <a href={contactHref} className={s.primary}>{c.contact} →</a>
+            <SupportAnchor href={contactHref} className={s.primary}>{c.contact} →</SupportAnchor>
             <Link href="/ai/workflows" className={s.secondary}>{c.browse}</Link>
           </div>
         </div>
@@ -102,7 +104,7 @@ export function InvestorOverview() {
         <p className={s.eyebrow}>ANCAP</p>
         <h2 id="investor-contact" className={s.heading}>{c.next}</h2>
         <p className={s.lead}>{c.nextBody}</p>
-        <div className={s.actions}><a href={contactHref} className={s.primary}>{c.contact} →</a><a href="mailto:support@ancap.cloud" className={s.secondary}>support@ancap.cloud</a></div>
+        <div className={s.actions}><SupportAnchor href={contactHref} className={s.primary}>{c.contact} →</SupportAnchor><SupportAnchor href="mailto:support@ancap.cloud" className={s.secondary}>support<span>@</span>ancap.cloud</SupportAnchor></div>
         <p className={styles.footnote}>{c.note}</p>
       </section>
     </main>

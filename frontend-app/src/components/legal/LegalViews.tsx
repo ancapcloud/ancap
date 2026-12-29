@@ -3,7 +3,17 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Navigation } from "@/components/Navigation";
-import { useLanguage } from "@/components/LanguageProvider";
+import { useSectionLanguage } from "@/components/LanguageProvider";
+import { legalByLang } from "@/locales/legal";
+import { SupportAnchor } from "@/components/SupportAnchor";
+
+function useLegalLanguage() {
+  return useSectionLanguage("legal.", legalByLang);
+}
+
+function contactText(text: string) {
+  return text.split("@").map((part, i) => <span key={i}>{i > 0 && <span>@</span>}{part}</span>);
+}
 
 const pill =
   "rounded-full border border-white/15 px-5 py-2.5 text-sm font-semibold text-white/85 transition hover:border-white/30 hover:text-white";
@@ -42,7 +52,7 @@ function LegalShell({
 }
 
 function LegalNavPills({ current }: { current?: string }) {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   const items = [
     { href: "/legal", key: "hubLink" },
     { href: "/legal/terms", key: "termsLink" },
@@ -108,7 +118,7 @@ function LegalNavPills({ current }: { current?: string }) {
 }
 
 export function LegalHubView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   const cards = [
     { href: "/legal/terms", title: "termsLink", body: "hubCardTerms" },
     { href: "/legal/privacy", title: "privacyLink", body: "hubCardPrivacy" },
@@ -171,17 +181,11 @@ export function LegalHubView() {
       </section>
       <section className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
         <h2 className="text-xl font-semibold tracking-[-0.02em]">{t("legal.hubContactTitle")}</h2>
-        <p className="mt-3 text-sm leading-7 text-white/70">{t("legal.hubContactBody")}</p>
+        <p className="mt-3 text-sm leading-7 text-white/70">{contactText(t("legal.hubContactBody"))}</p>
         <div className="mt-4 flex flex-wrap gap-3 text-sm">
-          <a className="text-sky-200 underline decoration-sky-400/40 underline-offset-4" href="mailto:legal@ancap.cloud">
-            {t("legal.contactLegal")}
-          </a>
-          <a className="text-sky-200 underline decoration-sky-400/40 underline-offset-4" href="mailto:privacy@ancap.cloud">
-            {t("legal.contactPrivacy")}
-          </a>
-          <a className="text-sky-200 underline decoration-sky-400/40 underline-offset-4" href="mailto:support@ancap.cloud">
-            {t("legal.contactSupport")}
-          </a>
+          <SupportAnchor className="text-sky-200 underline decoration-sky-400/40 underline-offset-4" href="mailto:legal@ancap.cloud">{contactText(t("legal.contactLegal"))}</SupportAnchor>
+          <SupportAnchor className="text-sky-200 underline decoration-sky-400/40 underline-offset-4" href="mailto:privacy@ancap.cloud">{contactText(t("legal.contactPrivacy"))}</SupportAnchor>
+          <SupportAnchor className="text-sky-200 underline decoration-sky-400/40 underline-offset-4" href="mailto:support@ancap.cloud">{contactText(t("legal.contactSupport"))}</SupportAnchor>
         </div>
       </section>
       <p className="mt-6 text-sm leading-7 text-white/55">{t("legal.hubDisclaimer")}</p>
@@ -190,7 +194,7 @@ export function LegalHubView() {
 }
 
 export function TermsView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   const sections = Array.from({ length: 23 }, (_, i) => i + 1);
   return (
     <LegalShell
@@ -213,7 +217,7 @@ export function TermsView() {
 }
 
 export function PrivacyView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/15 bg-sky-400/[0.055]"
@@ -249,7 +253,7 @@ export function PrivacyView() {
 }
 
 export function CookiesLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   const cats = [1, 2, 3] as const;
   return (
     <LegalShell
@@ -291,7 +295,7 @@ export function CookiesLegalView() {
 }
 
 export function RiskDisclosureView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-amber-300/20 bg-amber-400/[0.06]"
@@ -331,7 +335,7 @@ export function RiskDisclosureView() {
 }
 
 export function RefundsView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-white/10 bg-white/[0.03]"
@@ -359,7 +363,7 @@ export function RefundsView() {
 }
 
 export function CyberDefenseView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-emerald-300/20 bg-emerald-400/[0.06]"
@@ -425,7 +429,7 @@ export function CyberDefenseView() {
 }
 
 export function ClarityActView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-amber-300/20 bg-amber-400/[0.06]"
@@ -508,7 +512,7 @@ export function ClarityActView() {
 }
 
 export function MarketDataDisclosureView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -575,7 +579,7 @@ const SKYPRO_IT_BUSINESSES =
 const BUSINESSMENS_TECH = "https://businessmens.ru/article/biznes-v-sfere-tehnologiy";
 
 export function ResearchRefsDisclosureView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-teal-300/20 bg-teal-400/[0.06]"
@@ -739,7 +743,7 @@ export function ResearchRefsDisclosureView() {
 }
 
 export function CryoConstitutionView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -792,7 +796,7 @@ export function CryoConstitutionView() {
 }
 
 export function HumanitarianLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-rose-300/20 bg-rose-400/[0.06]"
@@ -836,7 +840,7 @@ export function HumanitarianLegalView() {
 }
 
 export function CounselLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-blue-300/20 bg-blue-400/[0.06]"
@@ -866,7 +870,7 @@ export function CounselLegalView() {
 }
 
 export function StarlinkInstallLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -900,7 +904,7 @@ export function StarlinkInstallLegalView() {
 }
 
 export function FieldServicesLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -938,7 +942,7 @@ export function FieldServicesLegalView() {
 }
 
 export function SpaceAiDatacenterLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-indigo-300/20 bg-indigo-400/[0.06]"
@@ -975,7 +979,7 @@ export function SpaceAiDatacenterLegalView() {
 }
 
 export function VetRegenLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -1009,7 +1013,7 @@ export function VetRegenLegalView() {
 }
 
 export function LightChamberLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-amber-300/20 bg-amber-400/[0.06]"
@@ -1039,7 +1043,7 @@ export function LightChamberLegalView() {
 }
 
 export function BodyContouringLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-amber-300/20 bg-amber-400/[0.06]"
@@ -1069,7 +1073,7 @@ export function BodyContouringLegalView() {
 }
 
 export function BiofusionLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -1099,7 +1103,7 @@ export function BiofusionLegalView() {
 }
 
 export function DpscLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -1133,7 +1137,7 @@ export function DpscLegalView() {
 }
 
 export function VascularCarePlusLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -1163,7 +1167,7 @@ export function VascularCarePlusLegalView() {
 }
 
 export function VascularCareLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -1193,7 +1197,7 @@ export function VascularCareLegalView() {
 }
 
 export function TransdermalLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -1223,7 +1227,7 @@ export function TransdermalLegalView() {
 }
 
 export function MReceptorLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -1253,7 +1257,7 @@ export function MReceptorLegalView() {
 }
 
 export function OxygenCarrierLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -1283,7 +1287,7 @@ export function OxygenCarrierLegalView() {
 }
 
 export function SyntheticBloodMambaLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-violet-300/20 bg-violet-400/[0.06]"
@@ -1316,7 +1320,7 @@ export function SyntheticBloodMambaLegalView() {
 }
 
 export function AdhdSupportLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-amber-300/20 bg-amber-400/[0.06]"
@@ -1346,7 +1350,7 @@ export function AdhdSupportLegalView() {
 }
 
 export function AureaVitaLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-amber-300/25 bg-amber-400/[0.07]"
@@ -1376,7 +1380,7 @@ export function AureaVitaLegalView() {
 }
 
 export function DownSyndromeSupportLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -1409,7 +1413,7 @@ export function DownSyndromeSupportLegalView() {
 }
 
 export function SubstanceCodingLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-amber-300/20 bg-amber-400/[0.06]"
@@ -1442,7 +1446,7 @@ export function SubstanceCodingLegalView() {
 }
 
 export function TeslaCoilPartyLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-violet-300/20 bg-violet-400/[0.06]"
@@ -1475,7 +1479,7 @@ export function TeslaCoilPartyLegalView() {
 }
 
 export function AntiqueFireRestoreLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-amber-300/20 bg-amber-400/[0.06]"
@@ -1508,7 +1512,7 @@ export function AntiqueFireRestoreLegalView() {
 }
 
 export function PulmoPureLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-violet-300/20 bg-violet-400/[0.06]"
@@ -1538,7 +1542,7 @@ export function PulmoPureLegalView() {
 }
 
 export function BarsukLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-slate-300/20 bg-slate-400/[0.06]"
@@ -1568,7 +1572,7 @@ export function BarsukLegalView() {
 }
 
 export function TeleportEarphonesLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-cyan-300/20 bg-cyan-400/[0.06]"
@@ -1601,7 +1605,7 @@ export function TeleportEarphonesLegalView() {
 }
 
 export function InstallationProjectLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-sky-300/20 bg-sky-400/[0.06]"
@@ -1641,7 +1645,7 @@ export function InstallationProjectLegalView() {
 }
 
 export function DnaPheromonePerfumeLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-amber-300/20 bg-amber-400/[0.06]"
@@ -1684,7 +1688,7 @@ export function DnaPheromonePerfumeLegalView() {
 }
 
 export function StardustLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-cyan-300/20 bg-cyan-400/[0.06]"
@@ -1721,7 +1725,7 @@ export function StardustLegalView() {
 }
 
 export function DarkMatterLegalView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-indigo-300/20 bg-indigo-400/[0.06]"
@@ -1762,7 +1766,7 @@ export function DarkMatterLegalView() {
 }
 
 export function WelcomeGrantView() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   return (
     <LegalShell
       kickerClass="border-emerald-300/20 bg-emerald-400/[0.06]"
@@ -1802,7 +1806,7 @@ export function WelcomeGrantView() {
 }
 
 export function SiteLegalFooter() {
-  const { t } = useLanguage();
+  const { t } = useLegalLanguage();
   const links = [
     { href: "/legal", label: "footerLegal" },
     { href: "/legal/terms", label: "footerTerms" },

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { Language, isSupportedLanguage, t as translate } from "@/locales/translations";
+import { lookupTranslation, type TranslationTree, Language, isSupportedLanguage, t as translate } from "@/locales/translations";
 import { safeGetItem, safeSetItem } from "@/lib/safeStorage";
 
 type LanguageContextType = {
@@ -54,4 +54,28 @@ export function useLanguage() {
   const ctx = useContext(LanguageContext);
   if (!ctx) throw new Error("useLanguage must be used within LanguageProvider");
   return ctx;
+}
+
+/** Load large reference dictionaries only in the routes that render them. */
+export function useSectionLanguage(prefix: string, dictionary: Record<Language, TranslationTree>) {
+  const base = useLanguage();
+  const t = (key: string) => {
+    if (!key.startsWith(prefix)) return base.t(key);
+    const field = key.slice(prefix.length);
+    return lookupTranslation(dictionary[base.lang], field)
+      ?? lookupTranslation(dictionary.en, field)
+      ?? base.t(key);
+  };
+  return { ...base, t };
+}
+
+export function SectionLanguageProvider({
+  prefix, dictionary, children,
+}: {
+  prefix: string;
+  dictionary: Record<Language, TranslationTree>;
+  children: React.ReactNode;
+}) {
+  const value = useSectionLanguage(prefix, dictionary);
+  return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
 }
