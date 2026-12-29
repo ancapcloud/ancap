@@ -1,5 +1,6 @@
 "use client";
 
+import { SupportAnchor } from "./SupportAnchor";
 import {trackEvent} from "@/lib/analytics";
 import Link from "next/link";
 import { catalogPriceLabel } from "@/lib/workflowStore";
@@ -93,10 +94,10 @@ export function PricingView({
               <div className="text-sm font-semibold text-white/90">{t(titleKey)}</div>
               <div className="mt-2 text-lg font-bold text-emerald-300">{t(priceKey)}</div>
               <p className="mt-2 text-sm leading-6 text-white/62">{t(textKey)}</p>
-              <a className="mt-4 inline-block text-emerald-300 underline" href={destinations[titleKey]}
+              <SupportAnchor className="mt-4 inline-block text-emerald-300 underline" href={destinations[titleKey]}
                 onClick={()=>trackEvent("pricing_plan_click",{plan:titleKey})}>
                 {titleKey==="pricing.tierEnterprise"?(lang==="ru"?"Запросить предложение":"Request a quote"):(lang==="ru"?"Перейти":"Explore")} →
-              </a>
+              </SupportAnchor>
             </div>
           ))}
         </section>

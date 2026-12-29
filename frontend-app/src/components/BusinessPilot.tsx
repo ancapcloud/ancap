@@ -1,5 +1,6 @@
 "use client";
 
+import { SupportAnchor } from "./SupportAnchor";
 import { useState } from "react";
 import { useLanguage } from "./LanguageProvider";
 
@@ -91,7 +92,7 @@ export function BusinessPilot({ investor = false }: { investor?: boolean }) {
       </div>
       <a className="mt-4 inline-block underline" href="/business/anfragen">{c.desk}</a>
     </details>
-    <a className="mt-4 inline-block rounded-xl bg-teal-800 px-4 py-2 font-semibold text-white"
-      href="mailto:support@ancap.cloud?subject=ANCAP%20Business%20Pilot">{c.request} →</a>
+    <SupportAnchor className="mt-4 inline-block rounded-xl bg-teal-800 px-4 py-2 font-semibold text-white"
+      href="mailto:support@ancap.cloud?subject=ANCAP%20Business%20Pilot">{c.request} →</SupportAnchor>
   </section>;
 }

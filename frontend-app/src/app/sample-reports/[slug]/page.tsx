@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Navigation } from "@/components/Navigation";
-import { getFallbackWorkflowTemplate } from "@/lib/workflowStore";
+import { resolveSampleTemplate } from "@/lib/resolveSampleTemplate";
+import type { WorkflowTemplate } from "@/lib/workflowStore";
 import { getEditorialSample, QUALITY_NOTE, SAMPLE_DISCLAIMER } from "@/lib/workflowSamples";
 import { servicePriceParts } from "@/lib/servicePrice";
 
@@ -19,11 +20,10 @@ const shellBySlug: Record<string, SampleReport> = {
   },
 };
 
-function sampleForWorkflow(slug: string): SampleReport | null {
+function sampleForWorkflow(slug: string, workflow: WorkflowTemplate): SampleReport {
   const editorial = getEditorialSample(slug);
   if (editorial) return editorial;
-  const workflow = getFallbackWorkflowTemplate(slug);
-  if (!workflow) return null;
+
   return shellBySlug[slug] || {
     score: "Sample-ready",
     summary: `${workflow.title} sample: ${workflow.summary}`,
@@ -37,18 +37,18 @@ function sampleForWorkflow(slug: string): SampleReport | null {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const workflow = getFallbackWorkflowTemplate(slug);
+  const workflow = await resolveSampleTemplate(slug);
   return {
-    title: workflow ? `${workflow.title} sample report | ANCAP` : "Sample report | ANCAP",
+    title: workflow ? `${workflow.title} sample report` : "Sample report | ANCAP",
     description: workflow?.summary || "Proof-backed AI workflow sample report.",
   };
 }
 
 export default async function SampleReportPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const workflow = getFallbackWorkflowTemplate(slug);
-  const sample = sampleForWorkflow(slug);
-  if (!workflow || !sample) notFound();
+  const workflow = await resolveSampleTemplate(slug);
+  if (!workflow) notFound();
+  const sample = sampleForWorkflow(slug, workflow);
   const price = servicePriceParts(workflow);
   const full = Boolean(getEditorialSample(slug));
 
