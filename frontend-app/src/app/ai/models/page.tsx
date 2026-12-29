@@ -15,7 +15,7 @@ import { paid } from "./paid";
 import { WorkflowMarket } from "./WorkflowMarket";
 import { Workflow } from "./Workflow";
 import { AcceptanceRehearsal } from "./AcceptanceRehearsal";
-import { AcceptanceReport } from "./AcceptanceReport";
+import { AcceptanceReport } from "./AcceptanceReportView";
 import { LocalComparison } from "./LocalComparison";
 import { OfferComparison, offerComparisonCopy } from "./OfferComparison";
 import { maxComparedOffers, toggleOfferSnapshot, type OfferSnapshot } from "./offerSnapshots";
