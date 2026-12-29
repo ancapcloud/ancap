@@ -533,3 +533,13 @@ def test_attempt_timeout_allows_a_slow_free_reply(monkeypatch):
     assert result.model != "ancap/guide"
     assert "workflow" in result.reply.lower()
     clear_home_chat_state()
+
+
+def test_ancap_intro_uses_local_guide():
+    from app.services.home_chat import site_fact_reply
+
+    for question in ("Как работает ANCAP?", "Объясни простыми словами, как работает ANCAP: покупка и продажа готовых AI workflow за ACP."):
+        result = site_fact_reply(messages=[{"role": "user", "content": question}], lang="ru")
+        assert result and result.model == "ancap/guide"
+        assert "/ai/workflows" in result.reply and "евро" in result.reply
+    assert site_fact_reply(messages=[{"role": "user", "content": "Как работает ANCAP с API?"}], lang="ru") is None

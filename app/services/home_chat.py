@@ -603,13 +603,38 @@ def _asks_site_fact(query: str) -> bool:
     return any(marker in lowered for marker in _SITE_FACT_MARKERS)
 
 
+_INTRO_QUESTIONS = {
+    'how ancap works',
+    'explain how ancap works in simple terms: buying and selling defined ai workflow outputs with acp',
+    'как работает ancap',
+    'объясни простыми словами, как работает ancap: покупка и продажа готовых ai workflow за acp',
+    'як працює ancap',
+    'поясни простими словами, як працює ancap: купівля і продаж готових ai workflow за acp',
+    'so funktioniert ancap',
+    'erkläre einfach, wie ancap funktioniert: kauf und verkauf definierter ai-workflow-ergebnisse mit acp',
+    'ancap 如何運作',
+    '用簡單說明解釋 ancap：如何用 acp 買賣已定義的 ai workflow 產出',
+    'how does ancap work',
+    'wie funktioniert ancap',
+}
+_INTRO_REPLY = {
+    'en': 'Describe your task or choose a workflow at /ai/workflows. Check the expected result and price in EUR before confirming a paid run. Authors can publish workflows at /creators. Public chat is free.',
+    'ru': 'Опишите задачу своими словами или выберите готовый сценарий в /ai/workflows. Например, можно попросить составить письмо клиенту. Перед платным запуском проверьте, какой результат получите и сколько он стоит в евро. Запуск подтверждаете вы. Авторы могут публиковать свои сценарии в /creators. Публичный чат бесплатный.',
+    'uk': 'Опишіть завдання або виберіть сценарій у /ai/workflows. Перед підтвердженням платного запуску перевірте очікуваний результат і ціну в євро. Автори можуть публікувати сценарії в /creators. Публічний чат безкоштовний.',
+    'de': 'Beschreiben Sie Ihre Aufgabe oder wählen Sie einen Workflow unter /ai/workflows. Prüfen Sie Ergebnis und Preis in Euro vor der Bestätigung. Autoren können Workflows unter /creators veröffentlichen. Der öffentliche Chat ist kostenlos.',
+    'zh-Hant': '請描述任務，或在 /ai/workflows 選擇工作流程。確認付費執行前，請先查看預期成果和歐元價格。創作者可在 /creators 發布工作流程。公開聊天免費。',
+}
+
+
 def site_fact_reply(
     *,
     messages: list[HomeChatMessageIn] | list[dict[str, str]],
     lang: str = "en",
 ) -> HomeChatResult | None:
-    """Answer known free computer-help and connect-earn questions without a model."""
+    """Answer known ANCAP, computer-help and connect-earn questions without a model."""
     query = _last_user_text(messages)
+    if query.casefold().rstrip(".。?？!") in _INTRO_QUESTIONS:
+        return HomeChatResult(reply=_INTRO_REPLY.get(lang, _INTRO_REPLY["en"]), model=_GUIDE_MODEL, label=_GUIDE_LABEL)
     if not _asks_site_fact(query):
         return None
     return HomeChatResult(

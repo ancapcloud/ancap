@@ -137,7 +137,7 @@ async def post_home_chat(
                 model=fact.model,
                 label=fact.label,
                 selection="automatic",
-                provider="openrouter",
+                provider="ancap",
             )
         marketplace = await answer_with_marketplace(
             session,
