@@ -55,7 +55,7 @@ export function HomeFirstRun({ afterHero }: { afterHero?: ReactNode }) {
           <div>
             <p className={h.destLabel}>{c.destBuyers}</p>
             <div className={h.destRow}>
-              {buyerLinks.map(item => <Link key={item.href} href={item.href} className={h.destLink}>{item.label}</Link>)}
+              {buyerLinks.map(item => <Link prefetch={false} key={item.href} href={item.href} className={h.destLink}>{item.label}</Link>)}
             </div>
           </div>
           <div>
@@ -63,7 +63,7 @@ export function HomeFirstRun({ afterHero }: { afterHero?: ReactNode }) {
             <div className={h.destRow}>
               {creatorLinks.map(item => item.external
                 ? <a key={item.href} href={item.href} className={h.destLink}>{item.label}</a>
-                : <Link key={item.href} href={item.href} className={h.destLink}>{item.label}</Link>)}
+                : <Link prefetch={false} key={item.href} href={item.href} className={h.destLink}>{item.label}</Link>)}
             </div>
           </div>
         </div>

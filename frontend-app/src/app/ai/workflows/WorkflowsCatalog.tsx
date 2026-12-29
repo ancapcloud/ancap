@@ -140,10 +140,10 @@ export function WorkflowsCatalog({
                   <h3 className="mt-4 text-xl font-semibold tracking-[-0.02em]">{workflow.title}</h3>
                   <p className="mt-3 text-sm leading-6 text-white/68">{workflow.summary}</p>
                   <div className="mt-5 flex flex-wrap gap-2">
-                    <Link href={`/ai/run/${workflow.slug}`} className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:opacity-90">
+                    <Link prefetch={false} href={`/ai/run/${workflow.slug}`} className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:opacity-90">
                       {t("workflowsPage.buyWorkflow")}
                     </Link>
-                    <Link href={`/sample-reports/${workflow.slug}`} className="rounded-full border border-white/15 px-4 py-2 text-sm font-semibold text-white/80 transition hover:border-white/25 hover:text-white">
+                    <Link prefetch={false} href={`/sample-reports/${workflow.slug}`} className="rounded-full border border-white/15 px-4 py-2 text-sm font-semibold text-white/80 transition hover:border-white/25 hover:text-white">
                       {t("workflowsPage.sampleOutput")}
                     </Link>
                   </div>
@@ -216,7 +216,7 @@ export function WorkflowsCatalog({
                     ))}
                   </ul>
                   <div className="mt-6 flex flex-wrap gap-3">
-                    <Link href={`/ai/bundles/${bundle.slug}`} className="rounded-full bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:opacity-90">
+                    <Link prefetch={false} href={`/ai/bundles/${bundle.slug}`} className="rounded-full bg-emerald-400 px-5 py-2.5 text-sm font-semibold text-slate-950 transition hover:opacity-90">
                       {t("workflowsPage.openBundle")}
                     </Link>
                     <Link href="/wallet/credits" className="rounded-full border border-white/15 px-5 py-2.5 text-sm font-semibold text-white/85 transition hover:border-white/30 hover:text-white">
@@ -271,7 +271,7 @@ export function WorkflowsCatalog({
               {group.kind !== "core" && <p className="mb-5 rounded-xl border border-white/10 p-4 text-sm leading-6 text-[var(--text-muted)]"><strong>{p.kinds[group.kind]}. </strong>{c.portfolioNote}</p>}
               <div className="grid gap-5 lg:grid-cols-2 xl:grid-cols-3">
             {grouped.map((workflow) => (
-              <article key={workflow.slug} className="flex h-full flex-col rounded-3xl border border-white/10 bg-white/[0.03] p-6">
+              <article key={workflow.slug} className="max-md:[content-visibility:auto] max-md:[contain-intrinsic-size:auto_560px] flex h-full flex-col rounded-3xl border border-white/10 bg-white/[0.03] p-6">
                 <div className="mb-4 flex items-center justify-between gap-3">
                   <span className="rounded-full border border-white/12 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.18em] text-white/55">
                     {workflow.category}
@@ -306,10 +306,10 @@ export function WorkflowsCatalog({
                   ))}
                 </ul>
                 <div className="mt-6 flex flex-wrap gap-3">
-                  <Link href={`/ai/run/${workflow.slug}`} className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:opacity-90">
+                  <Link prefetch={false} href={`/ai/run/${workflow.slug}`} className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:opacity-90">
                     {t("workflowsPage.openWorkflow")}
                   </Link>
-                  <Link href={`/sample-reports/${workflow.slug}`} className="rounded-full border border-white/15 px-4 py-2 text-sm font-semibold text-white/80 transition hover:border-white/25 hover:text-white">
+                  <Link prefetch={false} href={`/sample-reports/${workflow.slug}`} className="rounded-full border border-white/15 px-4 py-2 text-sm font-semibold text-white/80 transition hover:border-white/25 hover:text-white">
                     {t("workflowsPage.sampleOutput")}
                   </Link>
                   <Link href="/ai/runs" className="rounded-full border border-white/15 px-4 py-2 text-sm font-semibold text-white/80 transition hover:border-white/25 hover:text-white">

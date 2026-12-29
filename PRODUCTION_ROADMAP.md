@@ -678,3 +678,5 @@ Host RPC smoke hardening and regression evidence: docs/DEPLOY_RECOVERY_2026-11-0
 
 - [~] SEO 29.12 — главная, FAQ, Schema.org и sitemap проверены локально. После публикации проверить Cloudflare Managed robots.txt, Search Console, мобильный LCP и повторный аудит PromoPilot.
 - [~] PromoPilot 1441 — карта отправлена в Search Console. Проверить 21 образец из API и почтовые ссылки после выпуска.
+- [x] PromoPilot 1441 — после выпуска f7c9947 проверены 21 пример отчёта, главная и цены. Все вернули 200. Bot Preference Sync отключён, карта отправлена. Аудит 1442 — 44/100.
+- [~] PromoPilot 1442 — проверить после выпуска метаданные проектов и пакетов, мобильную скорость и замечания роботов. Сохранить noindex для закрытых разделов.

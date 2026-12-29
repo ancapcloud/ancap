@@ -62,3 +62,20 @@ test("economy detail metadata uses its own public project and not the catalog ca
     expect((await detail.text()).split("</head>")[0]).toContain("noindex");
   }
 });
+
+test("linked services and bundles serve unique metadata before hydration", async ({ request }) => {
+  const titles = new Set<string>();
+  for (const path of ["/token-snapshot", "/field-services", "/agency", "/ai/bundles/launch-pack"]) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(200);
+    const html = await response.text();
+    const head = html.split("</head>")[0];
+    const title = head.match(/<title>([^<]+)<\/title>/)?.[1];
+    expect(title, path).toBeTruthy();
+    expect(head).toContain('rel="canonical" href="https://ancap.cloud' + path + '"');
+    expect(head).not.toContain('content="noindex');
+    expect(titles.has(title!), path).toBe(false);
+    titles.add(title!);
+    if (path.includes("/bundles/")) expect(html).toContain("<h1");
+  }
+});
