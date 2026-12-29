@@ -11,6 +11,7 @@ import {matchesSubmittedOrder} from "./checkoutRecovery";
 import {restoreWorkflowQuote,persistWorkflowQuote,clearWorkflowQuote} from "./workflowRecovery";
 import { readOptimizerPlan, sameOptimizerOffer, type OptimizerEvidence as Evidence, type OptimizerPlan as Plan } from "./optimizerEvidence";
 import { workflowText } from "./workflowText";
+import { readTeamSelection } from "./teamSelection";
 import { Attachment, models } from "./ComputeTools";
 
 type Offer = { id: string; model: string; price_eur: string };
@@ -38,10 +39,18 @@ const optimizerErrorCopy = {
   "zh-Hant": "比較無法使用或內容不一致。未套用任何變更；請重新整理目錄再比較。",
 } as const;
 
+const teamSelectionCopy = {
+  en: { load: "Use selected comparison offers", help: "Checks the current terms of every selected offer before preparing an empty parallel draft. No requests or charges. Enter the instructions and confirm the new terms separately.", replace: "Replace the current Workflow draft, including instructions and Compute selections?", unavailable: "The selected offers changed or are unavailable. Your draft was not replaced. Refresh the catalogue and select again." },
+  ru: { load: "Использовать выбранные предложения", help: "Проверяет текущие условия каждого выбранного предложения перед созданием пустого параллельного черновика. Без вызовов и списаний. Введите инструкции и отдельно подтвердите новые условия.", replace: "Заменить текущий черновик Workflow, включая инструкции и выбор Compute?", unavailable: "Выбранные предложения изменились или недоступны. Черновик не заменён. Обновите каталог и выберите заново." },
+  uk: { load: "Використати вибрані пропозиції", help: "Перевіряє поточні умови кожної вибраної пропозиції перед підготовкою порожньої паралельної чернетки. Без викликів і списань. Введіть інструкції та окремо підтвердьте нові умови.", replace: "Замінити поточну чернетку Workflow, включно з інструкціями та вибором Compute?", unavailable: "Вибрані пропозиції змінилися або недоступні. Чернетку не замінено. Оновіть каталог і виберіть знову." },
+  de: { load: "Ausgewählte Vergleichsangebote verwenden", help: "Prüft die aktuellen Bedingungen jedes ausgewählten Angebots vor einem leeren parallelen Entwurf. Keine Aufrufe oder Abbuchungen. Anweisungen eingeben und neue Bedingungen separat bestätigen.", replace: "Aktuellen Workflow-Entwurf einschließlich Anweisungen und Compute-Auswahl ersetzen?", unavailable: "Die ausgewählten Angebote wurden geändert oder sind nicht verfügbar. Der Entwurf wurde nicht ersetzt. Katalog aktualisieren und neu auswählen." },
+  "zh-Hant": { load: "使用選取的比較方案", help: "準備空白平行草稿前檢查每個方案的目前條件。不會呼叫或扣款。請輸入指示並另行確認新條件。", replace: "是否取代目前工作流程草稿、指示及運算選取項目？", unavailable: "選取方案已變更或無法使用。草稿未被取代。請重新整理目錄並選取。" },
+} as const;
+
 const field = "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2";
 const blank = { offer_id: "", fallback_id: "", instruction: "" };
 
-export function Workflow({ ownerId, offers: initial, done, preset }: { ownerId: string; offers: Offer[]; done: () => void; preset?: (typeof blank)[] }) {
+export function Workflow({ ownerId, offers: initial, done, preset, comparisonIds }: { ownerId: string; offers: Offer[]; done: () => void; preset?: (typeof blank)[]; comparisonIds?: readonly string[] }) {
   const { lang } = useLanguage();
   const t = workflowText[lang];
   const c = paid[lang];
@@ -68,7 +77,16 @@ export function Workflow({ ownerId, offers: initial, done, preset }: { ownerId: 
   const [compute,attach]=useState("");
   const ru=lang==="ru";
   const [extra,setExtra]=useState<Offer[]>([]);
-  const offers=[...initial,...extra.filter(x=>!initial.some(v=>v.id===x.id))];
+  const [teamOffers,setTeamOffers]=useState<Offer[]>([]);
+  const [teamLoadError,setTeamLoadError]=useState(false);
+  const comparisonKey=JSON.stringify(comparisonIds??[]);
+  const latestComparison=useRef(comparisonKey);
+  useLayoutEffect(()=>{latestComparison.current=comparisonKey;},[comparisonKey]);
+  const canLoadComparison=!!comparisonIds&&comparisonIds.length>=2&&comparisonIds.length<=5&&!preset;
+  // Previously chosen public snapshots are not execution terms. A freshly
+  // inspected team takes precedence over an older visible catalogue page.
+  const baseOffers=[...teamOffers,...initial.filter(x=>!teamOffers.some(v=>v.id===x.id))];
+  const offers=[...baseOffers,...extra.filter(x=>!baseOffers.some(v=>v.id===x.id))];
   const [plan,setPlan]=useState<Plan|null>(null);
   const [priority,setPriority]=useState("balanced");
   const [optimizationError,setOptimizationError]=useState(false);
@@ -209,8 +227,31 @@ export function Workflow({ ownerId, offers: initial, done, preset }: { ownerId: 
   function removeStep(){
     change(teamMode==="synthesis"?[...steps.slice(0,-2),steps[steps.length-1]]:steps.slice(0,-1));
   }
+  async function loadComparison(){
+    if(!canLoadComparison||!comparisonIds||busy||!recoveryReady||recoveryBlocked||pendingQuote)return;
+    if(!restoreRecovery())return;
+    if((steps.some(s=>s.instruction.trim()||s.offer_id||s.fallback_id)||sharedTask||model||compute||recipeId)
+       &&!window.confirm(teamSelectionCopy[lang].replace))return;
+    const ids=[...comparisonIds], key=comparisonKey;
+    setBusy(true);setTeamLoadError(false);
+    try {
+      const params=new URLSearchParams();
+      ids.forEach(id=>params.append("offer_id",id));
+      const data=await apiFetch("/ai-models/team-offers?"+params.toString(),{cache:"no-store"});
+      if(!active.current)return;
+      if(latestComparison.current!==key)throw Error();
+      const next=readTeamSelection(ids,data);
+      if(!restoreRecovery())return;
+      setTeamOffers(next);setExtra([]);
+      change(next.map(o=>({...blank,offer_id:o.id})));
+      attach("");setMode("parallel");setTeamMode(null);setAppliedTeamTask("");setSharedTask("");
+      setTail(null);setModel("");setRecipeId("");setQuoteFailed(false);
+    } catch { if(active.current)setTeamLoadError(true); }
+    finally { if(active.current)setBusy(false); }
+  }
   function resetSubmittedDraft(){
     change(preset ?? [blank, blank]);
+    setTeamOffers([]);setTeamLoadError(false);
     attach("");setMode("sequential");setTeamMode(null);setSharedTask("");setTail(null);setModel("");setRecipeId("");
     setPendingQuote(null);setQuoteFailed(false);
     document.getElementById("orders")?.scrollIntoView();
@@ -226,8 +267,8 @@ export function Workflow({ ownerId, offers: initial, done, preset }: { ownerId: 
     }catch{ /* Absence or a failed read is not proof that execution never started. */ }
     finally{if(active.current)setBusy(false);}
   }
-  if (!offers.length && !pendingQuote && !recoveryBlocked) return null;
-  return <details className="my-5 rounded-2xl border border-[var(--border)] p-4">
+  if (!offers.length && !pendingQuote && !recoveryBlocked && !canLoadComparison) return null;
+  return <details id={comparisonIds ? "comparison-workflow" : undefined} className="my-5 scroll-mt-24 rounded-2xl border border-[var(--border)] p-4">
     <summary className="cursor-pointer text-lg font-semibold">{preset ? "Workflow · " + preset.length + " · " + amount + " ACP" : "Workflow · 2–5"}</summary>
     <form className="mt-4 grid gap-4 text-sm" onSubmit={async event => {
       event.preventDefault();
@@ -267,6 +308,11 @@ export function Workflow({ ownerId, offers: initial, done, preset }: { ownerId: 
         if (attemptedQuote) done();
       }
     }}>
+      {canLoadComparison&&<fieldset className="grid gap-2 rounded-xl border p-3" disabled={busy||!recoveryReady||recoveryBlocked||!!pendingQuote}>
+        <button type="button" className="font-semibold underline" onClick={()=>void loadComparison()}>{teamSelectionCopy[lang].load} ({comparisonIds?.length})</button>
+        <p className="text-xs text-[var(--text-muted)]">{teamSelectionCopy[lang].help}</p>
+        {teamLoadError&&<p role="status">{teamSelectionCopy[lang].unavailable}</p>}
+      </fieldset>}
       {!preset && !recipe && <AgencyDraft ru={ru} disabled={busy || !!pendingQuote} apply={instructions => {
         if (busy || pendingQuote) return false;
         if ((steps.some(s => s.instruction.trim() || s.offer_id || s.fallback_id) || sharedTask || model || compute || recipeId) &&

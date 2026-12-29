@@ -372,3 +372,16 @@ async def catalog(
     if q is not None and not q.strip():
         raise HTTPException(422, "Model name filter must not be blank")
     return await providers.catalog(session, offset, limit, runtime=runtime, sort=sort, model_query=q.strip() if q is not None else None)
+
+
+@router.get("/ai-models/team-offers", response_model=list[ModelOffer], response_model_exclude_none=True)
+async def team_offers(
+    session: DbSession,
+    response: Response,
+    offer_id: list[UUID] = Query(..., min_length=2, max_length=5),
+    user_id: str = Depends(require_auth),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    if len(set(offer_id)) != len(offer_id):
+        raise HTTPException(422, "Select distinct offers")
+    return await providers.inspect_team_offers(session, user_id, offer_id)
