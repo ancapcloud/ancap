@@ -16,12 +16,12 @@ export function NetworkBackground({ embedded = false }: { embedded?: boolean }) 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Respect reduced motion and avoid continuous canvas work on narrow screens. Draw a
+    // Respect the user's "Reduce motion" OS preference. Draw a
     // single static frame so the page does not look empty, but the
     // requestAnimationFrame loop is never started.
     const motionQuery =
       typeof window !== "undefined" && typeof window.matchMedia === "function"
-        ? window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 767px)")
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
         : null;
     let prefersReducedMotion = motionQuery?.matches ?? false;
 
@@ -38,6 +38,7 @@ export function NetworkBackground({ embedded = false }: { embedded?: boolean }) 
     let scrollPhase = 0;
     let rafId: number | null = null;
     let scrollRafId: number | null = null;
+    let lastFrameTime = 0;
 
     function targetNodeCount() {
       const area = Math.max((width || 0) * (height || 0), 0);
@@ -134,12 +135,25 @@ export function NetworkBackground({ embedded = false }: { embedded?: boolean }) 
       });
 
       if (animate && !document.hidden) {
-        rafId = requestAnimationFrame(() => drawFrame(true));
+        rafId = requestAnimationFrame(tick);
       }
+    }
+
+    // Keep the existing animated presentation on mobile, with fewer canvas
+    // redraws on narrow screens. Reduced-motion mode remains fully static.
+    function tick(now: number) {
+      if (document.hidden || prefersReducedMotion) return;
+      if (window.innerWidth <= 767 && now - lastFrameTime < 1000 / 15) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      lastFrameTime = now;
+      drawFrame(true);
     }
 
     function startLoop() {
       cancelLoop();
+      lastFrameTime = performance.now();
       if (prefersReducedMotion) {
         // One static frame, no animation.
         drawFrame(false);

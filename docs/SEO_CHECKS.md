@@ -22,7 +22,7 @@ indexable to raise an audit score.
   merely to satisfy a crawler's heuristic. Search indexing and model training
   are different permissions.
 - Compare mobile Lighthouse/PageSpeed measurements after deployment. Bundle
-  splitting, static animation on narrow screens and deduplicated font styles
+  splitting, throttled animation on narrow screens and deduplicated font styles
   are code improvements, not a measured Core Web Vitals result.
 - Search Console submission and third-party citation/index status are
   separately verified; neither is guaranteed by metadata or sitemap changes.
