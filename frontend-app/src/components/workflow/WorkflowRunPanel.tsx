@@ -10,6 +10,7 @@ import { catalogPriceLabel } from "@/lib/workflowStore";
 import type { WorkflowTemplate } from "@/lib/workflowStore";
 
 import { emptyListingPackForm, listingPackInputs, readListingPackForm, type ListingPackForm } from "./listingPackInputs";
+import { emptyTokenRiskForm, isTokenRiskWorkflow, readTokenRiskForm, tokenRiskInputs, type TokenRiskForm } from "./tokenRiskInputs";
 
 type WorkflowRun = {
   id: string;
@@ -56,16 +57,6 @@ type AirdropBountyForm = {
   constraints_text: string;
 };
 
-type TokenRiskForm = {
-  project_name: string;
-  token_symbol: string;
-  token_type: string;
-  chain: string;
-  liquidity_model: string;
-  geography: string;
-  competitors_text: string;
-};
-
 type ReferralEarningsForm = {
   project_name: string;
   audience: string;
@@ -100,16 +91,6 @@ const DEFAULT_AIRDROP_BOUNTY_FORM: AirdropBountyForm = {
   constraints_text: "Avoid spam-farm incentives\nKeep review burden manageable",
 };
 
-const DEFAULT_TOKEN_RISK_FORM: TokenRiskForm = {
-  project_name: "",
-  token_symbol: "",
-  token_type: "utility token",
-  chain: "Base",
-  liquidity_model: "DEX-led liquidity",
-  geography: "global",
-  competitors_text: "",
-};
-
 const DEFAULT_REFERRAL_EARNINGS_FORM: ReferralEarningsForm = {
   project_name: "My ANCAP referral desk",
   audience: "crypto founders and operators who need finished workflow results",
@@ -137,6 +118,7 @@ function supportsStructuredWorkflow(workflowSlug: string) {
     "telegram-growth-kit",
     "airdrop-bounty-builder",
     "token-risk-report",
+    "token-risk-report-pro",
     "acp-referral-earnings-playbook",
   ].includes(workflowSlug);
 }
@@ -147,7 +129,6 @@ function buildInputsFromStructuredForm(
   campaignBuilderForm: CampaignBuilderForm,
   telegramGrowthForm: TelegramGrowthForm,
   airdropBountyForm: AirdropBountyForm,
-  tokenRiskForm: TokenRiskForm,
   referralEarningsForm: ReferralEarningsForm,
 ) {
   if (workflowSlug === "token-listing-pack") return listingPackInputs(listingPackForm);
@@ -179,18 +160,6 @@ function buildInputsFromStructuredForm(
     };
   }
 
-  if (workflowSlug === "token-risk-report") {
-    return {
-      project_name: tokenRiskForm.project_name.trim(),
-      token_symbol: tokenRiskForm.token_symbol.trim(),
-      token_type: tokenRiskForm.token_type.trim(),
-      chain: tokenRiskForm.chain.trim(),
-      liquidity_model: tokenRiskForm.liquidity_model.trim(),
-      geography: tokenRiskForm.geography.trim(),
-      competitors: linesToArray(tokenRiskForm.competitors_text),
-    };
-  }
-
   if (workflowSlug === "acp-referral-earnings-playbook") {
     return {
       project_name: referralEarningsForm.project_name.trim(),
@@ -217,7 +186,6 @@ function hydrateStructuredFormFromInputs(
   campaignBuilderForm?: CampaignBuilderForm;
   telegramGrowthForm?: TelegramGrowthForm;
   airdropBountyForm?: AirdropBountyForm;
-  tokenRiskForm?: TokenRiskForm;
   referralEarningsForm?: ReferralEarningsForm;
 } {
   if (workflowSlug === "token-listing-pack") {
@@ -258,20 +226,6 @@ function hydrateStructuredFormFromInputs(
     };
   }
 
-  if (workflowSlug === "token-risk-report") {
-    return {
-      tokenRiskForm: {
-        project_name: String(inputs.project_name || ""),
-        token_symbol: String(inputs.token_symbol || ""),
-        token_type: String(inputs.token_type || DEFAULT_TOKEN_RISK_FORM.token_type),
-        chain: String(inputs.chain || DEFAULT_TOKEN_RISK_FORM.chain),
-        liquidity_model: String(inputs.liquidity_model || DEFAULT_TOKEN_RISK_FORM.liquidity_model),
-        geography: String(inputs.geography || DEFAULT_TOKEN_RISK_FORM.geography),
-        competitors_text: Array.isArray(inputs.competitors) ? inputs.competitors.join("\n") : DEFAULT_TOKEN_RISK_FORM.competitors_text,
-      },
-    };
-  }
-
   if (workflowSlug === "acp-referral-earnings-playbook") {
     return {
       referralEarningsForm: {
@@ -305,7 +259,7 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
   const [campaignBuilderForm, setCampaignBuilderForm] = useState<CampaignBuilderForm>(DEFAULT_CAMPAIGN_BUILDER_FORM);
   const [telegramGrowthForm, setTelegramGrowthForm] = useState<TelegramGrowthForm>(DEFAULT_TELEGRAM_GROWTH_FORM);
   const [airdropBountyForm, setAirdropBountyForm] = useState<AirdropBountyForm>(DEFAULT_AIRDROP_BOUNTY_FORM);
-  const [tokenRiskForm, setTokenRiskForm] = useState<TokenRiskForm>(DEFAULT_TOKEN_RISK_FORM);
+  const [tokenRiskForm, setTokenRiskForm] = useState<TokenRiskForm>(emptyTokenRiskForm);
   const [referralEarningsForm, setReferralEarningsForm] = useState<ReferralEarningsForm>(DEFAULT_REFERRAL_EARNINGS_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -324,8 +278,10 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
 
   const pricePreview = catalogPriceLabel(workflow);
   const listingWorkflow = workflow.slug === "token-listing-pack";
-  const displayedInputsText = listingWorkflow && useStructuredForm
-    ? JSON.stringify(listingPackInputs(listingPackForm), null, 2)
+  const riskWorkflow = isTokenRiskWorkflow(workflow.slug);
+  const evidenceForm = listingWorkflow || riskWorkflow;
+  const displayedInputsText = evidenceForm && useStructuredForm
+    ? JSON.stringify(riskWorkflow ? tokenRiskInputs(tokenRiskForm) : listingPackInputs(listingPackForm), null, 2)
     : inputsText;
 
   useEffect(() => {
@@ -336,11 +292,7 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
 
     if (prefillMode !== "1" || !prefillInputsRaw) return;
 
-    try {
-      const parsed = JSON.parse(prefillInputsRaw);
-      const nextInputs = parsed && typeof parsed === "object" ? parsed : {};
-      setInputsText(JSON.stringify(nextInputs, null, 2));
-
+    const applyPrefillOptions = () => {
       if (prefillCurrency && workflow.accepted_currencies.includes(prefillCurrency)) {
         setPaymentCurrency(prefillCurrency);
       }
@@ -349,6 +301,14 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
       } else if (prefillUnlock === "1") {
         setUnlockFullResult(true);
       }
+    };
+
+    try {
+      const parsed = JSON.parse(prefillInputsRaw);
+      const nextInputs = parsed && typeof parsed === "object" ? parsed : {};
+      setInputsText(JSON.stringify(isTokenRiskWorkflow(workflow.slug) ? parsed : nextInputs, null, 2));
+
+      applyPrefillOptions();
 
       if (supportsStructuredForm) {
         if (workflow.slug === "token-listing-pack") {
@@ -357,29 +317,37 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
           if (listingForm) setListingPackForm(listingForm);
           return;
         }
+        if (isTokenRiskWorkflow(workflow.slug)) {
+          const riskForm = readTokenRiskForm(parsed);
+          setUseStructuredForm(riskForm !== null);
+          if (riskForm) setTokenRiskForm(riskForm);
+          return;
+        }
         setUseStructuredForm(true);
         const hydrated = hydrateStructuredFormFromInputs(workflow.slug, nextInputs);
         if (hydrated.listingPackForm) setListingPackForm(hydrated.listingPackForm);
         if (hydrated.campaignBuilderForm) setCampaignBuilderForm(hydrated.campaignBuilderForm);
         if (hydrated.telegramGrowthForm) setTelegramGrowthForm(hydrated.telegramGrowthForm);
         if (hydrated.airdropBountyForm) setAirdropBountyForm(hydrated.airdropBountyForm);
-        if (hydrated.tokenRiskForm) setTokenRiskForm(hydrated.tokenRiskForm);
         if (hydrated.referralEarningsForm) setReferralEarningsForm(hydrated.referralEarningsForm);
       }
     } catch {
-      // ignore malformed prefill payloads
+      if (isTokenRiskWorkflow(workflow.slug)) {
+        applyPrefillOptions();
+        setInputsText(prefillInputsRaw);
+        setUseStructuredForm(false);
+      }
     }
   }, [prefillAppliedKey, searchParams, workflow.slug, workflow.accepted_currencies, supportsStructuredForm]);
 
   useEffect(() => {
-    if (!supportsStructuredForm || !useStructuredForm || workflow.slug === "token-listing-pack") return;
+    if (!supportsStructuredForm || !useStructuredForm || workflow.slug === "token-listing-pack" || isTokenRiskWorkflow(workflow.slug)) return;
     const nextInputs = buildInputsFromStructuredForm(
       workflow.slug,
       listingPackForm,
       campaignBuilderForm,
       telegramGrowthForm,
       airdropBountyForm,
-      tokenRiskForm,
       referralEarningsForm,
     );
     setInputsText(JSON.stringify(nextInputs, null, 2));
@@ -391,7 +359,6 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
     campaignBuilderForm,
     telegramGrowthForm,
     airdropBountyForm,
-    tokenRiskForm,
     referralEarningsForm,
   ]);
 
@@ -506,7 +473,7 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
                 <button
                   type="button"
                   onClick={() => {
-                    if (!listingWorkflow) {
+                    if (!evidenceForm) {
                       setUseStructuredForm(value => !value);
                       return;
                     }
@@ -517,11 +484,21 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
                       return;
                     }
                     try {
-                      const form = readListingPackForm(JSON.parse(inputsText));
-                      if (form) {
-                        setListingPackForm(form);
-                        setUseStructuredForm(true);
-                        return;
+                      const parsed = JSON.parse(inputsText);
+                      if (riskWorkflow) {
+                        const form = readTokenRiskForm(parsed);
+                        if (form) {
+                          setTokenRiskForm(form);
+                          setUseStructuredForm(true);
+                          return;
+                        }
+                      } else {
+                        const form = readListingPackForm(parsed);
+                        if (form) {
+                          setListingPackForm(form);
+                          setUseStructuredForm(true);
+                          return;
+                        }
                       }
                     } catch { /* Preserve invalid JSON for correction. */ }
                     setError(t("workflowRunPanel.listingJsonPreserve"));
@@ -591,14 +568,17 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
             </div>
           )}
 
-          {useStructuredForm && workflow.slug === "token-risk-report" && (
+          {useStructuredForm && riskWorkflow && (
             <div className="grid gap-4 md:grid-cols-2">
+              <p className="md:col-span-2 text-sm text-white/65">{t("workflowRunPanel.riskEvidenceHint")}</p>
               <InputField label={t("workflowRunPanel.projectName")} value={tokenRiskForm.project_name} onChange={(value) => setTokenRiskForm((prev) => ({ ...prev, project_name: value }))} />
               <InputField label={t("workflowRunPanel.tokenSymbol")} value={tokenRiskForm.token_symbol} onChange={(value) => setTokenRiskForm((prev) => ({ ...prev, token_symbol: value }))} />
               <InputField label={t("workflowRunPanel.tokenType")} value={tokenRiskForm.token_type} onChange={(value) => setTokenRiskForm((prev) => ({ ...prev, token_type: value }))} />
               <InputField label={t("workflowRunPanel.chainNetwork")} value={tokenRiskForm.chain} onChange={(value) => setTokenRiskForm((prev) => ({ ...prev, chain: value }))} />
               <InputField label={t("workflowRunPanel.liquidityModel")} value={tokenRiskForm.liquidity_model} onChange={(value) => setTokenRiskForm((prev) => ({ ...prev, liquidity_model: value }))} />
               <InputField label={t("workflowRunPanel.geography")} value={tokenRiskForm.geography} onChange={(value) => setTokenRiskForm((prev) => ({ ...prev, geography: value }))} />
+              <InputField label={t("workflowRunPanel.listingContractAddress")} value={tokenRiskForm.contract_address} onChange={value => setTokenRiskForm(prev => ({ ...prev, contract_address: value }))} />
+              <InputField label={t("workflowRunPanel.riskTokenReference")} value={tokenRiskForm.token} onChange={value => setTokenRiskForm(prev => ({ ...prev, token: value }))} />
               <div className="md:col-span-2">
                 <TextareaField label={t("workflowRunPanel.competitorsOnePerLine")} value={tokenRiskForm.competitors_text} rows={5} onChange={(value) => setTokenRiskForm((prev) => ({ ...prev, competitors_text: value }))} />
               </div>
@@ -630,7 +610,7 @@ export function WorkflowRunPanel({ workflow }: { workflow: WorkflowTemplate }) {
               aria-label={t("workflowRunPanel.inputsJson")}
               value={displayedInputsText}
               onChange={(e) => {
-                if (listingWorkflow) setError("");
+                if (evidenceForm) setError("");
                 setUseStructuredForm(false);
                 setInputsText(e.target.value);
               }}
