@@ -9,18 +9,33 @@ import { aiMarket } from "@/locales/aiMarket";
 import { paid } from "./paid";
 import {matchesSubmittedOrder} from "./checkoutRecovery";
 import {restoreWorkflowQuote,persistWorkflowQuote,clearWorkflowQuote} from "./workflowRecovery";
+import { readOptimizerPlan, sameOptimizerOffer, type OptimizerEvidence as Evidence, type OptimizerPlan as Plan } from "./optimizerEvidence";
 import { workflowText } from "./workflowText";
 import { Attachment, models } from "./ComputeTools";
 
 type Offer = { id: string; model: string; price_eur: string };
-type Evidence = Offer & { rating: number | null; latency_ms: number | null; paid: number; refunded: number };
-type Plan = { offers: Evidence[]; original_offers: Evidence[]; initial_price_eur: string; price_eur: string; saving_acp: string; received_at: string; priority: string };
 const comparisonCopy = {
   en: { download: "Download comparison evidence", before: "Before", after: "Suggested", aiOnly: "Model calls only", probe: "Probe", sample: "paid / refunded", note: "Probe latency is not task duration. Counts and rate describe supplier order history, not model accuracy or guaranteed quality. No calls or purchases made by this comparison.", stale: "Offer price or model changed. Refresh the catalog and compare again." },
   ru: { download: "Скачать данные сравнения", before: "До", after: "Предложение", aiOnly: "Только вызовы моделей", probe: "Проверка", sample: "оплачено / возвращено", note: "Время проверки не равно времени выполнения задачи. Число и доля заказов описывают историю поставщика, а не точность модели или гарантию качества. Сравнение не запускает модели и не создаёт заказы.", stale: "Цена или модель предложения изменилась. Обновите каталог и сравните снова." },
   uk: { download: "Завантажити дані порівняння", before: "До", after: "Пропозиція", aiOnly: "Лише виклики моделей", probe: "Перевірка", sample: "оплачено / повернено", note: "Час перевірки не дорівнює часу завдання. Кількість і частка замовлень описують історію постачальника, а не точність моделі чи гарантію якості. Порівняння не запускає моделі й не створює замовлень.", stale: "Ціна або модель змінилася. Оновіть каталог та порівняйте знову." },
   de: { download: "Vergleichsdaten herunterladen", before: "Vorher", after: "Vorschlag", aiOnly: "Nur Modellaufrufe", probe: "Prüflatenz", sample: "bezahlt / erstattet", note: "Prüflatenz ist nicht die Auftragsdauer. Anzahl und Quote beschreiben die Anbieterhistorie, nicht Modellgenauigkeit oder garantierte Qualität. Der Vergleich startet keine Modelle oder Käufe.", stale: "Preis oder Modell hat sich geändert. Katalog aktualisieren und erneut vergleichen." },
   "zh-Hant": { download: "下載比較資料", before: "原方案", after: "建議方案", aiOnly: "僅模型呼叫", probe: "測試延遲", sample: "已付款 / 已退款", note: "測試延遲不是任務耗時。數量和比率反映供應商的訂單歷史，而非模型準確度或品質保證。比較不會呼叫模型或建立訂單。", stale: "方案價格或模型已變更。請重新整理目錄並再次比較。" },
+} as const;
+
+const optimizerPolicyCopy = {
+  en: "Same model, no higher price per step; available calls are checked in the catalogue snapshot, not reserved. The order-history ranking smooths paid/refunded counts with two paid and one refunded prior observations. Missing probe latency is treated as 60 seconds; balanced ranking combines price, capped probe latency and smoothed history. Ties use lower price then offer ID.",
+  ru: "Та же модель, цена каждого шага не выше исходной; доступные вызовы проверяются по снимку каталога, но не резервируются. Рейтинг истории сглаживает число оплаченных и возвращённых заказов, добавляя два условных оплаченных и один возвращённый. При отсутствии задержки используется 60 секунд; баланс учитывает цену, задержку до 60 секунд и сглаженную историю. При равенстве выбираются меньшая цена и ID.",
+  uk: "Та сама модель, ціна кожного кроку не вища за початкову; доступні виклики перевіряються за знімком каталогу, але не резервуються. Рейтинг згладжує історію, додаючи два умовні оплачені та одне повернене замовлення. Невідома затримка дорівнює 60 секундам; баланс враховує ціну, затримку до 60 секунд і згладжену історію. За рівності — нижча ціна й ID.",
+  de: "Gleiches Modell, kein höherer Preis pro Schritt; verfügbare Aufrufe werden im Katalog-Snapshot geprüft, nicht reserviert. Die Historie wird mit zwei bezahlten und einer erstatteten hypothetischen Beobachtung geglättet. Fehlende Prüflatenz wird als 60 Sekunden behandelt; die Balance kombiniert Preis, begrenzte Prüflatenz und geglättete Historie. Gleichstand: niedrigerer Preis, dann Angebots-ID.",
+  "zh-Hant": "相同模型，每步價格不高於原方案；可用呼叫依目錄快照檢查，並未預留。歷史排名以兩筆假設已付款、一筆已退款記錄平滑。未知測試延遲視為 60 秒；平衡排名結合價格、上限 60 秒的測試延遲及平滑歷史。同分時按較低價格、再按方案 ID 排序。",
+} as const;
+
+const optimizerErrorCopy = {
+  en: "Comparison unavailable or inconsistent. No changes applied; refresh the catalogue and compare again.",
+  ru: "Сравнение недоступно или противоречиво. Изменения не применены; обновите каталог и сравните снова.",
+  uk: "Порівняння недоступне або суперечливе. Зміни не застосовано; оновіть каталог і порівняйте знову.",
+  de: "Vergleich nicht verfügbar oder widersprüchlich. Keine Änderungen angewendet; Katalog aktualisieren und erneut vergleichen.",
+  "zh-Hant": "比較無法使用或內容不一致。未套用任何變更；請重新整理目錄再比較。",
 } as const;
 
 const field = "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2";
@@ -56,15 +71,14 @@ export function Workflow({ ownerId, offers: initial, done, preset }: { ownerId: 
   const offers=[...initial,...extra.filter(x=>!initial.some(v=>v.id===x.id))];
   const [plan,setPlan]=useState<Plan|null>(null);
   const [priority,setPriority]=useState("balanced");
+  const [optimizationError,setOptimizationError]=useState(false);
   async function optimize(){
-    setBusy(true);setError(false);setPlan(null);
+    setBusy(true);setError(false);setPlan(null);setOptimizationError(false);
     try{
       const data=await apiFetch("/ai-models/optimize",{method:"POST",body:JSON.stringify({offer_ids:steps.map(s=>s.offer_id),priority})});
-      if(!Array.isArray(data?.offers)||data.offers.length!==steps.length
-        ||!Array.isArray(data.original_offers)||data.original_offers.length!==steps.length
-        ||data.original_offers.some((o:Evidence,i:number)=>o.id!==steps[i].offer_id))throw Error();
-      setPlan({...data,priority,received_at:new Date().toISOString()});
-    }catch{setError(true)}finally{setBusy(false)}
+      if(!active.current)return;
+      setPlan(readOptimizerPlan(data,steps.map(s=>s.offer_id),priority,new Date().toISOString()));
+    }catch{if(active.current)setOptimizationError(true)}finally{setBusy(false)}
   }
   const [mode,setMode]=useState("sequential");
   const [teamMode,setTeamMode]=useState<"parallel"|"synthesis"|null>(null);
@@ -108,9 +122,9 @@ export function Workflow({ ownerId, offers: initial, done, preset }: { ownerId: 
   // A recommendation is a snapshot, not an accepted quote. Refuse to apply
   // if the displayed catalogue disagrees with either side of that snapshot.
   const stalePlan = !!plan && (
-    plan.original_offers.some((o,i)=>!sameOffer(selected[i],o)) ||
+    plan.original_offers.some((o,i)=>!sameOptimizerOffer(selected[i],o)) ||
     plan.offers.some((o,i)=>o.model!==plan.original_offers[i].model ||
-      (offers.some(a=>a.id===o.id) && !sameOffer(offers.find(a=>a.id===o.id),o)))
+      (offers.some(a=>a.id===o.id) && !sameOptimizerOffer(offers.find(a=>a.id===o.id),o)))
   );
   function downloadComparison() {
     if (!plan) return;
@@ -163,7 +177,7 @@ export function Workflow({ ownerId, offers: initial, done, preset }: { ownerId: 
   const confirmed = approvalKey === currentApproval;
   useEffect(() => { setApprovalKey(null); }, [currentApproval]);
   function change(next: typeof steps) {
-    setSteps(next);setPlan(null);setRecipe(null);setConsent(false);
+    setSteps(next);setPlan(null);setOptimizationError(false);setRecipe(null);setConsent(false);
     setConfirmed(false);
     setError(false);
   }
@@ -315,13 +329,15 @@ export function Workflow({ ownerId, offers: initial, done, preset }: { ownerId: 
       </div>}
       {!preset&&!recipe&&<fieldset disabled={busy} className="grid gap-3 rounded-xl border p-3">
         <legend>{ru?"Подбор поставщиков ИИ":"AI provider selection"}</legend>
-        <select className={field} aria-label={ru?"Критерий подбора":"Selection priority"} value={priority} onChange={e=>{setPriority(e.target.value);setPlan(null)}}>
+        <select className={field} aria-label={ru?"Критерий подбора":"Selection priority"} value={priority} onChange={e=>{setPriority(e.target.value);setPlan(null);setOptimizationError(false)}}>
           <option value="balanced">{ru?"Баланс":"Balanced"}</option>
           <option value="price">{ru?"Минимальная стоимость":"Lowest cost"}</option>
           <option value="latency">{ru?"Время проверки":"Probe latency"}</option>
           <option value="reliability">{ru?"Доля успешных заказов":"Paid order rate"}</option>
         </select>
+        <p className="text-xs text-[var(--text-muted)]">{optimizerPolicyCopy[lang]}</p>
         <button type="button" disabled={!selected.every(Boolean)} onClick={optimize}>{ru?"Сравнить цены той же модели":"Compare same-model offers"}</button>
+        {optimizationError&&<p role="status">{optimizerErrorCopy[lang]}</p>}
         {plan&&<>
           <p>{compareText.aiOnly} · €{plan.initial_price_eur} → €{plan.price_eur}</p>
           {plan.offers.map((o,i)=><div key={i} className="break-all">

@@ -836,6 +836,42 @@ for (const stale of [false,true]) test("optimizer previews cheaper providers wit
 });
 
 
+test("optimizer refuses a cheaper total that raises an individual step price",async({page})=>{
+  const writes:string[]=[];
+  let attempt=0;
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me"))return ok({id:"buyer",email:"sample@example.test"});
+    if(path.endsWith("/keys/account"))return ok(accountKey);
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/ai-models"))return ok([{...offer,id:"original",paid_available:true}]);
+    if(path.endsWith("/optimize")){
+      attempt++;
+      const evidence=(id:string,price_eur:string)=>({...offer,id,price_eur,paid:0,refunded:0,rating:null});
+      return ok({initial_price_eur:"0.26",price_eur:attempt===1?"0.18":"0.16",saving_acp:attempt===1?"8":"10",
+        original_offers:[evidence("original","0.13"),evidence("original","0.13")],
+        offers:attempt===1?[evidence("lower","0.09"),evidence("lower","0.09")]:[evidence("higher","0.14"),evidence("cheap","0.02")]});
+    }
+    if(req.method()!=="GET")writes.push(path);
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("Workflow · 2–5").click();
+  for(const n of [1,2])await page.getByLabel("Step "+n).selectOption("original");
+  await page.getByRole("button",{name:"Compare same-model offers",exact:true}).click();
+  await expect(page.getByText("Savings · 8 ACP")).toBeVisible();
+  await page.getByRole("button",{name:"Compare same-model offers",exact:true}).click();
+  await expect.poll(()=>attempt).toBe(2);
+  await expect(page.getByRole("button",{name:"Compare same-model offers",exact:true})).toBeEnabled();
+  await expect(page.getByText("Comparison unavailable or inconsistent. No changes applied; refresh the catalogue and compare again.")).toBeVisible();
+  await expect(page.getByText("Apply and clear backups")).toHaveCount(0);
+  await expect(page.getByText("Download comparison evidence")).toHaveCount(0);
+  await expect(page.getByLabel("Step 1")).toHaveValue("original");
+  await expect(page.getByLabel("Step 2")).toHaveValue("original");
+  expect(writes).toEqual([]);
+});
+
 test("model team presets copy the task and require new approval without placing an order", async ({ page }) => {
   const purchaseRequests: string[] = [];
   const published: Array<{mode: string; steps: Array<{instruction: string}>}> = [];
