@@ -1,0 +1,333 @@
+{
+  "suite": "marketplace-acceptance-v1",
+  "case_ids": [
+    "shop-before",
+    "shop-after",
+    "creator-before",
+    "creator-after",
+    "developer-before",
+    "developer-after",
+    "web3-before",
+    "web3-after"
+  ],
+  "prompt_sha256": {
+    "shop-before": "0093761a798f5ecee0a23f3bb3785c7efe53f90227dd289083b23656a82f4493",
+    "shop-after": "504846568c89ffa4d11c8d8b0274517abf4a48353928fef4c49b56fbcf990023",
+    "creator-before": "b9f6229a213f2476fe97cfeb6269ec625159d45a59a81477b7580194f351e468",
+    "creator-after": "0f9226f00196b2f2638fbbaf07185f2c8f4cf946a25ae6927b9069511b794881",
+    "developer-before": "cdd167216f71edfcaffb7dead30dd0335c07857615f9bc7cb505cfa680491e1c",
+    "developer-after": "30007c0d039e47ad4a8b905fbeec40dab3df2252bf66046783c6a727d7cf9dfb",
+    "web3-before": "ad68d9df4ccdeaf3f50c3b79ec36c789d09af74702bd45a0c6d6bf91efea7484",
+    "web3-after": "c1ed64acdc151e4c902ad1e9e4a993e08f2a66193494699e7307d57021b7c441"
+  },
+  "complete": false,
+  "passed": false,
+  "candidates": [
+    {
+      "candidate": 1,
+      "complete": true,
+      "passed": true,
+      "counts": {
+        "passed": 8,
+        "failed": 0,
+        "missing": 0,
+        "unreadable": 0
+      },
+      "pairs": {
+        "shop": "passed",
+        "creator": "passed",
+        "developer": "passed",
+        "web3": "passed"
+      },
+      "cases": {
+        "shop-before": {
+          "status": "passed",
+          "result": {
+            "suite": "marketplace-acceptance-v1",
+            "case": "shop-before",
+            "prompt_sha256": "0093761a798f5ecee0a23f3bb3785c7efe53f90227dd289083b23656a82f4493",
+            "answer_sha256": "4e1e1e090b7c25e0c78907922a48f6a17a459daea8185bec12e55ceaa1fcc99b",
+            "expected_claims": 6,
+            "matched_claims": 6,
+            "passed": true,
+            "issues": []
+          }
+        },
+        "shop-after": {
+          "status": "passed",
+          "result": {
+            "suite": "marketplace-acceptance-v1",
+            "case": "shop-after",
+            "prompt_sha256": "504846568c89ffa4d11c8d8b0274517abf4a48353928fef4c49b56fbcf990023",
+            "answer_sha256": "cfc3d6364f3cbeb8723a06e307e33542eed7349d4d018b3b2932dbd196ef25ec",
+            "expected_claims": 6,
+            "matched_claims": 6,
+            "passed": true,
+            "issues": []
+          }
+        },
+        "creator-before": {
+          "status": "passed",
+          "result": {
+            "suite": "marketplace-acceptance-v1",
+            "case": "creator-before",
+            "prompt_sha256": "b9f6229a213f2476fe97cfeb6269ec625159d45a59a81477b7580194f351e468",
+            "answer_sha256": "1eacd774d5001c024b9d5982880edc6ed5dc6700030439a4891b28bdee406d2a",
+            "expected_claims": 6,
+            "matched_claims": 6,
+            "passed": true,
+            "issues": []
+          }
+        },
+        "creator-after": {
+          "status": "passed",
+          "result": {
+            "suite": "marketplace-acceptance-v1",
+            "case": "creator-after",
+            "prompt_sha256": "0f9226f00196b2f2638fbbaf07185f2c8f4cf946a25ae6927b9069511b794881",
+            "answer_sha256": "79bb84cdb3b18e1a7fb3cba55b5dd0ff6f6a1cf0b8b9e5394ef322a3ef203b9c",
+            "expected_claims": 6,
+            "matched_claims": 6,
+            "passed": true,
+            "issues": []
+          }
+        },
+        "developer-before": {
+          "status": "passed",
+          "result": {
+            "suite": "marketplace-acceptance-v1",
+            "case": "developer-before",
+            "prompt_sha256": "cdd167216f71edfcaffb7dead30dd0335c07857615f9bc7cb505cfa680491e1c",
+            "answer_sha256": "cb4467e9952ef070b05a5409820853f4e55370e0631a37c33058f3937f8b6c84",
+            "expected_claims": 4,
+            "matched_claims": 4,
+            "passed": true,
+            "issues": []
+          }
+        },
+        "developer-after": {
+          "status": "passed",
+          "result": {
+            "suite": "marketplace-acceptance-v1",
+            "case": "developer-after",
+            "prompt_sha256": "30007c0d039e47ad4a8b905fbeec40dab3df2252bf66046783c6a727d7cf9dfb",
+            "answer_sha256": "a335375b8315843378b1a7a5904fa040f23693dc3c723e6c24b78156361cc293",
+            "expected_claims": 4,
+            "matched_claims": 4,
+            "passed": true,
+            "issues": []
+          }
+        },
+        "web3-before": {
+          "status": "passed",
+          "result": {
+            "suite": "marketplace-acceptance-v1",
+            "case": "web3-before",
+            "prompt_sha256": "ad68d9df4ccdeaf3f50c3b79ec36c789d09af74702bd45a0c6d6bf91efea7484",
+            "answer_sha256": "e98275b6630360629419e1f1349acc152478e44b695efa7d644828c47683dd86",
+            "expected_claims": 2,
+            "matched_claims": 2,
+            "passed": true,
+            "issues": []
+          }
+        },
+        "web3-after": {
+          "status": "passed",
+          "result": {
+            "suite": "marketplace-acceptance-v1",
+            "case": "web3-after",
+            "prompt_sha256": "c1ed64acdc151e4c902ad1e9e4a993e08f2a66193494699e7307d57021b7c441",
+            "answer_sha256": "5180c11cb5257591e247577fd3af9511fca79d0a221ede3ceaf32bdbfb8357c6",
+            "expected_claims": 3,
+            "matched_claims": 3,
+            "passed": true,
+            "issues": []
+          }
+        }
+      },
+      "measurements": {
+        "file_status": "read",
+        "complete": true,
+        "currency": "EUR",
+        "matched_cases": 8,
+        "timed_cases": 8,
+        "costed_cases": 8,
+        "median_duration_ms": 350.0,
+        "total_cost_minor_units": 280,
+        "known_cost_minor_units": 280,
+        "cases": {
+          "shop-before": {
+            "status": "matched",
+            "duration_ms": 0,
+            "cost_minor_units": 0
+          },
+          "shop-after": {
+            "status": "matched",
+            "duration_ms": 100,
+            "cost_minor_units": 10
+          },
+          "creator-before": {
+            "status": "matched",
+            "duration_ms": 200,
+            "cost_minor_units": 20
+          },
+          "creator-after": {
+            "status": "matched",
+            "duration_ms": 300,
+            "cost_minor_units": 30
+          },
+          "developer-before": {
+            "status": "matched",
+            "duration_ms": 400,
+            "cost_minor_units": 40
+          },
+          "developer-after": {
+            "status": "matched",
+            "duration_ms": 500,
+            "cost_minor_units": 50
+          },
+          "web3-before": {
+            "status": "matched",
+            "duration_ms": 600,
+            "cost_minor_units": 60
+          },
+          "web3-after": {
+            "status": "matched",
+            "duration_ms": 700,
+            "cost_minor_units": 70
+          }
+        }
+      }
+    },
+    {
+      "candidate": 2,
+      "complete": false,
+      "passed": false,
+      "counts": {
+        "passed": 1,
+        "failed": 1,
+        "missing": 6,
+        "unreadable": 0
+      },
+      "pairs": {
+        "shop": "failed",
+        "creator": "incomplete",
+        "developer": "incomplete",
+        "web3": "incomplete"
+      },
+      "cases": {
+        "shop-before": {
+          "status": "passed",
+          "result": {
+            "suite": "marketplace-acceptance-v1",
+            "case": "shop-before",
+            "prompt_sha256": "0093761a798f5ecee0a23f3bb3785c7efe53f90227dd289083b23656a82f4493",
+            "answer_sha256": "4e1e1e090b7c25e0c78907922a48f6a17a459daea8185bec12e55ceaa1fcc99b",
+            "expected_claims": 6,
+            "matched_claims": 6,
+            "passed": true,
+            "issues": []
+          }
+        },
+        "shop-after": {
+          "status": "failed",
+          "result": {
+            "suite": "marketplace-acceptance-v1",
+            "case": "shop-after",
+            "prompt_sha256": "504846568c89ffa4d11c8d8b0274517abf4a48353928fef4c49b56fbcf990023",
+            "answer_sha256": "3015d1f0fa064a766a761de8e1f384d9d03a0a74652ff9b89e643fb3ea677bd0",
+            "expected_claims": 6,
+            "matched_claims": 5,
+            "passed": false,
+            "issues": [
+              {
+                "code": "wrong_value",
+                "key": "product"
+              }
+            ]
+          }
+        },
+        "creator-before": {
+          "status": "missing",
+          "result": null
+        },
+        "creator-after": {
+          "status": "missing",
+          "result": null
+        },
+        "developer-before": {
+          "status": "missing",
+          "result": null
+        },
+        "developer-after": {
+          "status": "missing",
+          "result": null
+        },
+        "web3-before": {
+          "status": "missing",
+          "result": null
+        },
+        "web3-after": {
+          "status": "missing",
+          "result": null
+        }
+      },
+      "measurements": {
+        "file_status": "read",
+        "complete": false,
+        "currency": "ACP",
+        "matched_cases": 2,
+        "timed_cases": 2,
+        "costed_cases": 2,
+        "median_duration_ms": null,
+        "total_cost_minor_units": null,
+        "known_cost_minor_units": 10,
+        "cases": {
+          "shop-before": {
+            "status": "matched",
+            "duration_ms": 0,
+            "cost_minor_units": 0
+          },
+          "shop-after": {
+            "status": "matched",
+            "duration_ms": 100,
+            "cost_minor_units": 10
+          },
+          "creator-before": {
+            "status": "unbound",
+            "duration_ms": null,
+            "cost_minor_units": null
+          },
+          "creator-after": {
+            "status": "unbound",
+            "duration_ms": null,
+            "cost_minor_units": null
+          },
+          "developer-before": {
+            "status": "unbound",
+            "duration_ms": null,
+            "cost_minor_units": null
+          },
+          "developer-after": {
+            "status": "unbound",
+            "duration_ms": null,
+            "cost_minor_units": null
+          },
+          "web3-before": {
+            "status": "unbound",
+            "duration_ms": null,
+            "cost_minor_units": null
+          },
+          "web3-after": {
+            "status": "unbound",
+            "duration_ms": null,
+            "cost_minor_units": null
+          }
+        }
+      }
+    }
+  ],
+  "measurement_format": "marketplace-observations-v1",
+  "measurement_source": "operator_supplied_unverified",
+  "measurements_complete": false
+}
