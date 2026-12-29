@@ -79,3 +79,16 @@ test("linked services and bundles serve unique metadata before hydration", async
     if (path.includes("/bundles/")) expect(html).toContain("<h1");
   }
 });
+
+test("cookie choice is present at first paint and respects a stored refusal", async ({ page, request }) => {
+  const html = await (await request.get("/")).text();
+  expect(html).toContain('data-cookie-banner=""');
+  await page.addInitScript(() => {
+    localStorage.setItem("ancap_cookie_consent_v1", JSON.stringify({
+      necessary: true, analytics: false, marketing: false,
+    }));
+  });
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-cookie-choice", "saved");
+  await expect(page.locator("[data-cookie-banner]")).toBeHidden();
+});

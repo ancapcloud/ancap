@@ -26,7 +26,7 @@ function saveChoice(choice: Omit<CookieChoice, "necessary" | "savedAt">) {
 
 export function CookieConsent() {
   const { t } = useLanguage();
-  const [visible, setVisible] = React.useState(false);
+  const [visible, setVisible] = React.useState(true);
   const [customizing, setCustomizing] = React.useState(false);
   const [analytics, setAnalytics] = React.useState(false);
   const [marketing, setMarketing] = React.useState(false);
@@ -34,15 +34,19 @@ export function CookieConsent() {
   React.useEffect(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
+      if (!stored) delete document.documentElement.dataset.cookieChoice;
       setVisible(!stored);
     } catch {
-      setVisible(false);
+      // Optional processing stays disabled when storage is unavailable.
+      setVisible(true);
     }
   }, []);
 
   const persist = (choice: { analytics: boolean; marketing: boolean }) => {
     try {
       saveChoice(choice);
+    } catch {
+      // Do not enable optional services without a persisted choice.
     } finally {
       setVisible(false);
     }
@@ -52,10 +56,11 @@ export function CookieConsent() {
 
   return (
     <section
+      data-cookie-banner=""
       aria-label={t("cookies.title")}
-      className="fixed inset-x-0 bottom-0 z-[120] py-0 pl-3 pr-20 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pl-4 sm:pr-24"
+      className="fixed inset-x-0 bottom-0 z-[120] max-h-[85dvh] overflow-y-auto py-0 pl-3 pr-20 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pl-4 sm:pr-24"
     >
-      <div className="mx-auto max-w-5xl rounded-2xl border border-white/12 bg-[#071020]/95 p-4 text-white shadow-[0_-18px_70px_rgba(0,0,0,0.46)] backdrop-blur-xl sm:p-5">
+      <div className="mx-auto max-w-5xl rounded-2xl border border-white/12 bg-[#071020]/95 p-4 text-white shadow-[0_-18px_70px_rgba(0,0,0,0.46)] sm:backdrop-blur-xl sm:p-5">
         <div className="grid gap-4 lg:grid-cols-[1fr_auto] lg:items-end">
           <div className="min-w-0">
             <div className="mb-2 flex flex-wrap items-center gap-2">
