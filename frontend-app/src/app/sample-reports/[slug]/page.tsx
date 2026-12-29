@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Navigation } from "@/components/Navigation";
 import type { WorkflowTemplate } from "@/lib/workflowStore";
-import { getPublicWorkflowTemplate } from "@/lib/publicWorkflowTemplate";
+import { resolveSampleTemplate } from "@/lib/resolveSampleTemplate";
 import { pageMetadata, conciseDescription } from "@/lib/siteSeo";
 import { PublicPageSchema } from "@/components/SeoJsonLd";
 import { getEditorialSample, QUALITY_NOTE, SAMPLE_DISCLAIMER } from "@/lib/workflowSamples";
@@ -39,7 +39,7 @@ function sampleForWorkflow(workflow: WorkflowTemplate): SampleReport {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const workflow = await getPublicWorkflowTemplate(slug);
+  const workflow = await resolveSampleTemplate(slug);
   if(!workflow)return {title:"Sample report not found",robots:{index:false,follow:true}};
   const editorial=getEditorialSample(slug);
   return pageMetadata("/sample-reports/"+slug,workflow.title+" — sample output",
@@ -49,7 +49,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function SampleReportPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const workflow = await getPublicWorkflowTemplate(slug);
+  const workflow = await resolveSampleTemplate(slug);
   if (!workflow) notFound();
   const sample = sampleForWorkflow(workflow);
   const price = servicePriceParts(workflow);

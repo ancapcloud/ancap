@@ -677,3 +677,4 @@ nginx 404 immediately after reload; live health/readiness and build verified.
 Host RPC smoke hardening and regression evidence: docs/DEPLOY_RECOVERY_2026-11-09.md.
 
 - [~] SEO 29.12 — главная, FAQ, Schema.org и sitemap проверены локально. После публикации проверить Cloudflare Managed robots.txt, Search Console, мобильный LCP и повторный аудит PromoPilot.
+- [~] PromoPilot 1441 — карта отправлена в Search Console. Проверить 21 образец из API и почтовые ссылки после выпуска.
