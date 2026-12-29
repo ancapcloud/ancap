@@ -47,3 +47,16 @@ def test_chat_lease_blocks_background_only_on_dedicated_node(monkeypatch):
     assert pc.SLOT in broker.exists.call_args.args
     asyncio.run(pc.pc.busy(node, include_chat=False))
     assert pc.SLOT not in broker.exists.call_args.args
+
+
+def test_reserved_host_never_claims(monkeypatch):
+    from app.api.routers import compute
+    from app.services import compute_owner, compute_reassembly
+    monkeypatch.setattr(compute.compute_consent, "require_active", AsyncMock())
+    monkeypatch.setattr(compute_owner, "accepts_new_jobs", lambda node: True)
+    monkeypatch.setattr(compute_reassembly, "coordinator_available", lambda: True)
+    monkeypatch.setattr(compute.health_reserve, "may_take_optional", AsyncMock(return_value=False))
+    monkeypatch.setattr(pc, "claim", AsyncMock())
+    result = asyncio.run(claim_ancap_chat(None, SimpleNamespace(id=pc.NODE, owner_id="owner")))
+    assert "reserved" in result["wait"]
+    pc.claim.assert_not_awaited()

@@ -618,13 +618,18 @@ async def claim_ancap_chat(
         raise HTTPException(403, "Not the ANCAP chat host")
     await compute_consent.require_active(session, str(node.owner_id))
     if not accepts_new_jobs(node):
-        return None
-    from app.services import compute_splice
+        return {"wait": "owner limits"}
+    from app.services import compute_splice, compute_reassembly
+
+    if not compute_reassembly.coordinator_available():
+        return {"wait": "coordinator offline"}
+    if not await health_reserve.may_take_optional(session, node):
+        return {"wait": "capacity reserved or node offline"}
 
     # A separate worker cannot preempt an in-flight local inference. Leave it
     # untouched and let the visitor use the fallback if this host stays busy.
     if await compute_splice._busy(session, node, claiming_chat=True):
-        return None
+        return {"wait": "node busy"}
     job = await home_chat_pc.claim()
     if job:
         consume_job_slot(node)

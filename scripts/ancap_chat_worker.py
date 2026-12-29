@@ -41,7 +41,9 @@ def main():
                     state, delay = "model missing", 30
                 else:
                     job = api.post("claim").raise_for_status().json()
-                    if job and job["model"] == MODEL:
+                    if job and job.get("wait"):
+                        state, delay = job["wait"], 10
+                    elif job and job["model"] == MODEL:
                         key = str(UUID(job["id"]))
                         try:
                             text = generate(local, job["prompt"])

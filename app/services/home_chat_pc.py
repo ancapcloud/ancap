@@ -11,8 +11,8 @@ from app.services.home_chat import HomeChatResult, scrub_model_reply
 from app.services.home_chat_ancap import MODEL
 from app.services.home_chat_marketplace import pack_marketplace_prompt
 
-NODE = "23193514-3c1b-478f-91d2-d978ae458fd8"
-SLOT = f"ancap:home-chat:{NODE}"
+NODE = pc.CHAT_NODE
+SLOT = pc.CHAT_SLOT
 READY = SLOT + ":ready"
 
 

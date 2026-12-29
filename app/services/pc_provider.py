@@ -14,6 +14,8 @@ from app.services.workflow_ops_support import seal, unseal
 
 log = logging.getLogger(__name__)
 
+CHAT_NODE = "23193514-3c1b-478f-91d2-d978ae458fd8"
+CHAT_SLOT = f"ancap:home-chat:{CHAT_NODE}"
 MODEL = "qwen2.5:3b"
 CPU_MODEL = "qwen2.5:1.5b"
 MODELS = {MODEL: "qwen", CPU_MODEL: "qwen_cpu"}
@@ -209,10 +211,8 @@ async def busy(node, *, include_chat: bool = True) -> bool:
     keys = [
         Worker(node.id, node.owner_id, model).key for model in (MODEL, CPU_MODEL)
     ]
-    if include_chat:
-        from app.services.home_chat_pc import NODE, SLOT
-        if str(node.id) == NODE:
-            keys.append(SLOT)
+    if include_chat and str(node.id) == CHAT_NODE:
+        keys.append(CHAT_SLOT)
     try:
         async with broker() as r:
             return bool(await r.exists(*keys))
