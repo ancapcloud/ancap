@@ -604,3 +604,46 @@ async def reliability(session: DbSession, response: Response, user: str = Depend
 
     response.headers["Cache-Control"] = "private, no-store"
     return await owner_reliability(session, user)
+
+
+@router.post("/nodes/{node_id}/ancap-chat/claim")
+async def claim_ancap_chat(
+    session: CommittedDbSession,
+    node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
+):
+    from app.services import home_chat_pc
+    from app.services.compute_owner import accepts_new_jobs, consume_job_slot
+
+    if str(node.id) != home_chat_pc.NODE:
+        raise HTTPException(403, "Not the ANCAP chat host")
+    await compute_consent.require_active(session, str(node.owner_id))
+    if not accepts_new_jobs(node):
+        return {"wait": "owner limits"}
+    from app.services import compute_splice, compute_reassembly
+
+    if not compute_reassembly.coordinator_available():
+        return {"wait": "coordinator offline"}
+    if not await health_reserve.may_take_optional(session, node):
+        return {"wait": "capacity reserved or node offline"}
+
+    # A separate worker cannot preempt an in-flight local inference. Leave it
+    # untouched and let the visitor use the fallback if this host stays busy.
+    if await compute_splice._busy(session, node, claiming_chat=True):
+        return {"wait": "node busy"}
+    job = await home_chat_pc.claim()
+    if job:
+        consume_job_slot(node)
+    return job
+
+
+@router.post("/nodes/{node_id}/ancap-chat/{job_id}")
+async def reply_ancap_chat(
+    job_id: UUID,
+    body: ProviderAnswer,
+    node: Annotated[ComputeNode, Depends(require_compute_node_auth)],
+):
+    from app.services import home_chat_pc
+
+    if str(node.id) != home_chat_pc.NODE:
+        raise HTTPException(403, "Not the ANCAP chat host")
+    return {"accepted": await home_chat_pc.reply(job_id, body.text)}

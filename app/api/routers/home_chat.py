@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from app.api.deps import DbSession, get_current_user_id
 from app.config import get_settings
 from app.schemas.home_chat import HomeChatRequest, HomeChatResponse, HomeChatStatus
-from app.services import home_chat_ancap
+from app.services import home_chat_ancap, home_chat_pc
 from app.services.home_chat import (
     HomeChatError,
     complete_home_chat,
@@ -85,7 +85,7 @@ def _guest_cookie_headers(request: Request, guest_id: str) -> dict[str, str]:
 
 @router.get("/status", response_model=HomeChatStatus)
 async def home_chat_status_route(session: DbSession) -> HomeChatStatus:
-    if await home_chat_ancap.available(get_settings()):
+    if get_settings().home_chat_enabled and (await home_chat_ancap.available(get_settings()) or await home_chat_pc.online()):
         status = home_chat_status()
         status.update(configured=True, provider="ancap", label=home_chat_ancap.MODEL)
         return HomeChatStatus(**status)
@@ -145,6 +145,8 @@ async def post_home_chat(
                 provider="ancap",
             )
         primary = await home_chat_ancap.answer(settings, payload)
+        if not primary and remaining_budget() > 28:
+            primary = await home_chat_pc.answer(payload)
         if primary:
             return HomeChatResponse(
                 reply=primary.reply, model=primary.model, label=primary.label, provider="ancap",
