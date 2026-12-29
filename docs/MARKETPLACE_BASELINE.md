@@ -69,6 +69,14 @@ incomplete report exits 2. There is no winner or ranking, and no assertion
 that source files actually came from different models. Record model/settings,
 timing, and verified costs separately.
 
+To review either report visually, open **Offline benchmark report** on
+[AI Marketplace](https://ancap.cloud/ai/models). Select the JSON output file
+(up to 256 KiB) locally. The browser checks the fixed v1 suite and prompt hashes,
+recomputes counts and measurement coverage from the case rows, and displays
+only fixed labels and numeric observations. It does not upload the file, call
+models, create orders, or verify the origin of the report. Unknown measurements
+are distinct from zero, and candidates' EUR and ACP totals are never combined.
+
 #### Optional offline timing and cost observations
 
 After collecting the eight answers separately, generate a blank observation

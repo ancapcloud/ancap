@@ -13,6 +13,7 @@ import { Ask, PaidOrders } from "./PaidOrders";
 import { paid } from "./paid";
 import { WorkflowMarket } from "./WorkflowMarket";
 import { Workflow } from "./Workflow";
+import { AcceptanceReport } from "./AcceptanceReport";
 import { LocalComparison } from "./LocalComparison";
 import { OfferComparison, offerComparisonCopy } from "./OfferComparison";
 import { maxComparedOffers, toggleOfferSnapshot, type OfferSnapshot } from "./offerSnapshots";
@@ -363,6 +364,7 @@ export default function AIModels() {
             clear={() => setSelectedOffers([])} />
           {allowExternal && user && rows && <Workflow ownerId={user.id} key={"workflow:" + user.id} offers={rows.slice(0,size).filter(row => row.paid_available && row.check_fresh !== false && !owned.includes(row.id))} done={() => updateOrders(n => n + 1)} />}
           <LocalComparison key={"comparison:" + (user?.id || "guest")} />
+          <AcceptanceReport key={"acceptance:" + (user?.id || "guest")} />
         </section>
         {allowExternal && (user ? <Seller key={user.id} onOwned={setOwned} refreshCatalog={() => { setOffset(0); refresh(n => n + 1); }} /> :
           !isLoading && <div className="grid gap-3">

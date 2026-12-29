@@ -19,7 +19,7 @@ function validIds(ids: string[], max: number) {
 
 // JSON.parse silently accepts duplicate object properties. Detect them in the
 // validated JSON token stream, including equivalent escaped property names.
-function hasDuplicateKeys(raw: string): boolean {
+export function hasDuplicateKeys(raw: string): boolean {
   const tokens = raw.match(/"(?:\\[\s\S]|[^"\\])*"|[{}\[\]:,]/g) || [];
   const stack: (Set<string> | null)[] = [];
   for (let i = 0; i < tokens.length; i++) {
