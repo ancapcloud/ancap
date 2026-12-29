@@ -37,3 +37,14 @@ describe("editorial workflow samples", () => {
     expect(Object.keys(editorialSamples).sort()).toEqual([...SLUGS].sort());
   });
 });
+
+describe("token evidence checklist samples", () => {
+  it.each(["token-risk-report", "token-risk-report-pro"])("does not imply an assessed risk for %s", (slug) => {
+    const sample = getEditorialSample(slug)!;
+    const workflow = getFallbackWorkflowTemplate(slug)!;
+    expect(sample.score).toBe("Not assessed — evidence required");
+    expect(sample.summary).toContain("Fictional");
+    expect(workflow.description).toMatch(/not independently verif/);
+    expect(workflow.preview_items).not.toContain("Pro risk score");
+  });
+});

@@ -82,8 +82,8 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="token-risk-report",
         title="Token Risk Report",
         category="Risk",
-        summary="Produce a structured risk and trust snapshot for a token, wallet cluster, or liquidity setup.",
-        description="Summarizes concentration, liquidity, trust signals, and operational flags into a usable risk report shell.",
+        summary="Organize supplied token, wallet, and liquidity information into evidence requests and review steps.",
+        description="Identifies what needs checking. Buyer inputs are not independently verified; no token safety rating is implied.",
         price=Money(amount="14", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=20,
@@ -138,14 +138,14 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="token-risk-report-pro",
         title="Token Risk Report Pro",
         category="Risk",
-        summary="Create a pro-grade token risk report with scoring, evidence requests, wallet/liquidity checks, and buyer-ready summary.",
-        description="Turns a lightweight token snapshot into a premium report with structured risks, evidence gaps, and recommended next checks.",
+        summary="Prepare a structured token due-diligence report with evidence requests, wallet/liquidity review steps, and a buyer-ready summary.",
+        description="Organizes supplied token information and evidence gaps. Does not independently verify sources or assign a token safety score.",
         price=Money(amount="59", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=50,
-        preview_items=["Pro risk score", "Evidence gaps", "Buyer-ready summary"],
+        preview_items=["Risk assessment status", "Evidence gaps", "Buyer-ready summary"],
         output_items=["Risk scorecard", "Evidence request list", "Liquidity and holder flags", "Proof receipt"],
-        receipt_items=["workflow_slug", "price_snapshot", "asset_reference", "risk_score", "margin_snapshot", "status_timeline"],
+        receipt_items=["workflow_slug", "price_snapshot", "asset_reference", "margin_snapshot", "status_timeline"],
         tags=["risk", "token", "report", "premium"],
     ),
     WorkflowTemplatePublic(
@@ -1976,6 +1976,36 @@ def build_workflow_result_shell(template: WorkflowTemplatePublic) -> dict[str, A
 
 
 
+def _token_risk_input_reference(payload: dict[str, Any]) -> dict[str, str | None]:
+    """Record supplied identifiers as claims, never as verified asset metadata."""
+    fields = {
+        "project_name": ("project_name", "project"),
+        "token_symbol": ("token_symbol", "symbol"),
+        "token_reference": ("token",),
+        "chain": ("chain", "network"),
+        "contract_address": ("contract_address",),
+        "token_type": ("token_type",),
+        "liquidity_model": ("liquidity_model",),
+        "geography": ("geography", "region"),
+    }
+    reference: dict[str, str | None] = {}
+    for field, aliases in fields.items():
+        reference[field] = next(
+            (payload[key].strip() for key in aliases
+             if isinstance(payload.get(key), str) and payload[key].strip()),
+            None,
+        )
+    return reference
+
+
+_TOKEN_RISK_SCOPE = (
+    "Input-only review checklist. No independent wallet, contract, liquidity, "
+    "holder, treasury, or market checks were performed. Supplied claims and "
+    "links are not verified; missing evidence does not establish safety or risk severity. "
+    "Not investment advice or an audit opinion."
+)
+
+
 def execute_workflow_template(template: WorkflowTemplatePublic, inputs: dict[str, Any] | None) -> dict[str, Any]:
     payload = inputs or {}
     project_name = str(payload.get("project_name") or payload.get("project") or "Your project")
@@ -2230,23 +2260,32 @@ def execute_workflow_template(template: WorkflowTemplatePublic, inputs: dict[str
         }
     elif template.slug == "token-risk-report-pro":
         deliverable = {
-            "risk_summary": f"Pro risk review for {project_name} / {token_symbol} on {chain}.",
-            "overall_score": 71,
+            "risk_summary": "Due-diligence checklist based on supplied information; risk is not assessed.",
+            "verification_scope": _TOKEN_RISK_SCOPE,
+            "supplied_asset_reference": _token_risk_input_reference(payload),
+            "evidence_status": "needs_evidence",
+            "overall_score": None,
             "risk_domains": {
                 "holder_concentration": {"rating": "needs_evidence", "request": "top holders, vesting, lockups"},
-                "liquidity_durability": {"rating": "medium", "request": "lock proof, pool depth, withdrawal controls"},
-                "team_and_ops": {"rating": "medium", "request": "official contacts, response policy, treasury signer model"},
-                "market_integrity": {"rating": "medium", "request": "campaign disclosure and anti-sybil controls"},
+                "liquidity_durability": {"rating": "needs_evidence", "request": "lock proof, pool depth, withdrawal controls"},
+                "team_and_ops": {"rating": "needs_evidence", "request": "official contacts, response policy, treasury signer model"},
+                "market_integrity": {"rating": "needs_evidence", "request": "campaign disclosure and anti-sybil controls"},
             },
-            "buyer_ready_summary": f"{token_symbol} can be reviewed as a {token_type}, but buyers and partners should request liquidity, holder, and treasury evidence before higher-risk commitments.",
-            "evidence_gap_queue": ["holder CSV or explorer link", "liquidity lock proof", "treasury policy", "campaign disclosures"],
-            "upgrade_path": "Run Token Launch Audit Pack or Exchange Listing Submission Pack for a fuller launch-readiness packet.",
+            "buyer_ready_summary": "Identify the exact asset and independently verify the requested evidence before drawing a risk conclusion. No overall risk score is available.",
+            "evidence_gap_queue": [
+                "contract address, chain and official asset reference",
+                "dated holder CSV or explorer link and vesting schedule",
+                "current liquidity, pool depth and lock proof",
+                "treasury policy and signer controls",
+                "campaign disclosures and market integrity evidence",
+            ],
+            "upgrade_path": "After evidence is collected, a launch or listing checklist may help organize it; another report does not verify the evidence.",
         }
         execution_summary = {
             "mode": "workflow_specific",
             "artifact_kind": "risk_report_pro",
-            "sections_generated": 5,
-            "focus": ["risk score", "evidence gaps", "buyer summary", "upgrade path"],
+            "sections_generated": len(deliverable),
+            "focus": ["assessment status", "source-labeled inputs", "evidence gaps", "review steps"],
         }
     elif template.slug == "agent-api-readiness-pack":
         deliverable = {
@@ -2528,38 +2567,40 @@ def execute_workflow_template(template: WorkflowTemplatePublic, inputs: dict[str
         }
     elif template.slug == "token-risk-report":
         deliverable = {
-            "risk_summary": f"Structured first-pass risk snapshot for {project_name} / {token_symbol} on {chain}.",
+            "risk_summary": "First-pass evidence checklist; risk is not assessed.",
+            "verification_scope": _TOKEN_RISK_SCOPE,
+            "supplied_asset_reference": _token_risk_input_reference(payload),
+            "evidence_status": "needs_evidence",
             "risk_matrix": {
                 "token_structure": {
-                    "rating": "medium",
-                    "reason": f"{token_symbol} is described as a {token_type}; exact issuance and governance constraints were not independently verified.",
+                    "rating": "needs_evidence",
+                    "reason": "Verify asset identity, issuance and governance constraints.",
                 },
                 "liquidity": {
-                    "rating": "medium",
-                    "reason": f"Current liquidity model is described as {liquidity_model}, but lock depth and durability still need proof.",
+                    "rating": "needs_evidence",
+                    "reason": "Verify pool depth, lock evidence and withdrawal controls.",
                 },
                 "operations": {
-                    "rating": "medium",
-                    "reason": "Operational claims, response speed, and treasury discipline require source validation.",
+                    "rating": "needs_evidence",
+                    "reason": "Verify operational claims, response policy and treasury controls.",
                 },
                 "market_positioning": {
-                    "rating": "low_to_medium",
-                    "reason": f"Narrative fit for {geography} users may be reasonable, but distribution proof is still needed.",
+                    "rating": "needs_evidence",
+                    "reason": "Verify public disclosures and distribution evidence.",
                 },
             },
             "trust_signals": [
-                "Public docs or known team presence",
-                "Observable liquidity and treasury communication",
-                "Consistency across website, socials, and token messaging",
-                "Clear non-yield product positioning reduces obvious marketing risk",
+                "Check whether public docs and team contacts are authentic",
+                "Check independently observable liquidity and treasury disclosures",
+                "Compare website, socials and token messaging with evidence",
             ],
             "red_flags": [
-                "Holder concentration should be verified deeper",
-                "Liquidity lock / treasury policy needs explicit proof",
-                "Operational claims require source validation",
-                "Any mismatch between token utility and public pitch should be treated as material risk",
+                "Check for holder concentration and undisclosed vesting",
+                "Check for missing liquidity lock or treasury evidence",
+                "Check whether public claims contradict independently verified facts",
             ],
             "missing_data": [
+                "Exact asset identity and chain",
                 "Top holder distribution",
                 "Treasury / multisig disclosure",
                 "Liquidity lock evidence",
@@ -2576,8 +2617,8 @@ def execute_workflow_template(template: WorkflowTemplatePublic, inputs: dict[str
         execution_summary = {
             "mode": "workflow_specific",
             "artifact_kind": "risk_report",
-            "sections_generated": 6,
-            "focus": ["risk matrix", "trust signals", "red flags", "verification steps"],
+            "sections_generated": len(deliverable),
+            "focus": ["assessment status", "source-labeled inputs", "verification steps"],
         }
     elif template.slug.startswith("aeterna-"):
         intent = str(payload.get("intent_kind") or template.slug)

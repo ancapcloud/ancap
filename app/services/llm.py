@@ -164,11 +164,22 @@ def _workflow_prompt(template: WorkflowTemplatePublic, inputs: dict[str, Any]) -
             "Do NOT claim certainty, guaranteed returns, or that the user will profit.\n"
             "Do NOT instruct specific trade sizes or broker orders.\n"
         )
+    token_risk_extra = ""
+    if template.slug in {"token-risk-report", "token-risk-report-pro"}:
+        token_risk_extra = (
+            "This is an input-only token due-diligence checklist, not an independent audit.\n"
+            "No external source retrieval or blockchain verification is performed by this workflow.\n"
+            "Identify supplied facts as buyer claims; do not treat supplied links or figures as verified.\n"
+            "Do not invent contract addresses, token type, chain, liquidity, holders, audits, or sources.\n"
+            "Use needs_evidence for unverified risk domains and null for any overall_score.\n"
+            "Do not infer risk severity or safety from missing evidence; give concrete verification steps.\n"
+            "Explicitly state the verification limits and that this is not investment advice.\n"
+        )
     return (
         "You are ANCAP's paid AI-workflow execution engine.\n"
         "Return ONLY valid JSON. Do not include markdown fences.\n"
         "Do not promise token price certainty, yield, listing approval, or guaranteed investment returns.\n"
-        f"{markets_extra}"
+        f"{markets_extra}{token_risk_extra}"
         "The JSON must include: status, workflow_slug, template_title, delivery, deliverable, execution_summary.\n\n"
         f"Workflow slug: {template.slug}\n"
         f"Workflow title: {template.title}\n"
@@ -423,6 +434,16 @@ async def execute_paid_workflow_with_llm(
         result.setdefault("workflow_slug", template.slug)
         result.setdefault("template_title", template.title)
         result.setdefault("delivery", template.output_items)
+        if template.slug in {"token-risk-report", "token-risk-report-pro"}:
+            # Provider output is untrusted text, not an independently verified audit.
+            scope = (
+                "Model-generated analysis of buyer inputs only. ANCAP did not "
+                "independently verify asset identity, links, balances, liquidity, "
+                "holders, or risk conclusions. Not investment advice."
+            )
+            result["verification_scope"] = scope
+            if isinstance(result.get("deliverable"), dict):
+                result["deliverable"]["verification_scope"] = scope
         summary = result.setdefault("execution_summary", {})
         if isinstance(summary, dict):
             summary["mode"] = summary.get("mode") or "llm_generated"

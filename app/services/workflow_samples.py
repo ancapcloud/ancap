@@ -52,16 +52,16 @@ QUALITY_CONTRACTS: dict[str, list[str]] = {
 
 _SAMPLES: dict[str, dict[str, Any]] = {
     "token-risk-report": {
-        "score": "62 / 100",
-        "summary": "Fictional medium-risk snapshot for SampleChain SMPL. Liquidity is thin and holder concentration is unverified.",
+        "score": "Not assessed — evidence required",
+        "summary": "Fictional evidence checklist for SampleChain SMPL. Liquidity and holder concentration are unverified.",
         "sections": [
             {
                 "title": "Risk snapshot",
                 "body": (
                     "SampleChain SMPL is a fictional utility token used only in this sample. "
-                    "The snapshot scores disclosure quality, not investment merit. "
+                    "The checklist identifies missing evidence, not investment merit. "
                     "Public materials name a treasury wallet, but they do not publish a signed reserve attestation. "
-                    "Until that evidence exists, operational risk stays elevated."
+                    "Until that evidence exists, operational risk cannot be assessed."
                 ),
             },
             {
@@ -76,7 +76,7 @@ _SAMPLES: dict[str, dict[str, Any]] = {
                 "title": "Operational flags",
                 "body": (
                     "Top-holder concentration cannot be confirmed from the sample pack. "
-                    "The quoted pool depth would not absorb a modest exit without slippage. "
+                    "The sample does not provide verified pool depth or a slippage calculation. "
                     "Upgrade authority is described as a multisig, but signer identities are missing."
                 ),
             },
@@ -183,14 +183,14 @@ _SAMPLES: dict[str, dict[str, Any]] = {
         ],
     },
     "token-risk-report-pro": {
-        "score": "71 / 100",
-        "summary": "Fictional pro report for SampleChain SMPL. Medium risk until liquidity, holders, and treasury controls are evidenced.",
+        "score": "Not assessed — evidence required",
+        "summary": "Fictional due-diligence checklist for SampleChain SMPL. Liquidity, holders, and treasury controls still need evidence.",
         "sections": [
             {
                 "title": "Risk scorecard",
                 "body": (
-                    "Disclosure 18/25. Liquidity evidence 12/25. Holder transparency 16/25. Operational controls 25/25. "
-                    "Total 71/100 is a documentation score for this sample, not a credit rating."
+                    "Disclosure, liquidity, holder transparency and operational controls all need independent verification. "
+                    "No numeric risk rating is assigned; a missing document is not a finding of risk severity."
                 ),
             },
             {
