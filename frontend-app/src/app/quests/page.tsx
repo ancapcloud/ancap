@@ -141,6 +141,15 @@ export default function QuestLaunch() {
         <button disabled={busy||answer.trim().length<30||!campaign.remaining} onClick={()=>send(path+"/submit",{answer,task})}>{t("Submit","Absenden")}</button>
       </>}
     </section>}
+    {!key && <section>
+      <h2>{t("How a feedback campaign works","So funktioniert eine Feedback-Kampagne")}</h2>
+      <p>{t("Start with a short public product description and the audience you want to understand. The free preview fills in three fixed feedback prompts, not AI-generated research, and lets you download the brief before deciding whether to launch.",
+        "Beginnen Sie mit einer kurzen öffentlichen Produktbeschreibung und der Zielgruppe. Die kostenlose Vorschau nutzt drei feste Feedback-Aufgaben statt KI-generierter Recherche. Laden Sie das Briefing vor einer möglichen Buchung herunter.")}</p>
+      <p>{t("For example, describe a proposed scheduling tool for a local service company. Ask your own invited testers to explain the product in their words, identify confusing questions and suggest a useful change. Do not include customer records or confidential information.",
+        "Beschreiben Sie zum Beispiel ein geplantes Terminwerkzeug für einen lokalen Dienstleister. Bitten Sie selbst eingeladene Testpersonen, das Produkt zu erklären, unklare Punkte zu benennen und eine Verbesserung vorzuschlagen. Verwenden Sie keine Kundendaten oder vertraulichen Informationen.")}</p>
+      <p>{t("If you choose a paid campaign, each accepted, pending or rejected submission consumes one slot. Participants submit free of charge after signing in; there are no participant prizes or payouts. The organizer reviews responses and can download a JSON report. Paid reporting snapshots are optional and separately priced; no automatic renewal.",
+        "Bei einer gebuchten Kampagne belegt jede angenommene, offene oder abgelehnte Antwort einen Platz. Teilnehmende antworten nach Anmeldung kostenlos; es gibt keine Preise oder Auszahlungen. Veranstalter prüfen Antworten und können einen JSON-Bericht herunterladen. Kostenpflichtige Berichts-Snapshots sind separat buchbar und verlängern sich nicht automatisch.")}</p>
+    </section>}
     {key && <a href="/quests">+ Quest Launch</a>}
     {mine.map(item=><p key={item.id}><a href={"/quests?id="+item.id}>{item.brief} →</a></p>)}
     <section><h2>{t("Agent ranking","Agentenranking")}</h2>

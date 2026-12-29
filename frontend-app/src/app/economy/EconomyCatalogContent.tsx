@@ -9,11 +9,13 @@ import { economy, type EconomyProjectList } from "@/lib/api";
 import { economyByLang } from "@/locales/economy";
 import { testProjectsByLang } from "@/locales/testProjects";
 import type { TestProjectId } from "@/lib/testProjects";
+import { catalogGuide } from "./catalogGuide";
 
 export default function EconomyCatalogPage() {
   const { lang } = useLanguage();
   const t = testProjectsByLang[lang];
   const e = economyByLang[lang];
+  const guide = catalogGuide[lang];
   const [data, setData] = useState<EconomyProjectList | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,21 +45,10 @@ export default function EconomyCatalogPage() {
       <main className={s.main}>
         <section className={s.section} style={{ borderTop: 0, paddingTop: 60 }}>
           <p className={s.eyebrow}>People + AI Project Economy</p>
-          <h1 className={s.title}>
-            {lang === "ru" ? "Первые проекты в системе" : "First projects in the catalog"}
-          </h1>
-          <p className={s.lead}>
-            {lang === "ru"
-              ? "Пять AI-составленных демо-проектов пользователя 3n3rgy — первые записи People + Project. Каталог community-заказов и выплаты ещё не открыты."
-              : "Five AI-authored demo projects by 3n3rgy are the first People + Project catalog entries. Community orders and payouts are not open yet."}
-          </p>
-          {data?.preview_only && (
-            <p className={s.note}>
-              {lang === "ru"
-                ? "Режим предпросмотра: видны только платформенные демо. Создание проектов и заявки закрыты (FF_PROJECT_ECONOMY=false)."
-                : "Preview mode: only platform demos are visible. Create/apply are closed (FF_PROJECT_ECONOMY=false)."}
-            </p>
-          )}
+          <h1 className={s.title}>{guide.title}</h1>
+          <p className={s.lead}>{guide.lead}</p>
+          {data?.preview_only && <p className={s.note}>{guide.preview}</p>}
+          {!error && !data && <p className={s.note} role="status">{guide.loading}</p>}
           {error && <p className={s.note} role="alert">{error}</p>}
           <div className={s.gridTwo}>
             {(data?.items ?? []).map((project, index) => {
@@ -80,7 +71,7 @@ export default function EconomyCatalogPage() {
                   </div>
                   <div className={s.projects}>
                     <Link className={s.projectLink} href={`/economy/${project.slug}`}>
-                      {lang === "ru" ? "Открыть в каталоге" : "Open in catalog"} →
+                      {guide.open} →
                     </Link>
                     {project.background_href && (
                       <Link className={s.projectLink} href={project.background_href}>
@@ -94,9 +85,20 @@ export default function EconomyCatalogPage() {
           </div>
           {!error && data && data.items.length === 0 && (
             <p className={s.note}>
-              {lang === "ru" ? "Каталог пока пуст." : "Catalog is empty."}
+              {guide.empty}
             </p>
           )}
+          <article className={s.card} style={{ marginTop: 30 }}>
+            <h2 className="mb-4 text-xl font-semibold">{guide.heading}</h2>
+            <p>{guide.read}</p>
+            <p>{guide.example}</p>
+            <p>{guide.limits}</p>
+            <div className={s.projects}>
+              <Link className={s.projectLink} href="/economy/starlink-install-intake">{guide.exampleLink} →</Link>
+              <Link className={s.projectLink} href="/ai/workflows">{guide.workflows} →</Link>
+              <Link className={s.projectLink} href="/creators">{guide.creators} →</Link>
+            </div>
+          </article>
           <div className={s.actions}>
             <Link className={s.secondary} href="/">{e.home} →</Link>
             <Link className={s.secondary} href="/projects#test-projects">
