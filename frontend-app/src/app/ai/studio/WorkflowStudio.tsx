@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Navigation } from "@/components/Navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
@@ -59,6 +59,9 @@ type Definition = {
   provider_connection_id: string | null;
   test_cases: { name: string; required_text: string[] }[];
 };
+type PlanImport = { status: "idle" | "reading" | "stale" } |
+  { status: "invalid"; error: string } |
+  { status: "ready"; revision: number; definition: Definition };
 type Automation = {
   id: string;
   owner_user_id: string;
@@ -238,6 +241,8 @@ export function WorkflowStudio() {
     [editedResults, setEditedResults] = useState<Record<string, string>>({}),
     [economics, setEconomics] = useState<Record<string, unknown> | null>(null);
   const csvImportRevision = useRef(0);
+  const planImportRevision = useRef(0);
+  const [planImport, setPlanImport] = useState<PlanImport>({status: "idle"});
   const project = data.projects.find((p) => p.id === projectId);
   const automation = data.automations.find((a) => a.id === automationId);
   const isOwner = !automation || automation.owner_user_id === data.user_id;
@@ -381,6 +386,57 @@ export function WorkflowStudio() {
     setConfirmedRun(null);
     return () => { ++csvImportRevision.current; };
   }, [ownerId]);
+  // File reads and preview confirmation belong to one exact local editor.
+  // Invalidate before paint when the user edits or switches project, version,
+  // account or run inputs; a delayed file cannot restore an older draft.
+  useLayoutEffect(() => {
+    ++planImportRevision.current;
+    setPlanImport(current => current.status === "reading" || current.status === "ready"
+      ? {status: "stale"} : current);
+    return () => { ++planImportRevision.current; };
+  }, [ownerId, data.user_id, tab, projectId, project?.name, projectName, context, documents, retention,
+    automationId, version, selectedRevision?.hash, published?.hash, isOwner, autoName,
+    steps, stepInputs, stepModels, extraInputs, task, reportLanguage, assets, testCases,
+    requireReview, connectionIds, providerId, previewRevision, lang, catalog,
+    interval, budget, maxCost, batchRows, csvStatus, confirmedRun, confirmedSchedule, busy]);
+
+  function discardPlanImport() {
+    ++planImportRevision.current;
+    setPlanImport({status: "idle"});
+  }
+
+  async function inspectPlanImport(file: File) {
+    const revision = ++planImportRevision.current;
+    setPlanImport({status: "reading"});
+    try {
+      if (file.size > WORKFLOW_PLAN_MAX_BYTES) throw new Error("Plan exceeds limit");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (revision !== planImportRevision.current) return;
+      const {definition: incoming} = parseWorkflowPlanBytes(bytes, catalog.map(t => t.slug));
+      // Retain only the fields used by the local editor. Never display or
+      // retain imported project, provider, delivery or model bindings.
+      const definition: Definition = {
+        name: incoming.name, project_id: projectId,
+        steps: incoming.steps.map(({slug, inputs}) => ({slug, inputs})),
+        inputs: {...incoming.inputs, project_name: project?.name || "",
+          task_description: incoming.inputs.task_description ?? "",
+          language: incoming.inputs.language ?? lang},
+        coin_ids: incoming.coin_ids, test_cases: incoming.test_cases,
+        connection_ids: [], provider_connection_id: null, require_review: true,
+      };
+      setPlanImport({status: "ready", revision, definition});
+    } catch (e) {
+      if (revision !== planImportRevision.current) return;
+      setPlanImport({status: "invalid", error: e instanceof Error ? e.message : String(e)});
+    }
+  }
+
+  function acceptPlanImport() {
+    if (busy || planImport.status !== "ready" || planImport.revision !== planImportRevision.current) return;
+    const incoming = planImport.definition;
+    discardPlanImport();
+    applyDefinition(incoming);
+  }
   function resetRunDraft() {
     setMaxCost("");
     clearBatchCsv();
@@ -1467,20 +1523,40 @@ export function WorkflowStudio() {
                       const f = e.currentTarget.files?.[0];
                       e.currentTarget.value = "";
                       if (!f) return;
-                      void action(async () => {
-                        if (f.size > WORKFLOW_PLAN_MAX_BYTES)
-                          throw new Error("Plan exceeds limit");
-                        const plan = parseWorkflowPlanBytes(new Uint8Array(await f.arrayBuffer()), catalog.map(t => t.slug));
-                        applyDefinition({
-                          ...plan.definition,
-                          project_id: projectId,
-                          connection_ids: [],
-                          provider_connection_id: null,
-                          require_review: true,
-                        });
-                      });
+                      void inspectPlanImport(f);
                     }}
                   />,
+                )}
+                {planImport.status !== "idle" && (
+                  <section id="studio-plan-import" className="min-w-0 space-y-3 rounded-xl border border-[var(--border)] p-3">
+                    <p role="status" className="text-sm break-words">
+                      {planImport.status === "reading" ? c.planImportReading :
+                        planImport.status === "stale" ? c.planImportStale :
+                          planImport.status === "invalid" ? `${c.error}: ${planImport.error}` : c.planImportReview}
+                    </p>
+                    {planImport.status === "ready" && (
+                      <>
+                        <p className="font-semibold break-all">{planImport.definition.name}</p>
+                        <p className="text-xs text-[var(--text-muted)]">{c.planImportNotice}</p>
+                        <p className="text-sm break-all">{c.project}: {project?.name || c.selectProject}</p>
+                        <ol className="list-decimal space-y-1 pl-5 text-sm">
+                          {planImport.definition.steps.map((step, index) => (
+                            <li key={index} className="break-all">{catalog.find(t => t.slug === step.slug)?.title || step.slug}</li>
+                          ))}
+                        </ol>
+                        <details>
+                          <summary className="cursor-pointer text-sm">{c.planImportDetails}</summary>
+                          <pre className="max-h-80 overflow-y-auto whitespace-pre-wrap break-all rounded border border-[var(--border)] p-2 text-xs">
+                            {JSON.stringify({name: planImport.definition.name, steps: planImport.definition.steps,
+                              inputs: planImport.definition.inputs, coin_ids: planImport.definition.coin_ids,
+                              test_cases: planImport.definition.test_cases, require_review: true})}
+                          </pre>
+                        </details>
+                        <button className={button} disabled={busy} onClick={acceptPlanImport}>{c.planImportApply}</button>
+                      </>
+                    )}
+                    <button className={button} onClick={discardPlanImport}>{c.planImportDiscard}</button>
+                  </section>
                 )}
               </div>
             </section>
