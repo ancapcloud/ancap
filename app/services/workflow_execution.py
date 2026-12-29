@@ -12,8 +12,8 @@ WORKFLOW_TEMPLATES: list[WorkflowTemplatePublic] = [
         slug="token-listing-pack",
         title="Token Listing Pack",
         category="Launch",
-        summary="Generate reusable listing answers for exchanges, token pages, and directories.",
-        description="Creates short and long project copy, listing form answers, and exchange-friendly token descriptions.",
+        summary="Prepare source-labeled draft listing answers from supplied project and token information.",
+        description="Organizes buyer-supplied descriptions and missing facts. No independent verification, submission, or listing approval.",
         price=Money(amount="10", currency="ACP"),
         accepted_currencies=["ACP", "wACP"],
         estimated_time_minutes=20,
@@ -2137,48 +2137,87 @@ def execute_workflow_template(template: WorkflowTemplatePublic, inputs: dict[str
         }
         execution_summary = {"status": "completed_stub", "mode": "markets_radar_pro", "asset_count": len(assets)}
     elif template.slug == "token-listing-pack":
+        def supplied_text(*keys: str) -> str | None:
+            return next(
+                (payload[key].strip() for key in keys
+                 if isinstance(payload.get(key), str) and payload[key].strip()),
+                None,
+            )
+
+        missing = "Not provided — request a factual answer and supporting evidence."
+
+        def labeled(value: str | None) -> str:
+            return f"Buyer-supplied draft (unverified): {value}" if value else missing
+
+        asset = _token_risk_input_reference(payload)
+        facts = {
+            "project": asset["project_name"],
+            "token_symbol": asset["token_symbol"],
+            "token_reference": asset["token_reference"],
+            "token_type": asset["token_type"],
+            "chain": asset["chain"],
+            "contract_address": asset["contract_address"],
+            "audience": supplied_text("audience", "target_users"),
+            "market": supplied_text("market", "region"),
+            "liquidity_model": asset["liquidity_model"],
+            "project_overview": supplied_text("project_overview", "project_description", "description"),
+            "problem": supplied_text("problem"),
+            "solution": supplied_text("solution"),
+            "token_utility": supplied_text("token_utility"),
+        }
+
+        def draft_copy(*fields: tuple[str, str]) -> str:
+            lines = [f"{label}: {facts[key]}" for label, key in fields if facts[key]]
+            return "Buyer-supplied draft (unverified): " + "; ".join(lines) if lines else missing
 
         deliverable = {
-            "positioning_summary": {
-                "project": project_name,
-                "token_symbol": token_symbol,
-                "token_type": token_type,
-                "chain": chain,
-                "audience": audience,
-                "market": market,
-            },
+            "verification_scope": (
+                "Input-only listing draft. ANCAP did not independently verify project claims, "
+                "asset identity, liquidity, utility, venue requirements, or eligibility. "
+                "No application was submitted or listing approval obtained."
+            ),
+            "positioning_summary": facts,
             "listing_copy": {
-                "short": f"{project_name} is a {chain}-based crypto platform building execution-ready tooling for {audience}.",
-                "medium": f"{project_name} uses {token_symbol} as a {token_type} to coordinate access, incentives, or operations across {audience} in the {market}.",
-                "long": f"{project_name} is positioned as a practical crypto product for {audience}, focused on execution instead of abstraction. {token_symbol} supports the platform as a {token_type} on {chain}, while the broader offer is packaged for cleaner exchange, directory, and partner submissions.",
+                "short": draft_copy(("Project", "project"), ("Description", "project_overview")),
+                "medium": draft_copy(("Project", "project"), ("Description", "project_overview"),
+                                     ("Token reference", "token_reference"), ("Token symbol", "token_symbol"),
+                                     ("Token utility", "token_utility"), ("Chain", "chain")),
+                "long": draft_copy(("Project", "project"), ("Description", "project_overview"),
+                                   ("Problem", "problem"), ("Solution", "solution"),
+                                   ("Token symbol", "token_symbol"), ("Token reference", "token_reference"),
+                                   ("Token type", "token_type"), ("Token utility", "token_utility"),
+                                   ("Chain", "chain"), ("Contract address", "contract_address"),
+                                   ("Audience", "audience"), ("Market", "market"),
+                                   ("Liquidity model", "liquidity_model")),
             },
             "exchange_form_answers": {
-                "what_is_project": f"{project_name} is a crypto-focused platform built for {audience}.",
-                "problem": f"Teams in the {market} need reusable listing-ready messaging instead of rewriting answers every time.",
-                "solution": f"{project_name} packages execution-focused tooling and service flows instead of vague AI/Web3 positioning.",
-                "token_utility": f"{token_symbol} functions as a {token_type} aligned with platform access, incentives, and operational usage.",
-                "target_users": audience,
-                "network": chain,
-                "liquidity_model": liquidity_model,
+                "what_is_project": labeled(facts["project_overview"]),
+                "problem": labeled(facts["problem"]),
+                "solution": labeled(facts["solution"]),
+                "token_utility": labeled(facts["token_utility"]),
+                "target_users": labeled(facts["audience"]),
+                "network": labeled(facts["chain"]),
+                "liquidity_model": labeled(facts["liquidity_model"]),
             },
             "token_utility_bullets": [
-                f"{token_symbol} is framed as a {token_type}, not a passive promise asset",
-                "Utility messaging is aligned with product access and execution flows",
-                "Listing language avoids yield/investment claims and stays product-centric",
+                labeled(facts["token_utility"]),
+                "Confirm the stated purpose against actual implementation and documentation.",
+                "Do not claim utility, yield, partner status, or venue approval without evidence.",
             ],
+            "missing_fields": [key for key, value in facts.items() if not value and key != "token_reference"],
             "due_diligence_checklist": [
-                "Prepare token/logo asset pack",
-                "Verify website, docs, socials, and token messaging are consistent",
-                "Document token utility clearly and avoid financial-promise language",
-                "Prepare founder/team/contact answers for listing reviewers",
-                "Reuse approved answers across exchanges/directories with version control",
+                "Confirm exact asset identity and chain",
+                "Verify official website, docs, socials, and token claims against evidence",
+                "Document actual token purpose and review applicable requirements",
+                "Collect current liquidity, team/contact, and venue eligibility evidence",
+                "Review drafts before any separate authorized submission",
             ],
         }
         execution_summary = {
             "mode": "workflow_specific",
             "artifact_kind": "listing_pack",
-            "sections_generated": 5,
-            "focus": ["exchange forms", "directory copy", "token positioning", "due diligence"],
+            "sections_generated": len(deliverable),
+            "focus": ["source-labeled drafts", "missing fields", "review checklist"],
         }
     elif template.slug == "token-launch-audit-pack":
         deliverable = {

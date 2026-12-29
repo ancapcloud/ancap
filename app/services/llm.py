@@ -176,7 +176,7 @@ def _workflow_prompt(template: WorkflowTemplatePublic, inputs: dict[str, Any]) -
             "Explicitly state the verification limits and that this is not investment advice.\n"
         )
     launch_listing_extra = ""
-    if template.slug in {"token-launch-audit-pack", "exchange-listing-submission-pack"}:
+    if template.slug in {"token-launch-audit-pack", "exchange-listing-submission-pack", "token-listing-pack"}:
         launch_listing_extra = (
             "This is an input-only checklist or draft, not an independent audit or venue decision.\n"
             "No external source retrieval, blockchain verification, eligibility check, or submission is performed.\n"
@@ -456,7 +456,7 @@ async def execute_paid_workflow_with_llm(
             result["verification_scope"] = scope
             if isinstance(result.get("deliverable"), dict):
                 result["deliverable"]["verification_scope"] = scope
-        if template.slug in {"token-launch-audit-pack", "exchange-listing-submission-pack"}:
+        if template.slug in {"token-launch-audit-pack", "exchange-listing-submission-pack", "token-listing-pack"}:
             scope = (
                 "Model-generated draft based on buyer inputs only. ANCAP did not "
                 "independently verify claims, liquidity, venue eligibility or launch readiness. "
