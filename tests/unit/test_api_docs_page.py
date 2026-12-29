@@ -9,6 +9,7 @@ def test_descriptive_swagger_shell_preserves_existing_ui():
     assert '<meta name="description"' in head
     assert f'<link rel="canonical" href="{CANONICAL}">' in head
     assert '<meta property="og:image"' in head
+    assert '"@type":"WebPage"' in head
     assert '<h1>ANCAP Core API reference</h1>' in text
     assert '<div id="swagger-ui">' in text
     assert "SwaggerUIBundle" in text

@@ -19,7 +19,6 @@ def render_docs(*, openapi_url: str, oauth2_redirect_url: str) -> HTMLResponse:
     content = original.body.decode("utf-8")
     content = content.replace("<html>", '<html lang="en">', 1)
     content = content.replace(
-        '<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"ANCAP Core API reference","url":"https://ancap.cloud/api/docs"}</script>\n'
         "</head>",
         f'<meta name="description" content="{DESCRIPTION}">\n'
         f'<link rel="canonical" href="{CANONICAL}">\n'
@@ -28,6 +27,7 @@ def render_docs(*, openapi_url: str, oauth2_redirect_url: str) -> HTMLResponse:
         f'<meta property="og:url" content="{CANONICAL}">\n'
         '<meta property="og:type" content="website">\n'
         '<meta property="og:image" content="https://ancap.cloud/icons/icon-512.png">\n'
+        '<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebPage","name":"ANCAP Core API reference","url":"https://ancap.cloud/api/docs"}</script>\n'
         "</head>",
         1,
     )
