@@ -147,6 +147,23 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   expect(rawDraft).not.toContain("Brand evidence");
   expect(writes).toEqual([]);
   expect(exports).toEqual(["1"]);
+  // A malformed replacement may not silently change the current editor.
+  const importPlan = page.getByLabel("Import workflow plan",{exact:true});
+  await importPlan.setInputFiles({
+    name:"ambiguous-plan.json",mimeType:"application/json",
+    buffer:Buffer.from(rawDraft.replace('"name": "Unsaved Agency draft"', '"name": "Lost draft", "name": "Changed draft"')),
+  });
+  await expect(page.getByText(/Plan contains duplicate JSON keys/)).toBeVisible();
+  await expect(page.getByLabel("Automation name")).toHaveValue("Unsaved Agency draft");
+  await expect(model(1)).toHaveValue(offerId);
+  await importPlan.setInputFiles({
+    name:"lossy-plan.json",mimeType:"application/json",
+    buffer:Buffer.from(JSON.stringify({...portable,definition:{...portable.definition,coin_ids:["bitcoin, ethereum"]}})),
+  });
+  await expect(page.getByText(/Invalid workflow plan fields/)).toBeVisible();
+  await expect(page.getByLabel("Automation name")).toHaveValue("Unsaved Agency draft");
+  await expect(model(1)).toHaveValue(offerId);
+  expect(writes).toEqual([]);
   await page.getByLabel("Import workflow plan",{exact:true}).setInputFiles({
     name:"ancap-workflow-draft.json",mimeType:"application/json",buffer:Buffer.from(rawDraft),
   });
