@@ -15,13 +15,13 @@ export const QUALITY_NOTE =
 
 export const editorialSamples: Record<string, EditorialSample> = {
   "token-risk-report": {
-    score: "62 / 100",
-    summary: "Fictional medium-risk snapshot for SampleChain SMPL. Liquidity is thin and holder concentration is unverified.",
+    score: "Not assessed — evidence required",
+    summary: "Fictional evidence checklist for SampleChain SMPL. Liquidity and holder concentration are unverified.",
     quality_contract: ["Risk snapshot", "Trust signals", "Operational flags", "Evidence gaps"],
     sections: [
-      { title: "Risk snapshot", body: "SampleChain SMPL is a fictional utility token used only in this sample. The snapshot scores disclosure quality, not investment merit. Public materials name a treasury wallet, but they do not publish a signed reserve attestation. Until that evidence exists, operational risk stays elevated." },
+      { title: "Risk snapshot", body: "SampleChain SMPL is a fictional utility token used only in this sample. The checklist identifies missing evidence, not investment merit. Public materials name a treasury wallet, but they do not publish a signed reserve attestation. Until that evidence exists, operational risk cannot be assessed." },
       { title: "Trust signals", body: "The sample project publishes a docs site, a contract address, and a team contact form. Those items are necessary, not sufficient. No independent code review is attached. Social accounts exist, but posting cadence is irregular." },
-      { title: "Operational flags", body: "Top-holder concentration cannot be confirmed from the sample pack. The quoted pool depth would not absorb a modest exit without slippage. Upgrade authority is described as a multisig, but signer identities are missing." },
+      { title: "Operational flags", body: "Top-holder concentration cannot be confirmed from the sample pack. The sample does not provide verified pool depth or a slippage calculation. Upgrade authority is described as a multisig, but signer identities are missing." },
       { title: "Evidence gaps", body: "Request: signed treasury statement, current holder distribution, pool lock proof, and the upgrade policy. This sample does not certify the token and does not recommend buying or selling it." },
     ],
   },
@@ -57,11 +57,11 @@ export const editorialSamples: Record<string, EditorialSample> = {
     ],
   },
   "token-risk-report-pro": {
-    score: "71 / 100",
-    summary: "Fictional pro report for SampleChain SMPL. Medium risk until liquidity, holders, and treasury controls are evidenced.",
+    score: "Not assessed — evidence required",
+    summary: "Fictional due-diligence checklist for SampleChain SMPL. Liquidity, holders, and treasury controls still need evidence.",
     quality_contract: ["Risk scorecard", "Evidence request list", "Liquidity and holder flags", "Buyer-ready summary"],
     sections: [
-      { title: "Risk scorecard", body: "Disclosure 18/25. Liquidity evidence 12/25. Holder transparency 16/25. Operational controls 25/25. Total 71/100 is a documentation score for this sample, not a credit rating." },
+      { title: "Risk scorecard", body: "Disclosure, liquidity, holder transparency and operational controls all need independent verification. No numeric risk rating is assigned; a missing document is not a finding of risk severity." },
       { title: "Evidence request list", body: "1. Signed treasury balances. 2. Current top-20 holders. 3. Pool lock or unlock schedule. 4. Upgrade and pause policy. 5. Incident log for the last 12 months." },
       { title: "Liquidity and holder flags", body: "Sample pool depth is described as modest. A single wallet is rumored to hold a large share; the rumor is unverified and stays a flag, not a finding. No wash-trading conclusion is drawn." },
       { title: "Buyer-ready summary", body: "SampleChain SMPL can be described as an unfinished disclosure case. A buyer of this workflow would receive the same section structure for their own inputs. This page is not that buyer report and is not investment, audit, or listing advice." },

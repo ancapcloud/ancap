@@ -54,6 +54,7 @@ export default async function SampleReportPage({ params }: { params: Promise<{ s
   const sample = sampleForWorkflow(workflow);
   const price = servicePriceParts(workflow);
   const full = Boolean(getEditorialSample(slug));
+  const unassessedRisk = slug === "token-risk-report" || slug === "token-risk-report-pro";
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
@@ -73,8 +74,8 @@ export default async function SampleReportPage({ params }: { params: Promise<{ s
           <p className="mt-3 max-w-3xl text-sm leading-6 text-amber-100/90">{full ? SAMPLE_DISCLAIMER : "Illustrative outline only. No task has been executed or purchased, and no outcome, inspection or service completion is claimed."}</p>
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-white/10 bg-black/15 p-4">
-              <div className="text-xs uppercase tracking-[0.18em] text-white/45">Sample score</div>
-              <div className="mt-2 text-xl font-semibold text-emerald-300">{sample.score}</div>
+              <div className="text-xs uppercase tracking-[0.18em] text-white/45">{unassessedRisk ? "Assessment status" : "Sample score"}</div>
+              <div className={`mt-2 text-xl font-semibold ${unassessedRisk ? "text-amber-100" : "text-emerald-300"}`}>{sample.score}</div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-black/15 p-4">
               <div className="text-xs uppercase tracking-[0.18em] text-white/45">Price</div>
