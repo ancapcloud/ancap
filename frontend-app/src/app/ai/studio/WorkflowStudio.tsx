@@ -9,6 +9,7 @@ import { workflowOpsCopy } from "@/locales/workflowOps";
 import { aiMarket } from "@/locales/aiMarket";
 import { ResearchPanel } from "./ResearchPanel";
 import { QualityPreview } from "./QualityPreview";
+import { BatchCsvPreview, type CsvImportStatus } from "./BatchCsvPreview";
 import { QualityCaseEditor } from "./QualityCaseEditor";
 import { validDraftQualityCases } from "./qualityCases";
 import { VersionComparison } from "./VersionComparison";
@@ -20,7 +21,8 @@ import { clearStudioRun, isRejectedBeforeEnqueue, matchesStudioRun, persistStudi
 import { researchPacketCopy, researchClientExportCopy } from "@/locales/researchOps";
 import {
   downloadWorkflowJson,
-  parseWorkflowCsv,
+  parseWorkflowCsvBytes,
+  WORKFLOW_CSV_MAX_BYTES,
   validateWorkflowPlan,
   portableDraftPlan,
   starterTemplatePlan,
@@ -227,11 +229,14 @@ export function WorkflowStudio() {
     [maxCost, setMaxCost] = useState(""),
     [confirmedRun, setConfirmedRun] = useState<string | null>(null),
     [batchRows, setBatchRows] = useState<Record<string, string>[]>([]),
+    [csvStatus, setCsvStatus] = useState<CsvImportStatus>("ready"),
+    [csvError, setCsvError] = useState(""),
     [trialName, setTrialName] = useState(""),
     [trialDescription, setTrialDescription] = useState(""),
     [reviewNotes, setReviewNotes] = useState<Record<string, string>>({}),
     [editedResults, setEditedResults] = useState<Record<string, string>>({}),
     [economics, setEconomics] = useState<Record<string, unknown> | null>(null);
+  const csvImportRevision = useRef(0);
   const project = data.projects.find((p) => p.id === projectId);
   const automation = data.automations.find((a) => a.id === automationId);
   const isOwner = !automation || automation.owner_user_id === data.user_id;
@@ -250,7 +255,7 @@ export function WorkflowStudio() {
   const published = automation?.versions.find(v => v.version === automation.published_version);
   const selectedRevision = automation?.versions.find(v => v.version === version);
   // Manual/batch runs use the saved published revision, not the editor draft.
-  const runConsentKey = published && automation ? JSON.stringify([
+  const runConsentKey = csvStatus === "ready" && published && automation ? JSON.stringify([
     data.user_id, automation.id, published.version, published.hash, maxCost, batchRows,
   ]) : null;
   const spendConsent = runConsentKey !== null && confirmedRun === runConsentKey;
@@ -275,11 +280,11 @@ export function WorkflowStudio() {
     setBudget(Number(savedScheduleBudget) === 0 ? "" : savedScheduleBudget);
     setConfirmedSchedule(null);
   }, [savedScheduleId, savedScheduleEnabled, savedScheduleInterval, savedScheduleBudget]);
-  const estimate = quoteWorkflowPlan(
+  const estimate = csvStatus === "ready" ? quoteWorkflowPlan(
     (published?.definition.steps || []).map(({slug}) => catalog.find((t) => t.slug === slug)?.price.amount || "invalid",
     ),
     Math.max(1, batchRows.length),
-  );
+  ) : null;
   const workspaceRequest = useRef(0);
   const load = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -342,10 +347,42 @@ export function WorkflowStudio() {
     setDocuments(p?.context.documents || []);
     setRetention(p?.retention_days || 30);
   }
+  function clearBatchCsv() {
+    ++csvImportRevision.current;
+    setBatchRows([]);
+    setCsvStatus("ready");
+    setCsvError("");
+    setConfirmedRun(null);
+  }
+  async function importBatchCsv(file: File) {
+    const revision = ++csvImportRevision.current;
+    setConfirmedRun(null);
+    setCsvStatus("reading");
+    setCsvError("");
+    try {
+      if (file.size > WORKFLOW_CSV_MAX_BYTES) throw new Error("CSV exceeds 64 KB");
+      const rows = parseWorkflowCsvBytes(new Uint8Array(await file.arrayBuffer()));
+      if (revision !== csvImportRevision.current) return;
+      setBatchRows(rows);
+      setCsvStatus("ready");
+    } catch (e) {
+      if (revision !== csvImportRevision.current) return;
+      setCsvError(e instanceof Error ? e.message : String(e));
+      setCsvStatus("invalid");
+    }
+  }
+  // An account change must invalidate the local file and any pending read.
+  useEffect(() => {
+    ++csvImportRevision.current;
+    setBatchRows([]);
+    setCsvStatus("ready");
+    setCsvError("");
+    setConfirmedRun(null);
+    return () => { ++csvImportRevision.current; };
+  }, [ownerId]);
   function resetRunDraft() {
     setMaxCost("");
-    setBatchRows([]);
-    setConfirmedRun(null);
+    clearBatchCsv();
     setConfirmedSchedule(null);
   }
   function applyDefinition(d: Definition, id = "") {
@@ -439,7 +476,7 @@ export function WorkflowStudio() {
   }
   async function queue(mode: "manual" | "test" | "batch") {
     const expectedVersion = mode === "test" ? automation?.versions.at(-1)?.version : published?.version;
-    if (!expectedVersion || (mode !== "test" && !spendConsent)) return;
+    if (!expectedVersion || (mode !== "test" && (csvStatus !== "ready" || !spendConsent))) return;
     const ownerId = user?.id;
     if (!ownerId || !isAuthenticated || ownerId !== data.user_id ||
         (mode !== "test" && (!storageReady || pendingRunsRef.current.has(ownerId)))) return;
@@ -1544,26 +1581,20 @@ export function WorkflowStudio() {
                       accept=".csv"
                       key={automationId}
                       disabled={busy}
-                      onChange={(e) =>
-                        void action(async () => {
-                          const f = e.target.files?.[0];
-                          if (f) setBatchRows(parseWorkflowCsv(await f.text()));
-                          e.target.value = "";
-                          setConfirmedRun(null);
-                        })
-                      }
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = "";
+                        if (f) void importBatchCsv(f);
+                      }}
                     />,
                   )}
-                  {batchRows.length > 0 && (
-                    <button className={button} onClick={() => { setBatchRows([]); setConfirmedRun(null); }}>
-                      {c.remove} CSV ({batchRows.length})
-                    </button>
-                  )}
+                  <BatchCsvPreview lang={lang} rows={batchRows} status={csvStatus} error={csvError}
+                    onClear={clearBatchCsv} removeLabel={c.remove} />
                   <label className="flex items-start gap-3 text-sm leading-6">
                     <input
                       type="checkbox"
                       checked={spendConsent}
-                      disabled={!published || !storageReady || !!pendingRun}
+                      disabled={csvStatus !== "ready" || !published || !storageReady || !!pendingRun}
                       onChange={(e) => setConfirmedRun(e.target.checked ? runConsentKey : null)}
                     />
                     {c.confirmSpend}

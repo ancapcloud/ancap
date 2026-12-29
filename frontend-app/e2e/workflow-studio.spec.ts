@@ -684,3 +684,82 @@ test("guest can download and preview a starter without saving, replacing only af
   expect(writes).toEqual([]);
   expect(privateReads).toEqual([]);
 });
+
+test("Studio previews exact CSV cells and invalid replacement revokes paid confirmation", async ({page}) => {
+  const definition={name:"CSV preview report",project_id:project.id,steps:[{slug:"token-listing-pack",inputs:{}}],inputs:{},coin_ids:[],require_review:true,connection_ids:[],provider_connection_id:null,test_cases:[]};
+  const automation={id:"33333333-3333-4333-8333-333333333333",owner_user_id:owner,project_id:project.id,name:definition.name,
+    versions:[{version:1,definition,hash:"first"}],published_version:1,enabled:false,interval_minutes:1440,monthly_budget_acp:"0",spent_acp:"0"};
+  let posts=0;
+  await page.route("**/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me")) return ok({id:owner,email:"ui@example.test",display_name:"Owner"});
+    if(path.endsWith("/workflow-ops/capabilities")) return ok({workflow_slugs:["token-listing-pack"]});
+    if(path.endsWith("/workflow-store/templates")) return ok({items:[{slug:"token-listing-pack",title:"Listing pack",price:{amount:"10",currency:"ACP"}}]});
+    if(path.endsWith("/workflow-ops")) return ok({user_id:owner,projects:[project],connections:[],automations:[automation],runs:[]});
+    if(route.request().method()==="POST"&&path.endsWith("/runs")) {posts++;return ok({});}
+    return ok([]);
+  });
+  // A deliberately delayed file tests that removing a selection invalidates the read.
+  await page.addInitScript(()=>{
+    const native=File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer=async function(this:File){
+      if(this.name==="slow.csv") {
+        await new Promise<void>(resolve=>Object.assign(window,{releaseStudioCsvRead:resolve}));
+        const result=await native.call(this);
+        Object.assign(window,{studioCsvReadFinished:true});
+        return result;
+      }
+      return native.call(this);
+    };
+  });
+  await page.goto("/ai/studio");
+  await page.getByRole("button",{name:"Builder",exact:true}).click();
+  await page.getByRole("button",{name:definition.name,exact:true}).click();
+  await page.getByLabel("Maximum total cost (ACP)").fill("100");
+  const file=page.locator('input[accept=".csv"]');
+  const consent=page.getByLabel(/I authorize ACP spending/);
+  const batch=page.locator("button").and(page.getByRole("button",{name:"Batch CSV",exact:true}));
+  const manual=page.getByRole("button",{name:"Queue paid run",exact:true});
+  const preview=page.locator("#studio-csv-preview");
+  await file.setInputFiles({name:"good.csv",mimeType:"text/csv",buffer:Buffer.from('name,note\n"First, Inc.","line 1\nline 2"\nSecond,')});
+  await expect(preview.getByRole("table")).toBeVisible();
+  await expect(preview.getByRole("columnheader",{name:"note",exact:true})).toBeVisible();
+  await expect(preview.getByRole("cell",{name:"First, Inc.",exact:true})).toBeVisible();
+  await expect(preview.getByRole("cell",{name:"line 1 line 2",exact:true})).toBeVisible();
+  await expect(preview.getByRole("row")).toHaveCount(3);
+  await page.setViewportSize({width:390,height:844});
+  expect(await preview.evaluate(el=>el.getBoundingClientRect().right<=innerWidth)).toBe(true);
+  await page.setViewportSize({width:1280,height:800});
+  await consent.check();
+  await expect(batch).toBeEnabled();
+  await file.setInputFiles({name:"bad.csv",mimeType:"text/csv",buffer:Buffer.from('name,note\n"Wrong"x,other')});
+  await expect(preview.getByRole("status")).toContainText("CSV could not be imported");
+  await expect(preview.getByRole("cell",{name:"First, Inc.",exact:true})).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await expect(consent).toBeDisabled();
+  await expect(batch).toBeDisabled();
+  await expect(manual).toHaveCount(0);
+  await file.setInputFiles({name:"valid.csv",mimeType:"text/csv",buffer:Buffer.from("name,note\nReplacement,actual")});
+  await expect(preview.getByRole("cell",{name:"Replacement",exact:true})).toBeVisible();
+  await expect(preview.getByRole("cell",{name:"First, Inc.",exact:true})).toHaveCount(0);
+  await expect(consent).not.toBeChecked();
+  await expect(batch).toBeDisabled();
+  await consent.check();
+  await file.setInputFiles({name:"slow.csv",mimeType:"text/csv",buffer:Buffer.from("name,note\nNever restore,late")});
+  await expect(preview.getByRole("status")).toContainText("Reading CSV");
+  await expect(batch).toBeDisabled();
+  await expect(consent).not.toBeChecked();
+  await preview.getByRole("button",{name:"Remove CSV (1)",exact:true}).click();
+  await expect(preview).toHaveCount(0);
+  // Resolve the pending read only after clearing; it must not repopulate the editor.
+  await page.evaluate(()=>(window as unknown as {releaseStudioCsvRead:()=>void}).releaseStudioCsvRead());
+  await page.waitForFunction(()=>(window as unknown as {studioCsvReadFinished?:boolean}).studioCsvReadFinished===true);
+  await expect(preview).toHaveCount(0);
+  await expect(manual).toBeDisabled();
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await expect(manual).toBeEnabled();
+  expect(posts).toBe(0);
+  expect(await page.evaluate(()=>JSON.stringify(sessionStorage))).not.toContain("First, Inc.");
+});
