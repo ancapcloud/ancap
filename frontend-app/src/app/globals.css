@@ -1387,3 +1387,10 @@ input[type="checkbox"], input[type="radio"] { width: 17px; height: 17px; min-hei
 html[data-cookie-choice="saved"] [data-cookie-banner] {
   display: none;
 }
+
+/* Keep the first mobile paint independent of the three Inter font downloads. */
+@media (max-width: 640px) {
+  body.font-inter {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+}

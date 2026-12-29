@@ -1,6 +1,5 @@
 import { positioningByLang } from "./positioning";
-import { legalByLang } from "./legal";
-import { aeternaByLang } from "./aeterna";
+import { legalLinks } from "./legalLinks";
 import { agencyByLang } from "./agency";
 import { counselByLang } from "./counsel";
 import { starlinkByLang } from "./starlink";
@@ -47,7 +46,7 @@ import { opsConsoleByLang } from "./opsConsole";
 
 export type Language = "en" | "ru" | "uk" | "de" | "zh-Hant";
 
-type TranslationTree = {
+export type TranslationTree = {
   [key: string]: string | TranslationTree;
 };
 
@@ -67,8 +66,12 @@ function resolveTranslation(lang: Language, key: string): string | undefined {
   if (key.startsWith("positioning.")) {
     return positioningByLang[lang][key.slice(12) as keyof typeof positioningByLang.en];
   }
+  return lookupTranslation(translations[lang], key);
+}
+
+export function lookupTranslation(tree: TranslationTree, key: string): string | undefined {
   const keys = key.split(".");
-  let value: string | TranslationTree | undefined = translations[lang];
+  let value: string | TranslationTree | undefined = tree;
 
   for (const k of keys) {
     if (value && typeof value === "object") {
@@ -523,8 +526,7 @@ export const translations: Record<Language, TranslationTree> = {
       customize: "Customize",
       cyberDefense: "Collective cyber defense"
     },
-    legal: legalByLang.en,
-    aeternaPage: aeternaByLang.en,
+    legal: legalLinks.en,
     agencyPage: agencyByLang.en,
     counselPage: counselByLang.en,
     starlinkPage: starlinkByLang.en,
@@ -1087,8 +1089,7 @@ export const translations: Record<Language, TranslationTree> = {
       customize: "Настроить",
       cyberDefense: "Коллективная киберзащита"
     },
-    legal: legalByLang.ru,
-    aeternaPage: aeternaByLang.ru,
+    legal: legalLinks.ru,
     agencyPage: agencyByLang.ru,
     counselPage: counselByLang.ru,
     starlinkPage: starlinkByLang.ru,
@@ -1651,8 +1652,7 @@ export const translations: Record<Language, TranslationTree> = {
       customize: "Налаштувати",
       cyberDefense: "Колективний кіберзахист"
     },
-    legal: legalByLang.uk,
-    aeternaPage: aeternaByLang.uk,
+    legal: legalLinks.uk,
     agencyPage: agencyByLang.uk,
     counselPage: counselByLang.uk,
     starlinkPage: starlinkByLang.uk,
@@ -2215,8 +2215,7 @@ export const translations: Record<Language, TranslationTree> = {
       customize: "Anpassen",
       cyberDefense: "Kollektive Cyberabwehr"
     },
-    legal: legalByLang.de,
-    aeternaPage: aeternaByLang.de,
+    legal: legalLinks.de,
     agencyPage: agencyByLang.de,
     counselPage: counselByLang.de,
     starlinkPage: starlinkByLang.de,
@@ -2779,8 +2778,7 @@ export const translations: Record<Language, TranslationTree> = {
       customize: "自訂",
       cyberDefense: "集體網路防禦"
     },
-    legal: legalByLang["zh-Hant"],
-    aeternaPage: aeternaByLang["zh-Hant"],
+    legal: legalLinks["zh-Hant"],
     agencyPage: agencyByLang["zh-Hant"],
     counselPage: counselByLang["zh-Hant"],
     starlinkPage: starlinkByLang["zh-Hant"],

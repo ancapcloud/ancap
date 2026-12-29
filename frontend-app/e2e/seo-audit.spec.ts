@@ -92,3 +92,11 @@ test("cookie choice is present at first paint and respects a stored refusal", as
   await expect(page.locator("html")).toHaveAttribute("data-cookie-choice", "saved");
   await expect(page.locator("[data-cookie-banner]")).toBeHidden();
 });
+
+test("route dictionaries render real legal and AETERNA text in the initial response", async ({ request }) => {
+  for (const [path, prefix] of [["/legal", "legal"], ["/aeterna", "aeternaPage"]]) {
+    const res = await request.get(path);
+    expect(res.status()).toBe(200);
+    expect(await res.text()).not.toContain(">" + prefix + ".");
+  }
+});

@@ -19,7 +19,7 @@ describe("translation regeneration", () => {
       require: (name: string) => {
         if (name === "./positioning") return { positioningByLang };
         if (name === "./translationPatch") return { applyTranslationPatch };
-        if (name === "./legal") return { legalByLang: legalDomain };
+        if (name === "./legalLinks") return { legalLinks: legalDomain };
         return new Proxy({}, { get: () => ({ en: {}, ru: {}, uk: {}, de: {}, "zh-Hant": {} }) });
       },
     });
