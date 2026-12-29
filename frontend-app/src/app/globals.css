@@ -1383,3 +1383,7 @@ input[type="checkbox"], input[type="radio"] { width: 17px; height: 17px; min-hei
 .light .badge-warning { color: #875413; }
 .light .badge-error, .light .alert-error { color: #a23232; }
 @media(prefers-reduced-motion:reduce) { html { scroll-behavior: auto; } .btn:hover { transform: none; } }
+
+html[data-cookie-choice="saved"] [data-cookie-banner] {
+  display: none;
+}

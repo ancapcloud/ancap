@@ -69,6 +69,10 @@ export default async function RootLayout({
   return (
     <html lang={initialLang} suppressHydrationWarning>
       <body className="font-inter antialiased" suppressHydrationWarning>
+        {/* Suppress the server-rendered banner before first paint for returning visitors. */}
+        <script dangerouslySetInnerHTML={{ __html:
+          "try{if(localStorage.getItem('ancap_cookie_consent_v1'))document.documentElement.dataset.cookieChoice='saved'}catch{}"
+        }} />
         <ChunkErrorRecovery />
         <ClientProviders initialLang={initialLang}>
           <NetworkBackground />

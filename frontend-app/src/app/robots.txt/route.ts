@@ -17,11 +17,11 @@ export function GET() {
     "User-agent: *",
     "Content-Signal: search=yes,ai-train=no,use=reference",
     ...publicRules, "",
+    ...restricted.map(name => "User-agent: " + name),
+    "Disallow: /", "",
     ...["GPTBot", "ClaudeBot", "Google-Extended", "OAI-SearchBot", "PerplexityBot", "ChatGPT-User"]
       .map(name => "User-agent: " + name),
     ...publicRules, "",
-    ...restricted.map(name => "User-agent: " + name),
-    "Disallow: /", "",
     "Sitemap: " + new URL("/sitemap.xml", base).href, "",
   ].join("\n"), { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }
