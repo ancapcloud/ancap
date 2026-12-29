@@ -63,6 +63,17 @@ def alter(raw, change):
 
 
 class MarketplaceAcceptanceTests(unittest.TestCase):
+    def test_browser_reference_cases_match_cli(self):
+        path = Path(__file__).resolve().parents[2] / "frontend-app/src/app/ai/models/acceptanceCases.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(data, {"suite": suite.SUITE_VERSION, "cases": {
+            key: {"prompt": suite.prompt(key),
+                  "prompt_sha256": hashlib.sha256(suite.prompt(key).encode()).hexdigest(),
+                  "expected": {name: {"value": claim.value, "sources": list(claim.sources)}
+                               for name, claim in case.expected.items()}}
+            for key, case in suite.CASES.items()
+        }})
+
     def test_independent_answers_pass_each_pair(self):
         for audience, first, second in (
             ("shop", shop(12, 20), shop(9, -10)),

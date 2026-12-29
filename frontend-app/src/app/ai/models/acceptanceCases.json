@@ -1,0 +1,283 @@
+{
+  "suite": "marketplace-acceptance-v1",
+  "cases": {
+    "shop-before": {
+      "prompt": "Synthetic offline acceptance task. Use only these source records. Return only a JSON object with one field claims, an array of objects with exactly key, value, sources. Example shape: {\"claims\":[{\"key\":\"example\",\"value\":\"example\",\"sources\":[\"source-id\"]}]}. Use the requested keys and value types, exact capitalization and source IDs. No Markdown, extra fields, duplicate claim keys, external actions or speculation.\nCompare product A. Return product (string), old_date and new_date (ISO date strings), old_eur and new_eur (integer EUR), and change_percent (signed integer percent relative to the old price). Cite each date and price to its snapshot, and product and percentage to both snapshots.\n\nSources:\n[shop-old] 2026-01-10: product A, EUR 10.\n[shop-new] 2026-01-17: product A, EUR 12.\n",
+      "prompt_sha256": "0093761a798f5ecee0a23f3bb3785c7efe53f90227dd289083b23656a82f4493",
+      "expected": {
+        "product": {
+          "value": "A",
+          "sources": [
+            "shop-old",
+            "shop-new"
+          ]
+        },
+        "old_date": {
+          "value": "2026-01-10",
+          "sources": [
+            "shop-old"
+          ]
+        },
+        "new_date": {
+          "value": "2026-01-17",
+          "sources": [
+            "shop-new"
+          ]
+        },
+        "old_eur": {
+          "value": 10,
+          "sources": [
+            "shop-old"
+          ]
+        },
+        "new_eur": {
+          "value": 12,
+          "sources": [
+            "shop-new"
+          ]
+        },
+        "change_percent": {
+          "value": 20,
+          "sources": [
+            "shop-old",
+            "shop-new"
+          ]
+        }
+      }
+    },
+    "shop-after": {
+      "prompt": "Synthetic offline acceptance task. Use only these source records. Return only a JSON object with one field claims, an array of objects with exactly key, value, sources. Example shape: {\"claims\":[{\"key\":\"example\",\"value\":\"example\",\"sources\":[\"source-id\"]}]}. Use the requested keys and value types, exact capitalization and source IDs. No Markdown, extra fields, duplicate claim keys, external actions or speculation.\nCompare product A. Return product (string), old_date and new_date (ISO date strings), old_eur and new_eur (integer EUR), and change_percent (signed integer percent relative to the old price). Cite each date and price to its snapshot, and product and percentage to both snapshots.\n\nSources:\n[shop-old] 2026-01-10: product A, EUR 10.\n[shop-new] 2026-01-17: product A, EUR 9.\n",
+      "prompt_sha256": "504846568c89ffa4d11c8d8b0274517abf4a48353928fef4c49b56fbcf990023",
+      "expected": {
+        "product": {
+          "value": "A",
+          "sources": [
+            "shop-old",
+            "shop-new"
+          ]
+        },
+        "old_date": {
+          "value": "2026-01-10",
+          "sources": [
+            "shop-old"
+          ]
+        },
+        "new_date": {
+          "value": "2026-01-17",
+          "sources": [
+            "shop-new"
+          ]
+        },
+        "old_eur": {
+          "value": 10,
+          "sources": [
+            "shop-old"
+          ]
+        },
+        "new_eur": {
+          "value": 9,
+          "sources": [
+            "shop-new"
+          ]
+        },
+        "change_percent": {
+          "value": -10,
+          "sources": [
+            "shop-old",
+            "shop-new"
+          ]
+        }
+      }
+    },
+    "creator-before": {
+      "prompt": "Synthetic offline acceptance task. Use only these source records. Return only a JSON object with one field claims, an array of objects with exactly key, value, sources. Example shape: {\"claims\":[{\"key\":\"example\",\"value\":\"example\",\"sources\":[\"source-id\"]}]}. Use the requested keys and value types, exact capitalization and source IDs. No Markdown, extra fields, duplicate claim keys, external actions or speculation.\nPrepare the factual skeleton of two unpublished announcement drafts. Return first_author, first_date, first_topic, second_author, second_date, second_topic as strings, with ISO dates and topic as the single noun after 'new'. Cite each announcement separately.\n\nSources:\n[creator-one] 2026-02-01: Studio North announces a new guide.\n[creator-two] 2026-02-04: Studio East announces a new checklist.\n",
+      "prompt_sha256": "b9f6229a213f2476fe97cfeb6269ec625159d45a59a81477b7580194f351e468",
+      "expected": {
+        "first_author": {
+          "value": "Studio North",
+          "sources": [
+            "creator-one"
+          ]
+        },
+        "first_date": {
+          "value": "2026-02-01",
+          "sources": [
+            "creator-one"
+          ]
+        },
+        "first_topic": {
+          "value": "guide",
+          "sources": [
+            "creator-one"
+          ]
+        },
+        "second_author": {
+          "value": "Studio East",
+          "sources": [
+            "creator-two"
+          ]
+        },
+        "second_date": {
+          "value": "2026-02-04",
+          "sources": [
+            "creator-two"
+          ]
+        },
+        "second_topic": {
+          "value": "checklist",
+          "sources": [
+            "creator-two"
+          ]
+        }
+      }
+    },
+    "creator-after": {
+      "prompt": "Synthetic offline acceptance task. Use only these source records. Return only a JSON object with one field claims, an array of objects with exactly key, value, sources. Example shape: {\"claims\":[{\"key\":\"example\",\"value\":\"example\",\"sources\":[\"source-id\"]}]}. Use the requested keys and value types, exact capitalization and source IDs. No Markdown, extra fields, duplicate claim keys, external actions or speculation.\nPrepare the factual skeleton of two unpublished announcement drafts. Return first_author, first_date, first_topic, second_author, second_date, second_topic as strings, with ISO dates and topic as the single noun after 'new'. Cite each announcement separately.\n\nSources:\n[creator-one] 2026-02-01: Studio North announces a new guide.\n[creator-two] 2026-02-04: Studio East announces a new webinar.\n",
+      "prompt_sha256": "0f9226f00196b2f2638fbbaf07185f2c8f4cf946a25ae6927b9069511b794881",
+      "expected": {
+        "first_author": {
+          "value": "Studio North",
+          "sources": [
+            "creator-one"
+          ]
+        },
+        "first_date": {
+          "value": "2026-02-01",
+          "sources": [
+            "creator-one"
+          ]
+        },
+        "first_topic": {
+          "value": "guide",
+          "sources": [
+            "creator-one"
+          ]
+        },
+        "second_author": {
+          "value": "Studio East",
+          "sources": [
+            "creator-two"
+          ]
+        },
+        "second_date": {
+          "value": "2026-02-04",
+          "sources": [
+            "creator-two"
+          ]
+        },
+        "second_topic": {
+          "value": "webinar",
+          "sources": [
+            "creator-two"
+          ]
+        }
+      }
+    },
+    "developer-before": {
+      "prompt": "Synthetic offline acceptance task. Use only these source records. Return only a JSON object with one field claims, an array of objects with exactly key, value, sources. Example shape: {\"claims\":[{\"key\":\"example\",\"value\":\"example\",\"sources\":[\"source-id\"]}]}. Use the requested keys and value types, exact capitalization and source IDs. No Markdown, extra fields, duplicate claim keys, external actions or speculation.\nSummarize the API change. Return endpoint (method and path string), first_version and latest_version (version strings), current_status (string available or removed). Cite the original version for first_version, last version for latest_version and current_status, and original and latest versions for endpoint.\n\nSources:\n[dev-v1] Release v1: GET /reports/export is available.\n[dev-v2] Release v2: GET /reports/export is removed.\n",
+      "prompt_sha256": "cdd167216f71edfcaffb7dead30dd0335c07857615f9bc7cb505cfa680491e1c",
+      "expected": {
+        "endpoint": {
+          "value": "GET /reports/export",
+          "sources": [
+            "dev-v1",
+            "dev-v2"
+          ]
+        },
+        "first_version": {
+          "value": "v1",
+          "sources": [
+            "dev-v1"
+          ]
+        },
+        "latest_version": {
+          "value": "v2",
+          "sources": [
+            "dev-v2"
+          ]
+        },
+        "current_status": {
+          "value": "removed",
+          "sources": [
+            "dev-v2"
+          ]
+        }
+      }
+    },
+    "developer-after": {
+      "prompt": "Synthetic offline acceptance task. Use only these source records. Return only a JSON object with one field claims, an array of objects with exactly key, value, sources. Example shape: {\"claims\":[{\"key\":\"example\",\"value\":\"example\",\"sources\":[\"source-id\"]}]}. Use the requested keys and value types, exact capitalization and source IDs. No Markdown, extra fields, duplicate claim keys, external actions or speculation.\nSummarize the API change. Return endpoint (method and path string), first_version and latest_version (version strings), current_status (string available or removed). Cite the original version for first_version, last version for latest_version and current_status, and original and latest versions for endpoint.\n\nSources:\n[dev-v1] Release v1: GET /reports/export is available.\n[dev-v2] Release v2: GET /reports/export is removed.\n[dev-v3] Release v3: GET /reports/export is restored.\n",
+      "prompt_sha256": "30007c0d039e47ad4a8b905fbeec40dab3df2252bf66046783c6a727d7cf9dfb",
+      "expected": {
+        "endpoint": {
+          "value": "GET /reports/export",
+          "sources": [
+            "dev-v1",
+            "dev-v3"
+          ]
+        },
+        "first_version": {
+          "value": "v1",
+          "sources": [
+            "dev-v1"
+          ]
+        },
+        "latest_version": {
+          "value": "v3",
+          "sources": [
+            "dev-v3"
+          ]
+        },
+        "current_status": {
+          "value": "available",
+          "sources": [
+            "dev-v3"
+          ]
+        }
+      }
+    },
+    "web3-before": {
+      "prompt": "Synthetic offline acceptance task. Use only these source records. Return only a JSON object with one field claims, an array of objects with exactly key, value, sources. Example shape: {\"claims\":[{\"key\":\"example\",\"value\":\"example\",\"sources\":[\"source-id\"]}]}. Use the requested keys and value types, exact capitalization and source IDs. No Markdown, extra fields, duplicate claim keys, external actions or speculation.\nReturn exactly one claim per distinct event ID, using the event ID as the claim key. Its value is the ISO date, colon and space, then the event description without the final period. Include all source IDs covering that event, even duplicate reports. Do not invent events.\n\nSources:\n[web-release] 2026-03-01: event release: public testnet launched.\n[web-update] 2026-03-02: event audit: audit report published.\n[web-copy] 2026-03-02: event audit: audit report published.\n",
+      "prompt_sha256": "ad68d9df4ccdeaf3f50c3b79ec36c789d09af74702bd45a0c6d6bf91efea7484",
+      "expected": {
+        "release": {
+          "value": "2026-03-01: public testnet launched",
+          "sources": [
+            "web-release"
+          ]
+        },
+        "audit": {
+          "value": "2026-03-02: audit report published",
+          "sources": [
+            "web-update",
+            "web-copy"
+          ]
+        }
+      }
+    },
+    "web3-after": {
+      "prompt": "Synthetic offline acceptance task. Use only these source records. Return only a JSON object with one field claims, an array of objects with exactly key, value, sources. Example shape: {\"claims\":[{\"key\":\"example\",\"value\":\"example\",\"sources\":[\"source-id\"]}]}. Use the requested keys and value types, exact capitalization and source IDs. No Markdown, extra fields, duplicate claim keys, external actions or speculation.\nReturn exactly one claim per distinct event ID, using the event ID as the claim key. Its value is the ISO date, colon and space, then the event description without the final period. Include all source IDs covering that event, even duplicate reports. Do not invent events.\n\nSources:\n[web-release] 2026-03-01: event release: public testnet launched.\n[web-update] 2026-03-02: event audit: audit report published.\n[web-copy] 2026-03-02: event audit: audit report published.\n[web-extra] 2026-03-05: event docs: user guide updated.\n",
+      "prompt_sha256": "c1ed64acdc151e4c902ad1e9e4a993e08f2a66193494699e7307d57021b7c441",
+      "expected": {
+        "release": {
+          "value": "2026-03-01: public testnet launched",
+          "sources": [
+            "web-release"
+          ]
+        },
+        "audit": {
+          "value": "2026-03-02: audit report published",
+          "sources": [
+            "web-update",
+            "web-copy"
+          ]
+        },
+        "docs": {
+          "value": "2026-03-05: user guide updated",
+          "sources": [
+            "web-extra"
+          ]
+        }
+      }
+    }
+  }
+}
