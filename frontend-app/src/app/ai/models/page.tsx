@@ -1,5 +1,6 @@
 "use client";
 
+import { SellerAvailabilityPanel } from "./SellerReadinessPanel";
 import { GuestCompute, MarketBanner, SellerGuide } from "./MarketGuide";
 import { formatAcp } from "./formatAcp";
 import Link from "next/link";
@@ -39,6 +40,7 @@ type Listing = Pick<Offer, "id" | "model" | "price_eur"> & {
   calls_left?: number;
   daily_limit?: number | null;
   paid_consent_at?: string | null;
+  checked_at?: string | null;
   connection_id: string;
   status: "pending" | "published" | "verified" | "failed" | "expired";
 };
@@ -63,6 +65,7 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
   const [connections, setConnections] = useState<Connection[]>([]);
   const [offers, setOffers] = useState<Listing[]>([]);
   const [revision, refresh] = useState(0);
+  const [snapshot, setSnapshot] = useState<{ revision: number; receivedAt: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -77,6 +80,7 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
       .then(([list, workspace]) => {
         if (controller.signal.aborted) return;
         setOffers(list);
+        setSnapshot({ revision, receivedAt: Date.now() });
         onOwned(list.map((item: Listing) => item.id));
         setConnections(workspace.connections.filter((item: Connection) =>
           HOSTED.includes(item.kind as (typeof HOSTED)[number]) && item.credential_stored));
@@ -184,6 +188,7 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
         return <fieldset key={row.id} disabled={busy || loading} className="mt-5 grid min-w-0 gap-3 border-t border-[var(--border)] pt-4">
           <div className="break-all font-semibold">{row.model} · €{row.price_eur}</div>
           <div className={muted}>{connections.find(x => x.id === row.connection_id)?.name} · {c[row.status]}</div>
+          <SellerAvailabilityPanel row={row} receivedAt={!loading && !busy && !error && snapshot?.revision === revision ? snapshot.receivedAt : null} />
           {row.status !== "published" && <button className={button} onClick={() => check(false)}>{c.privateCheck}</button>}
           <button className={primary} onClick={() => check(true)}>{c.publish}</button>
           {row.daily_limit && <div className="flex flex-wrap items-center gap-3">

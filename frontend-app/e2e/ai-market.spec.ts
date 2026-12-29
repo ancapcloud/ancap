@@ -1172,3 +1172,45 @@ test("signed-out report recovery preserves the run ID across sign-in", async ({ 
   await expect(page.getByRole("link", {name:"Sign in to order"})).toHaveAttribute(
     "href", "/login?next="+encodeURIComponent("/ai/reports?run="+id));
 });
+
+test("seller readiness explains listing visibility without contacting providers", async ({page}) => {
+  let phase=0;
+  const writes:string[]=[];
+  const base={...offer,connection_id:"connection",paid_enabled:true,paid_consent_at:"2026-12-01T10:00:00Z",calls_left:2};
+  await page.route("**/v1/**",route=>{
+    const request=route.request(),path=new URL(request.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(request.method()!=="GET")writes.push(path);
+    if(path.endsWith("/users/me"))return ok({id:"owner",email:"seller@example.test"});
+    if(path.endsWith("/keys/account"))return ok(accountKey);
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/ai-models"))return ok([]);
+    if(path.endsWith("/ai-providers")){
+      if(phase===1)return route.fulfill({status:503,json:{detail:"Unavailable"}});
+      if(phase===2)return ok([{...base,status:"published",paid_consent_at:null,calls_left:0}]);
+      return ok([
+        {...base,id:"expired",status:"expired"},
+        {...base,id:"private",status:"verified"},
+        {...base,id:"failed",status:"failed"},
+        {...base,id:"disabled",status:"published",paid_enabled:false},
+        {...base,id:"exhausted",status:"published",calls_left:0},
+        {...base,id:"ready",status:"published"},
+      ]);
+    }
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  const seller=page.locator("#offers");
+  for(const reason of ["Not in the public catalogue: the 24-hour check expired.","Not in the public catalogue: private offer.","Not in the public catalogue: the last connection check failed.","Published for estimates only: paid calls are disabled on the platform.","Published for estimates only: no permitted calls remaining.","Published with permission and remaining calls at the time of this snapshot."])
+    await expect(seller.getByText(reason,{exact:true})).toBeVisible();
+  await expect(seller.getByText("24-hour check ends",{exact:true})).toHaveCount(5);
+  phase=1;
+  await seller.getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect(seller.getByRole("alert")).toBeVisible();
+  await expect(seller.getByText("Published with permission and remaining calls at the time of this snapshot.")).toHaveCount(0);
+  await expect(seller.getByText("Refresh to see the current listing snapshot.")).toHaveCount(6);
+  phase=2;
+  await seller.getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect(seller.getByText("Published for estimates only: no current permission for paid calls.")).toBeVisible();
+  expect(writes).toEqual([]);
+});
