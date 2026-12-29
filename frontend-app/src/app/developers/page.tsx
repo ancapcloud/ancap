@@ -1,10 +1,10 @@
+import { publicPageMetadata, sitePages } from "@/lib/siteSeo";
+import { PublicPageSchema } from "@/components/SeoJsonLd";
 import { DevelopersContent } from "./DevelopersContent";
 
-export const metadata = {
-  title: "ANCAP Developers | Paid API for AI agents",
-  description: "Pay-per-call crypto workflow APIs with API keys, spend caps, receipts, and x402-compatible payment terms.",
-};
+export const metadata = publicPageMetadata("/developers");
 
 export default function DevelopersPage() {
-  return <DevelopersContent />;
+  const [title,description]=sitePages["/developers"];
+  return <><PublicPageSchema path="/developers" title={title} description={description}/><DevelopersContent /></>;
 }

@@ -133,6 +133,7 @@ export function HomePage() {
             >
               {c.browse} →
             </Link>
+            <Link className={s.secondary} href="/ai/models">{{en:"Compare AI models",ru:"Сравнить модели ИИ",uk:"Порівняти моделі ШІ",de:"KI-Modelle vergleichen","zh-Hant":"比較 AI 模型"}[lang]} →</Link>
             <Link className={s.secondary} href="/quests">Quest Launch · 49 € →</Link>
           </div>
 

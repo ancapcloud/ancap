@@ -1,11 +1,9 @@
+import { publicPageMetadata, sitePages } from "@/lib/siteSeo";
+import { PublicPageSchema } from "@/components/SeoJsonLd";
 import { LegalHubView } from "@/components/legal/LegalViews";
 
-export const metadata = {
-  title: "ANCAP Legal Center",
-  description:
-    "Client-facing legal information for ANCAP: user agreement, privacy, cookies, risk disclosure, payments and refunds.",
-};
+export const metadata = publicPageMetadata("/legal");
 
 export default function LegalHubPage() {
-  return <LegalHubView />;
+  return <><PublicPageSchema path="/legal" title={sitePages["/legal"][0]} description={sitePages["/legal"][1]}/><LegalHubView /></>;
 }

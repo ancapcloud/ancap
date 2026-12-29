@@ -63,7 +63,13 @@ export default function WorkflowRunsPage() {
     })();
   }, [isAuthenticated]);
 
-  if (isLoading || !isAuthenticated) return null;
+  if (isLoading || !isAuthenticated) return (
+    <main className="mx-auto max-w-3xl p-6">
+      <h1 className="text-3xl font-semibold">My workflow runs</h1>
+      <p className="mt-3">Sign in to view your own workflow history and execution receipts.</p>
+      <Link href="/login?next=%2Fai%2Fruns" className="mt-4 inline-block underline">Sign in</Link>
+    </main>
+  );
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">

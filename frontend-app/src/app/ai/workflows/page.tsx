@@ -1,7 +1,10 @@
+import { publicPageMetadata, sitePages } from "@/lib/siteSeo";
+import { PublicPageSchema } from "@/components/SeoJsonLd";
 import { fallbackWorkflowBundles, fallbackWorkflowTemplates, type WorkflowBundle, type WorkflowTemplate } from "@/lib/workflowStore";
 import { getServerApiBase, serverApiFetch } from "@/lib/serverApi";
 import { WorkflowsCatalog } from "./WorkflowsCatalog";
 
+export const metadata = publicPageMetadata("/ai/workflows");
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -43,5 +46,5 @@ async function getWorkflowBundles(): Promise<WorkflowBundle[]> {
 
 export default async function WorkflowsPage() {
   const [workflows, bundles] = await Promise.all([getWorkflowTemplates(), getWorkflowBundles()]);
-  return <WorkflowsCatalog workflows={workflows.items} bundles={bundles} isFallback={workflows.fallback} />;
+  return <><PublicPageSchema path="/ai/workflows" title={sitePages["/ai/workflows"][0]} description={sitePages["/ai/workflows"][1]} type="CollectionPage"/><WorkflowsCatalog workflows={workflows.items} bundles={bundles} isFallback={workflows.fallback} /></>;
 }

@@ -1,10 +1,9 @@
+import { publicPageMetadata, sitePages } from "@/lib/siteSeo";
+import { PublicPageSchema } from "@/components/SeoJsonLd";
 import { RefundsView } from "@/components/legal/LegalViews";
 
-export const metadata = {
-  title: "ANCAP Payments & Refunds",
-  description: "How ANCAP treats paid workflow runs, API spend, credits, fiat top-ups, and refund review requests.",
-};
+export const metadata = publicPageMetadata("/legal/refunds");
 
 export default function LegalRefundsPage() {
-  return <RefundsView />;
+  return <><PublicPageSchema path="/legal/refunds" title={sitePages["/legal/refunds"][0]} description={sitePages["/legal/refunds"][1]}/><RefundsView /></>;
 }

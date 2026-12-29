@@ -39,6 +39,13 @@ Users buy useful AI execution with ACP, creators publish paid workflows, and eve
 
 - https://pancakeswap.finance/liquidity/pool/robinhood/0x7583745440e9e8CBdCaeC3BF97dD02d9872d9c85?chain=robinhood - verified small rACP/WETH pool on Robinhood Chain.
 
+## Frequently asked questions
+- How do I turn a task into a result? Browse the workflow catalogue at ${SITE_URL}/ai/workflows, review its expected outputs and price, then supply the requested input and confirm the exact quote.
+- Can I compare model providers? Visit ${SITE_URL}/ai/models. Public estimates and historical checks are not a guarantee of availability or quality; confirm the current terms separately.
+- Can I prepare a repeatable workflow without buying a run? ${SITE_URL}/ai/studio lets you preview a versioned draft and define output checks. A paid run requires separate consent.
+- How can I verify a delivered file or execution? See ${SITE_URL}/proof-center for execution receipts and recorded evidence. A matching receipt does not establish factual truth.
+- Where are prices and public information? See ${SITE_URL}/pricing and ${SITE_URL}/sitemap.xml. Do not send sensitive account data into public model requests.
+
 ## Machine-readable resources
 - ${SITE_URL}/agent-products.json - workflow, bundle, API, creator, and proof product catalog for AI agents.
 - ${SITE_URL}/api/docs - Swagger API docs.

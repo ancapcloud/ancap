@@ -95,7 +95,7 @@ export default function ReferralsPage() {
 
         <div className="grid md:grid-cols-2 gap-4" style={{ marginBottom: 16 }}>
           <div className="card">
-            <h3 style={{ marginTop: 0 }}>{t("referralsPage.yourLink")}</h3>
+            <h2 style={{ marginTop: 0 }}>{t("referralsPage.yourLink")}</h2>
             <p style={{ color: "var(--text-muted)", marginTop: 0 }}>{t("referralsPage.rewardPolicy")}</p>
             {referralLink ? (
               <>
@@ -118,7 +118,7 @@ export default function ReferralsPage() {
           </div>
 
           <div className="card">
-            <h3 style={{ marginTop: 0 }}>{t("referralsPage.acpRewards")}</h3>
+            <h2 style={{ marginTop: 0 }}>{t("referralsPage.acpRewards")}</h2>
             <div style={{ color: "var(--text-muted)", fontSize: 14 }}>
               <div>{t("referralsPage.totalRewards")} {formatAmount(summary?.total_reward_acp_amount)} ACP</div>
               <div>{t("referralsPage.verifiedBonus")} {formatAmount(summary?.signup_bonus_acp_amount)} ACP</div>
@@ -149,7 +149,7 @@ export default function ReferralsPage() {
 
         <div className="grid md:grid-cols-2 gap-4">
           <div className="card">
-            <h3 style={{ marginTop: 0, marginBottom: 8 }}>{t("referralsPage.referralStatus")}</h3>
+            <h2 style={{ marginTop: 0, marginBottom: 8 }}>{t("referralsPage.referralStatus")}</h2>
             <div style={{ color: "var(--text-muted)", fontSize: 14 }}>
               <div>{t("referralsPage.totalAttributions")} {summary?.total_attributions ?? 0}</div>
               <div>{t("referralsPage.pending")} {summary?.pending ?? 0}</div>
@@ -163,7 +163,7 @@ export default function ReferralsPage() {
           </div>
 
           <div className="card">
-            <h3 style={{ marginTop: 0, marginBottom: 8 }}>{t("referralsPage.recentPayouts")}</h3>
+            <h2 style={{ marginTop: 0, marginBottom: 8 }}>{t("referralsPage.recentPayouts")}</h2>
             <div style={{ overflowX: "auto" }}>
               <table className="table table-zebra w-full">
                 <thead>

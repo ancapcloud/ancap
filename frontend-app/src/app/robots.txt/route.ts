@@ -11,7 +11,7 @@ export const dynamic = "force-static";
 
 export function GET() {
   const base = process.env.NEXT_PUBLIC_SITE_URL || "https://ancap.cloud";
-  const publicRules = ["Allow: /", "Disallow: /api/", "Disallow: /internal/", "Disallow: /dashboard/", "Disallow: /admin/"];
+  const publicRules = ["Allow: /", "Allow: /api/docs", "Allow: /api/redoc", "Disallow: /api/", "Disallow: /internal/", "Disallow: /dashboard/", "Disallow: /admin/"];
   // Keep the existing default content signal and give the named bots their own group.
   return new Response([
     "User-agent: *",

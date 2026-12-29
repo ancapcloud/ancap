@@ -1,3 +1,4 @@
+import { publicPageMetadata } from "@/lib/siteSeo";
 import { PricingView } from "@/components/PricingView";
 import {
   fallbackWorkflowBundles,
@@ -39,10 +40,7 @@ function pickFeatured<T extends { slug: string }>(items: T[], featured: string[]
   return picked.length ? picked : fallback.filter((item) => featured.includes(item.slug));
 }
 
-export const metadata = {
-  title: "ANCAP Pricing | Paid AI workflows for crypto teams",
-  description: "Buy proof-backed AI workflow execution for crypto launch, listing, growth, risk, and agent API monetization.",
-};
+export const metadata = publicPageMetadata("/pricing");
 
 export default async function PricingPage() {
   const [liveTemplates, liveBundles] = await Promise.all([getLiveTemplates(), getLiveBundles()]);

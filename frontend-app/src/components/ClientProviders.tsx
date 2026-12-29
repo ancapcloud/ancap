@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { Language, isSupportedLanguage } from "@/locales/translations";
 import { LanguageProvider } from "./LanguageProvider";
@@ -8,10 +9,13 @@ import { AuthProvider } from "./AuthProvider";
 import { WalletProvider } from "./WalletProvider";
 import { ThemeProvider } from "./ThemeProvider";
 import { CookieConsent } from "./CookieConsent";
-import { FloatingNewsWidget } from "./FloatingNewsWidget";
-import { FloatingEarthSupportWidget } from "./FloatingEarthSupportWidget";
+
 import { AncapChatProvider } from "./AncapChatProvider";
 import { AncapChatDock } from "./AncapChatDock";
+
+// These widgets are route-specific: do not load them on login, home or the workflow catalogue.
+const FloatingNewsWidget=dynamic(()=>import("./FloatingNewsWidget").then(m=>m.FloatingNewsWidget),{ssr:false});
+const FloatingEarthSupportWidget=dynamic(()=>import("./FloatingEarthSupportWidget").then(m=>m.FloatingEarthSupportWidget),{ssr:false});
 
 function ServiceWorkerRegister() {
   useEffect(() => {

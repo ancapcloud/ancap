@@ -16,7 +16,7 @@ export function NetworkBackground({ embedded = false }: { embedded?: boolean }) 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Respect the user's "Reduce motion" OS preference. We still draw a
+    // Respect the user's "Reduce motion" OS preference. Draw a
     // single static frame so the page does not look empty, but the
     // requestAnimationFrame loop is never started.
     const motionQuery =
@@ -38,6 +38,7 @@ export function NetworkBackground({ embedded = false }: { embedded?: boolean }) 
     let scrollPhase = 0;
     let rafId: number | null = null;
     let scrollRafId: number | null = null;
+    let lastFrameTime = 0;
 
     function targetNodeCount() {
       const area = Math.max((width || 0) * (height || 0), 0);
@@ -134,12 +135,25 @@ export function NetworkBackground({ embedded = false }: { embedded?: boolean }) 
       });
 
       if (animate && !document.hidden) {
-        rafId = requestAnimationFrame(() => drawFrame(true));
+        rafId = requestAnimationFrame(tick);
       }
+    }
+
+    // Keep the existing animated presentation on mobile, with fewer canvas
+    // redraws on narrow screens. Reduced-motion mode remains fully static.
+    function tick(now: number) {
+      if (document.hidden || prefersReducedMotion) return;
+      if (window.innerWidth <= 767 && now - lastFrameTime < 1000 / 15) {
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      lastFrameTime = now;
+      drawFrame(true);
     }
 
     function startLoop() {
       cancelLoop();
+      lastFrameTime = performance.now();
       if (prefersReducedMotion) {
         // One static frame, no animation.
         drawFrame(false);
@@ -181,7 +195,11 @@ export function NetworkBackground({ embedded = false }: { embedded?: boolean }) 
       startLoop();
     }
 
-    window.addEventListener("resize", resize);
+    function onResize() {
+      resize();
+      if (prefersReducedMotion) drawFrame(false);
+    }
+    window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onScroll, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityChange);
     motionQuery?.addEventListener?.("change", onMotionChange);
@@ -190,7 +208,7 @@ export function NetworkBackground({ embedded = false }: { embedded?: boolean }) 
     startLoop();
 
     return () => {
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onScroll);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       motionQuery?.removeEventListener?.("change", onMotionChange);

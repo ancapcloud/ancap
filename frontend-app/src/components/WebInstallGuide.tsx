@@ -29,7 +29,7 @@ export function WebInstallGuide({ standalone = false }: { standalone?: boolean }
       </p>
       <p className={s.note}>{c.help}</p>
       <div className={s.actions}>
-        <Link href="/wallet" className={s.primary}>{c.open} →</Link>
+        <Link href="/wallet/acp" className={s.primary}>{c.open} →</Link>
         {!standalone && <Link href="/install" className={s.secondary}>{c.link} →</Link>}
       </div>
     </section>

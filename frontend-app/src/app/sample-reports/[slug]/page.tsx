@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Navigation } from "@/components/Navigation";
-import { resolveSampleTemplate } from "@/lib/resolveSampleTemplate";
 import type { WorkflowTemplate } from "@/lib/workflowStore";
+import { resolveSampleTemplate } from "@/lib/resolveSampleTemplate";
+import { pageMetadata, conciseDescription } from "@/lib/siteSeo";
+import { PublicPageSchema } from "@/components/SeoJsonLd";
 import { getEditorialSample, QUALITY_NOTE, SAMPLE_DISCLAIMER } from "@/lib/workflowSamples";
 import { servicePriceParts } from "@/lib/servicePrice";
 
@@ -20,17 +22,17 @@ const shellBySlug: Record<string, SampleReport> = {
   },
 };
 
-function sampleForWorkflow(slug: string, workflow: WorkflowTemplate): SampleReport {
+function sampleForWorkflow(workflow: WorkflowTemplate): SampleReport {
+  const slug=workflow.slug;
   const editorial = getEditorialSample(slug);
   if (editorial) return editorial;
-
   return shellBySlug[slug] || {
-    score: "Sample-ready",
+    score: "Outline only",
     summary: `${workflow.title} sample: ${workflow.summary}`,
     quality_contract: workflow.output_items.slice(0, 4),
     sections: workflow.output_items.slice(0, 4).map((title) => ({
       title,
-      body: "Section outline only. The five crypto-focus samples publish full fictional report text.",
+      body: "Illustrative section outline from the public template. No workflow has been executed.",
     })),
   };
 }
@@ -38,22 +40,24 @@ function sampleForWorkflow(slug: string, workflow: WorkflowTemplate): SampleRepo
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const workflow = await resolveSampleTemplate(slug);
-  return {
-    title: workflow ? `${workflow.title} sample report` : "Sample report | ANCAP",
-    description: workflow?.summary || "Proof-backed AI workflow sample report.",
-  };
+  if(!workflow)return {title:"Sample report not found",robots:{index:false,follow:true}};
+  const editorial=getEditorialSample(slug);
+  return pageMetadata("/sample-reports/"+slug,workflow.title+" — sample output",
+    conciseDescription(editorial ? editorial.summary : "Illustrative output outline for "+workflow.title+". "+workflow.summary),
+    Boolean(editorial));
 }
 
 export default async function SampleReportPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const workflow = await resolveSampleTemplate(slug);
   if (!workflow) notFound();
-  const sample = sampleForWorkflow(slug, workflow);
+  const sample = sampleForWorkflow(workflow);
   const price = servicePriceParts(workflow);
   const full = Boolean(getEditorialSample(slug));
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      {full && <PublicPageSchema path={"/sample-reports/"+slug} title={workflow.title+" — sample output"} description={sample.summary}/>}
       <Navigation />
       <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
         <div className="mb-6">
@@ -64,9 +68,9 @@ export default async function SampleReportPage({ params }: { params: Promise<{ s
 
         <section className="rounded-3xl border border-emerald-400/20 bg-emerald-400/[0.06] p-6 sm:p-8">
           <div className="text-xs uppercase tracking-[0.18em] text-emerald-200/75">Sample output</div>
-          <h1 className="mt-3 text-3xl font-semibold tracking-[-0.04em] sm:text-5xl">{workflow.title}</h1>
+          <h1 className="mt-3 text-3xl font-semibold tracking-[-0.04em] sm:text-5xl">{workflow.title} — sample output</h1>
           <p className="mt-4 max-w-3xl text-sm leading-7 text-white/72 sm:text-base">{sample.summary}</p>
-          <p className="mt-3 max-w-3xl text-sm leading-6 text-amber-100/90">{SAMPLE_DISCLAIMER}</p>
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-amber-100/90">{full ? SAMPLE_DISCLAIMER : "Illustrative outline only. No task has been executed or purchased, and no outcome, inspection or service completion is claimed."}</p>
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-white/10 bg-black/15 p-4">
               <div className="text-xs uppercase tracking-[0.18em] text-white/45">Sample score</div>
@@ -80,7 +84,7 @@ export default async function SampleReportPage({ params }: { params: Promise<{ s
             </div>
             <div className="rounded-2xl border border-white/10 bg-black/15 p-4">
               <div className="text-xs uppercase tracking-[0.18em] text-white/45">Proof</div>
-              <div className="mt-2 text-xl font-semibold text-white/92">Receipt-ready</div>
+              <div className="mt-2 text-xl font-semibold text-white/92">{full ? "Receipt-ready sample" : "No execution receipt"}</div>
             </div>
           </div>
         </section>

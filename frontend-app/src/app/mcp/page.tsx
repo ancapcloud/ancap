@@ -1,11 +1,8 @@
+import { publicPageMetadata } from "@/lib/siteSeo";
 import Link from "next/link";
 import { Navigation } from "@/components/Navigation";
 
-export const metadata = {
-  title: "ANCAP MCP Server | AI agent tools",
-  description:
-    "Connect ChatGPT, Claude, or Cursor to ANCAP commerce tools via remote Streamable HTTP MCP or local stdio.",
-};
+export const metadata = publicPageMetadata("/mcp");
 
 const tools = [
   "ancap.token_snapshot",

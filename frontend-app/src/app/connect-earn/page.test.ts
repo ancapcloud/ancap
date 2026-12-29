@@ -14,7 +14,7 @@ describe("connect and earn page", () => {
   const footer = readFileSync(resolve(__dirname, "../../components/WorkflowPresentation.tsx"), "utf8");
   const llms = readFileSync(resolve(__dirname, "../llms.txt/route.ts"), "utf8");
   const terms = readFileSync(resolve(__dirname, "../../locales/legal.ts"), "utf8");
-  const hub = readFileSync(resolve(__dirname, "../ai/page.tsx"), "utf8");
+  const hub = readFileSync(resolve(__dirname, "../ai/AIHub.tsx"), "utf8");
   const consent = readFileSync(resolve(__dirname, "../ai/models/NodeConsent.tsx"), "utf8");
   const locales = readFileSync(resolve(__dirname, "../../locales/connectEarn.ts"), "utf8");
 

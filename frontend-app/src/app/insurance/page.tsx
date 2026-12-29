@@ -172,7 +172,7 @@ export default function InsurancePage() {
             >
               {t("insurancePage.buyWithAcp")}
             </button>
-            <Link href="/wallet" className="rounded-lg border border-slate-700 px-4 py-2 text-sm">
+            <Link href="/wallet/acp" className="rounded-lg border border-slate-700 px-4 py-2 text-sm">
               {t("insurancePage.wallet")}
             </Link>
           </div>

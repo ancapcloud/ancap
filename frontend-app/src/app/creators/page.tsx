@@ -1,10 +1,8 @@
+import { publicPageMetadata } from "@/lib/siteSeo";
 import Link from "next/link";
 import { Navigation } from "@/components/Navigation";
 
-export const metadata = {
-  title: "ANCAP Creators | Publish and earn",
-  description: "Publish paid workflows, track earnings, and request ACP payouts.",
-};
+export const metadata = publicPageMetadata("/creators");
 
 export default function CreatorsPage() {
   return (

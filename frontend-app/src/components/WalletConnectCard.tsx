@@ -89,7 +89,7 @@ export function WalletConnectCard({ compact = false, showContinue = true, contin
               <div style={{ fontSize: "0.8rem", textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-muted)", marginBottom: "8px" }}>
                 {t("auth.walletOr")}
               </div>
-              <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "var(--text)" }}>{t("auth.connectWallet")}</h3>
+              <h2 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "var(--text)" }}>{t("auth.connectWallet")}</h2>
             </>
           )}
           {!compact && (
