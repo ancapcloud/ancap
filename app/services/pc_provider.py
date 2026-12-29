@@ -14,7 +14,7 @@ from app.services.workflow_ops_support import seal, unseal
 
 log = logging.getLogger(__name__)
 
-CHAT_NODE = "23193514-3c1b-478f-91d2-d978ae458fd8"
+CHAT_NODE = "5f4e2be9-1388-472b-b560-8a8071027c08"
 CHAT_SLOT = f"ancap:home-chat:{CHAT_NODE}"
 MODEL = "qwen2.5:3b"
 CPU_MODEL = "qwen2.5:1.5b"
