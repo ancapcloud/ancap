@@ -31,7 +31,7 @@ export function SolutionAreas({ compact = false }: { compact?: boolean }) {
         <div className={s.deliverable}><strong>{c.output}</strong><p>{copy.deliverable}</p></div>
         {compact ? <Link className={s.projectLink} href={`/projects#${area.id}`}>{c.open} →</Link> : <>
           <strong className={s.eyebrow}>{c.projects}</strong>
-          <div className={s.projects}>{area.routes.filter(([href]) => !isTestProjectRoute(href)).map(([href, name]) => <Link key={href} href={href} className={s.projectLink}>{name}</Link>)}</div>
+          <div className={s.projects}>{area.routes.filter(([href]) => !isTestProjectRoute(href)).map(([href, name]) => <Link key={href} href={href === "/starlink-install" ? "/field-services?group=starlink" : href} className={s.projectLink}>{name}</Link>)}</div>
           {area.routes.some(([href]) => isTestProjectRoute(href)) && <div className={s.projects}><Link href="/projects#test-projects" className={s.projectLink}>{testProjectsByLang[lang].title} →</Link></div>}
         </>}
       </article>;
@@ -42,8 +42,8 @@ export function WorkflowFooter() {
   const { lang, t } = useLanguage();
   const c = positioningByLang[lang];
   return <footer className={s.footer}><div className={s.footerBrand}><svg viewBox="0 0 40 38" aria-hidden="true"><path d="M4 32 19 6h6l13 26H28L20 17 11 32Z" fill="currentColor"/></svg><div><strong>ANCAP</strong><p>{c.kicker}</p></div></div><nav className={s.projects} aria-label={c.platform}>
-    <Link href="/install">{webInstallByLang[lang].link}</Link><Link href="/computer-help">Computer help</Link><Link href="/connect-earn">Connect and earn</Link><Link href="/investors">{c.investors}</Link><Link href="/legal/terms">{t("legal.termsLink")}</Link>
-    <Link href="/legal/privacy">{t("legal.privacyLink")}</Link><Link href="/legal/refunds">{t("legal.refundsLink")}</Link>
-    <Link href="/legal">{t("nav.legal")}</Link><SupportAnchor href="mailto:support@ancap.cloud">support<span>@</span>ancap.cloud</SupportAnchor>
+    <Link href="/install">{webInstallByLang[lang].link}</Link><Link href="/computer-help">Computer help</Link><Link href="/connect-earn">Connect and earn</Link><Link href="/investors">{c.investors}</Link><Link prefetch={false} href="/legal/terms">{t("legal.termsLink")}</Link>
+    <Link prefetch={false} href="/legal/privacy">{t("legal.privacyLink")}</Link><Link prefetch={false} href="/legal/refunds">{t("legal.refundsLink")}</Link>
+    <Link prefetch={false} href="/legal">{t("nav.legal")}</Link><SupportAnchor href="mailto:support@ancap.cloud">support<span>@</span>ancap.cloud</SupportAnchor>
   </nav></footer>;
 }
