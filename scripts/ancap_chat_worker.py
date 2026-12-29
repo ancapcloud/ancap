@@ -7,7 +7,7 @@ from uuid import UUID
 import httpx
 
 MODEL = "ancap-qwen:9b"
-NODE = "23193514-3c1b-478f-91d2-d978ae458fd8"
+NODE = "5f4e2be9-1388-472b-b560-8a8071027c08"
 
 
 def generate(local, prompt):
@@ -27,7 +27,7 @@ def generate(local, prompt):
 def main():
     status = Path(os.environ["LOCALAPPDATA"]) / "ANCAP" / "Compute" / "chat-status.txt"
     token = os.environ.pop("ANCAP_CHAT_NODE_TOKEN")
-    with httpx.Client(base_url=f"https://ancap.cloud/v1/compute/nodes/{NODE}/ancap-chat/",
+    with httpx.Client(base_url=f"https://api.ancap.cloud/v1/compute/nodes/{NODE}/ancap-chat/",
                       headers={"X-Node-Token": token}, timeout=8, trust_env=False) as api, httpx.Client(
         base_url="http://127.0.0.1:11434", timeout=19, trust_env=False
     ) as local:
