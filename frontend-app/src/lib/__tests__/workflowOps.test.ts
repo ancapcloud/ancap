@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   parseWorkflowCsv,
+  parseWorkflowPlanBytes,
   parseWorkflowCsvBytes,
   quoteWorkflowPlan,
   validateWorkflowPlan,
@@ -33,6 +34,38 @@ describe("workflow operations inputs", () => {
           definition: bad,
         }),
       ).toThrow();
+  });
+  it("imports faithful legacy and current plans, preserving arbitrary representable input values", () => {
+    const definition = {name:"Münster",project_id:"",inputs:{language:"fr",task_description:"",custom:{nested:[null,false,1.25,"文字"]}},
+      steps:[{slug:"token-listing-pack",inputs:{numbers:[1,2],extra:{value:"x"}}}],
+      coin_ids:["bitcoin","ethereum"],test_cases:[{name:"Check",required_text:[" exact, phrase "]}]};
+    const plan = {format:"ancap-workflow-plan/v1",definition};
+    const decode = (raw:string) => parseWorkflowPlanBytes(new TextEncoder().encode(raw), ["token-listing-pack"]);
+    expect(decode(JSON.stringify(plan))).toEqual(plan);
+    expect(decode(JSON.stringify({...plan,definition:{...definition,inputs:{custom:"legacy"}}})).definition.inputs).toEqual({custom:"legacy"});
+    for (const invalid of [
+      {...definition,inputs:{task_description:{text:"lost"}}},
+      {...definition,inputs:{task_description:"x".repeat(12001)}},
+      {...definition,inputs:{language:42}},
+      {...definition,inputs:{language:" "}},
+      {...definition,coin_ids:["bitcoin, ethereum"]},
+      {...definition,coin_ids:[" bitcoin"]},
+      {...definition,coin_ids:[""]},
+      {...definition,steps:[{slug:"unavailable",inputs:{}}]},
+      {...definition,steps:[{slug:"",inputs:{}}]},
+      {...definition,test_cases:[{name:"",required_text:["pass"]}]},
+      {...definition,test_cases:[{name:"Check",required_text:[]}]},
+      {...definition,test_cases:[{name:"Check",required_text:[" "]}]},
+      {...definition,inputs:{deep:JSON.parse("[".repeat(65)+"0"+"]".repeat(65))}},
+    ]) expect(() => decode(JSON.stringify({...plan,definition:invalid}))).toThrow();
+    const raw = JSON.stringify(plan);
+    expect(() => decode(raw.replace('"nested":','"nested":0,"nested":'))).toThrow("duplicate JSON keys");
+    expect(() => decode(raw.replace('"nested":','"nested":0,"\\u006eested":'))).toThrow("duplicate JSON keys");
+    expect(() => decode(raw.replace("1.25","1e999"))).toThrow("unsupported numeric");
+    expect(() => decode(raw.replace("1.25","9007199254740993"))).toThrow("unsupported numeric");
+    expect(() => decode(raw.slice(0,-1))).toThrow("valid JSON");
+    expect(() => parseWorkflowPlanBytes(new Uint8Array([0xff]),["token-listing-pack"])).toThrow("valid UTF-8");
+    expect(() => parseWorkflowPlanBytes(new Uint8Array(200001),["token-listing-pack"])).toThrow("exceeds limit");
   });
   it("exports the unsaved editor in the same import format without bindings or run data", () => {
     const draft = {

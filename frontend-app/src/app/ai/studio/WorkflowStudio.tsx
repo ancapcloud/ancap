@@ -23,7 +23,8 @@ import {
   downloadWorkflowJson,
   parseWorkflowCsvBytes,
   WORKFLOW_CSV_MAX_BYTES,
-  validateWorkflowPlan,
+  parseWorkflowPlanBytes,
+  WORKFLOW_PLAN_MAX_BYTES,
   portableDraftPlan,
   starterTemplatePlan,
   quoteWorkflowPlan,
@@ -1462,13 +1463,14 @@ export function WorkflowStudio() {
                     type="file"
                     accept=".json"
                     disabled={busy}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const f = e.currentTarget.files?.[0];
+                      e.currentTarget.value = "";
+                      if (!f) return;
                       void action(async () => {
-                        const f = e.target.files?.[0];
-                        if (!f || f.size > 200000)
+                        if (f.size > WORKFLOW_PLAN_MAX_BYTES)
                           throw new Error("Plan exceeds limit");
-                        const plan = JSON.parse(await f.text());
-                        validateWorkflowPlan(plan);
+                        const plan = parseWorkflowPlanBytes(new Uint8Array(await f.arrayBuffer()), catalog.map(t => t.slug));
                         applyDefinition({
                           ...plan.definition,
                           project_id: projectId,
@@ -1476,8 +1478,8 @@ export function WorkflowStudio() {
                           provider_connection_id: null,
                           require_review: true,
                         });
-                      })
-                    }
+                      });
+                    }}
                   />,
                 )}
               </div>

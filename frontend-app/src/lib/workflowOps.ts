@@ -1,4 +1,18 @@
-export function validateWorkflowPlan(plan: unknown): void {
+import { hasDuplicateKeys } from "../app/ai/models/claimComparison";
+
+type ImportableWorkflowPlan = {
+  format: "ancap-workflow-plan/v1";
+  definition: {
+    name: string;
+    project_id: string;
+    inputs: Record<string, unknown>;
+    steps: { slug: string; inputs: Record<string, unknown> }[];
+    coin_ids: string[];
+    test_cases: { name: string; required_text: string[] }[];
+  };
+};
+
+export function validateWorkflowPlan(plan: unknown): asserts plan is ImportableWorkflowPlan {
   const object = (v: unknown): v is Record<string, unknown> =>
     !!v && typeof v === "object" && !Array.isArray(v);
   const strings = (v: unknown, max: number): v is string[] =>
@@ -18,6 +32,10 @@ export function validateWorkflowPlan(plan: unknown): void {
     d.name.length > 120 ||
     typeof d.project_id !== "string" ||
     !object(d.inputs) ||
+    (Object.hasOwn(d.inputs, "task_description") &&
+      (typeof d.inputs.task_description !== "string" || d.inputs.task_description.length > 12000)) ||
+    (Object.hasOwn(d.inputs, "language") &&
+      (typeof d.inputs.language !== "string" || !d.inputs.language.trim())) ||
     !Array.isArray(d.steps) ||
     d.steps.length < 1 ||
     d.steps.length > 5 ||
@@ -25,21 +43,54 @@ export function validateWorkflowPlan(plan: unknown): void {
       (s) =>
         object(s) &&
         typeof s.slug === "string" &&
-        s.slug.length <= 100 &&
+        s.slug.length <= 100 && s.slug.trim() === s.slug && !!s.slug &&
         object(s.inputs),
     ) ||
     !strings(d.coin_ids, 10) ||
+    d.coin_ids.some(id => !id || id.trim() !== id || id.includes(",")) ||
     !Array.isArray(d.test_cases) ||
     d.test_cases.length > 10 ||
     !d.test_cases.every(
       (t) =>
         object(t) &&
         typeof t.name === "string" &&
-        t.name.length <= 120 &&
-        strings(t.required_text, 10),
+        t.name.length <= 120 && !!t.name.trim() &&
+        strings(t.required_text, 10) &&
+        t.required_text.length > 0 && t.required_text.every(phrase => !!phrase.trim()),
     )
   )
     throw new Error("Invalid workflow plan fields");
+  // JSON.parse can turn an out-of-range literal into Infinity; JSON.stringify
+  // would then silently turn it into null. Limit nesting before rendering or export.
+  const pending: {value: unknown; depth: number}[] = [{value: d.inputs, depth: 0},
+    ...d.steps.map(step => ({value: step.inputs, depth: 0}))];
+  while (pending.length) {
+    const {value, depth} = pending.pop()!;
+    if (depth > 64 || (typeof value === "number" &&
+      (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))))
+      throw new Error("Plan contains unsupported numeric values or nesting");
+    if (value !== null && typeof value === "object")
+      for (const child of Object.values(value)) pending.push({value: child, depth: depth + 1});
+  }
+}
+
+export const WORKFLOW_PLAN_MAX_BYTES = 200000;
+
+// Validate the file before replacing the local editor. Preserve optional legacy
+// fields and arbitrary JSON inputs, but reject values the editor cannot retain.
+export function parseWorkflowPlanBytes(bytes: Uint8Array, supportedSlugs: readonly string[]): ImportableWorkflowPlan {
+  if (bytes.byteLength > WORKFLOW_PLAN_MAX_BYTES) throw new Error("Plan exceeds limit");
+  let raw: string;
+  try { raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { throw new Error("Plan must be valid UTF-8"); }
+  let plan: unknown;
+  try { plan = JSON.parse(raw); }
+  catch { throw new Error("Plan must be valid JSON"); }
+  if (hasDuplicateKeys(raw)) throw new Error("Plan contains duplicate JSON keys");
+  validateWorkflowPlan(plan);
+  if (!plan.definition.steps.every(step => supportedSlugs.includes(step.slug)))
+    throw new Error("Plan contains an unavailable workflow step");
+  return plan;
 }
 
 // Portable export of the current editor (not a saved or published revision).
@@ -70,7 +121,7 @@ export function portableDraftPlan(draft: {
   };
   validateWorkflowPlan(plan);
   // Match exactly the importer and downloadWorkflowJson's pretty JSON format.
-  if (new TextEncoder().encode(JSON.stringify(plan, null, 2)).length > 200000)
+  if (new TextEncoder().encode(JSON.stringify(plan, null, 2)).length > WORKFLOW_PLAN_MAX_BYTES)
     throw new Error("Plan exceeds limit");
   return plan;
 }
