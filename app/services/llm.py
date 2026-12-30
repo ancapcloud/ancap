@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db.models import LlmUsageEvent
 from app.schemas import WorkflowTemplatePublic
+from app.services.agency_reports import REPORTS, parse_report_result
 from app.services.workflow_execution import execute_workflow_template
 
 # Credentials and limits are request-local; shared Settings are never overwritten.
@@ -441,7 +442,18 @@ async def execute_paid_workflow_with_llm(
     latency_ms = int((time.perf_counter() - started) * 1000)
 
     if output_text and provider_status == "ok":
-        result = _parse_model_json(output_text)
+        if template.slug in REPORTS:
+            result = parse_report_result(template.slug, output_text)
+            # A malformed Unicode payload has no valid UTF-8 response hash.
+            # Do not let hashing it bypass the report's controlled refund path.
+            try:
+                raw_metadata = {"raw_response_hash": _sha256_json(raw)}
+            except UnicodeEncodeError:
+                raw_metadata = {"raw_response_hash_unavailable": "invalid_utf8"}
+                result = {"status": "failed", "reason": "invalid_report_result"}
+        else:
+            result = _parse_model_json(output_text)
+            raw_metadata = {"raw_response_hash": _sha256_json(raw)}
         result.setdefault("status", "completed")
         result.setdefault("workflow_slug", template.slug)
         result.setdefault("template_title", template.title)
@@ -499,7 +511,7 @@ async def execute_paid_workflow_with_llm(
             latency_ms=latency_ms,
             status="succeeded",
             error=None,
-            metadata={"raw_response_hash": _sha256_json(raw), **metadata},
+            metadata={**raw_metadata, **metadata},
             provider_status=provider_status,
             failure_reason=failure_reason,
             retry_count=retry_count,
