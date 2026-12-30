@@ -80,20 +80,25 @@ def report_template(slug: str) -> WorkflowTemplatePublic:
     )
 
 
+def _valid_text_characters(value: str) -> bool:
+    return not any(
+        unicodedata.category(char) in {"Cc", "Cs"} and char not in "\n\r\t"
+        for char in value
+    )
+
+
 def valid_evidence(inputs: dict) -> bool:
     evidence = inputs.get("evidence")
     return (set(inputs) == {"evidence"} and isinstance(evidence, str)
-            and 20 <= len(evidence.strip()) <= len(evidence) <= 4000 and "\x00" not in evidence)
+            and 20 <= len(evidence.strip()) <= len(evidence) <= 4000
+            and _valid_text_characters(evidence))
 
 
 def _valid_section(value: object) -> bool:
     return (
         isinstance(value, str)
         and 12 <= len(value.strip()) <= len(value) <= MAX_REPORT_SECTION_CHARS
-        and not any(
-            unicodedata.category(char) in {"Cc", "Cs"} and char not in "\n\r\t"
-            for char in value
-        )
+        and _valid_text_characters(value)
     )
 
 

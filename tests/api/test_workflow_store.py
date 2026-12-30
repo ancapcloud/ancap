@@ -663,3 +663,91 @@ def test_business_report_preflight_blocks_new_quote_and_reservation_only(client,
     assert _user_balance(client, owner["id"], headers=headers) == before
     primary.assert_not_awaited()
     reserve.assert_not_awaited()
+
+
+def test_business_report_input_validation_and_legacy_reservation_recovery(client, monkeypatch):
+    import hashlib
+    import json
+    from unittest.mock import AsyncMock
+    from app.services import llm
+    from app.api.routers import workflow_store
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "external_token_racp_only", True)
+    monkeypatch.setattr(settings, "llm_provider", "teneta_claude")
+    monkeypatch.setattr(settings, "anthropic_api_key", "synthetic-test-credential")
+    monkeypatch.setattr(settings, "anthropic_base_url", "https://example.test")
+    monkeypatch.setattr(settings, "llm_model", "synthetic-model")
+    call = AsyncMock(side_effect=AssertionError("Input validation must not call a model"))
+    monkeypatch.setattr(llm, "_call_with_retry", call)
+    owner, headers = _register_user(client)
+    _deposit_user_credits(client, amount="2000", headers=headers)
+    before = _user_balance(client, owner["id"], headers=headers)
+    path = "/v1/workflow-store/runs"
+    history = "/v1/workflow-store/business-report-history"
+    body = {"workflow_slug": "agency-cart-review", "require_model_result": True}
+
+    def quote(evidence, key):
+        return client.post(path, headers={**headers, "Idempotency-Key": key, "Content-Type": "application/json"},
+                           content=json.dumps({**body, "inputs": {"evidence": evidence}}))
+
+    def invalid(response):
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"]["code"] == "BUSINESS_REPORT_INVALID_EVIDENCE"
+
+    key = uuid4().hex
+    for evidence in ("🧪" * 19, "🧪" * 4001, "x" * 19 + "\u3000",
+                     "Valid synthetic observation\x00", "Valid synthetic observation\x01",
+                     "Valid synthetic observation\ud800"):
+        invalid(quote(evidence, key))
+    assert client.get(history, headers=headers).json()["items"] == []
+    assert _user_balance(client, owner["id"], headers=headers) == before
+
+    # Full text is retained byte-for-byte, including surrounding whitespace.
+    good = " \n" + "🧪" * 3996 + "\t "
+    accepted = quote(good, key)
+    assert accepted.status_code == 201, accepted.text
+    data = accepted.json()
+    assert data["inputs"] == {"evidence": good}
+    assert data["receipt"]["proof"]["input_hash"] == hashlib.sha256(
+        json.dumps({"evidence": good}, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    replay = quote(good, key)
+    assert replay.status_code == 200 and replay.json()["id"] == data["id"]
+    # Malformed Unicode on an existing idempotency key must not escape via hashing.
+    invalid(quote("Valid synthetic observation\ud800", key))
+    assert len(client.get(history, headers=headers).json()["items"]) == 1
+
+    # Simulate previously accepted UTF-8 control characters in legacy quotes.
+    legacy = "Previously quoted input\x01 still on record"
+    legacy_key, paid_key = uuid4().hex, uuid4().hex
+    reservation_key = {**headers, "Idempotency-Key": uuid4().hex}
+    payment = {"payment_method": "credits"}
+    with monkeypatch.context() as old:
+        old.setattr(workflow_store, "valid_evidence", lambda value: True)
+        quoted = quote(legacy, legacy_key)
+        reserved = quote(legacy, paid_key)
+        assert quoted.status_code == reserved.status_code == 201
+        quote_url = path + "/" + quoted.json()["id"]
+        paid_url = path + "/" + reserved.json()["id"]
+        first = client.post(paid_url + "/payment-intents", headers=reservation_key, json=payment)
+        assert first.status_code == 201 and first.json()["reserved"]
+    assert _user_balance(client, owner["id"], headers=headers) == before - 490
+
+    # Exact legacy quote replay and existing reservation replay are still available.
+    old_quote = quote(legacy, legacy_key)
+    assert old_quote.status_code == 200 and old_quote.json()["id"] == quoted.json()["id"]
+    invalid(client.post(quote_url + "/payment-intents", headers=headers, json=payment))
+    invalid(client.post(quote_url + "/repeat", headers=headers))
+    existing = client.post(paid_url + "/payment-intents", headers=reservation_key, json=payment)
+    assert existing.status_code == 200 and existing.json()["reserved"]
+    without_key = client.post(paid_url + "/payment-intents", headers=headers, json=payment)
+    assert without_key.status_code == 201 and without_key.json()["reserved"]
+    assert without_key.json()["item"]["id"] == first.json()["item"]["id"]
+    assert client.get(paid_url, headers=headers).json()["status"] == "paid"
+    assert _user_balance(client, owner["id"], headers=headers) == before - 490
+    for url in (quote_url, paid_url):
+        cancelled = client.post(url + "/status", headers=headers, json={"status": "cancelled"})
+        assert cancelled.status_code == 200, cancelled.text
+    assert _user_balance(client, owner["id"], headers=headers) == before
+    call.assert_not_awaited()
