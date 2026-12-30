@@ -180,6 +180,7 @@ async def catalog(s, offset, limit):
 
 
 async def optimize(s, user, body):
+    require(get_settings().ff_ai_paid_calls, "Paid model calls are disabled")
     inventory_rows = await inventory(s)
     _, suppliers = await ratings(s)
     used = Counter()

@@ -789,6 +789,7 @@ test("subscription polling reports automatic pauses and final queued run without
 
 for (const stale of [false,true]) test("optimizer previews cheaper providers without executing calls" + (stale ? " with stale catalogue" : ""),async({page})=>{
   let spent=false;
+  let comparisons=0;
   await page.route("**/v1/**",route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     const ok=(json:unknown)=>route.fulfill({json});
@@ -797,6 +798,7 @@ for (const stale of [false,true]) test("optimizer previews cheaper providers wit
     if(path.endsWith("/workflow-ops"))return ok({connections:[]});
     if(path.endsWith("/ai-models"))return ok([{...offer,id:"original",paid_available:true}]);
     if(path.endsWith("/optimize")){
+      comparisons++;
       expect(req.postDataJSON()).toEqual({offer_ids:["original","original"],priority:"price"});
       return ok({saving_acp:stale?"10":"8",initial_price_eur:stale?"0.28":"0.26",price_eur:"0.18",
         original_offers:[1,2].map(()=>({...offer,id:"original",price_eur:stale?"0.14":"0.13",paid:0,refunded:0,rating:null})),
@@ -840,14 +842,74 @@ for (const stale of [false,true]) test("optimizer previews cheaper providers wit
     await expect(page.getByText("Offer price or model changed. Refresh the catalog and compare again.")).toBeVisible();
     await expect(page.getByText("Apply and clear backups")).toBeDisabled();
     expect(spent).toBe(false);
+    expect(comparisons).toBe(1);
     return;
   }
   await page.getByText("Apply and clear backups").click();
   await expect(page.getByLabel("Step 1")).toHaveValue("reduced");
   await expect(page.getByText("Reserve €0.18 · 18 ACP")).toBeDisabled();
+  expect(comparisons).toBe(2);
   expect(spent).toBe(false);
 });
 
+
+for(const unavailable of [false,true]) test("optimizer rechecks current capacity and terms before changing a draft"+(unavailable?" when unavailable":" when the recommendation changed"),async({page})=>{
+  let comparisons=0;
+  const purchaseRequests:string[]=[];
+  const primary={...offer,id:"original",paid_available:true};
+  const backup={...primary,id:"backup"};
+  const evidence=(id:string,price_eur:string)=>({...offer,id,price_eur,paid:0,refunded:0,rating:null});
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me"))return ok({id:"buyer",email:"sample@example.test"});
+    if(path.endsWith("/keys/account"))return ok(accountKey);
+    if(path.endsWith("/workflow-ops"))return ok({connections:[]});
+    if(path.endsWith("/ai-models"))return ok([primary,backup]);
+    if(path.endsWith("/optimize")){
+      expect(req.postDataJSON()).toEqual({offer_ids:["original","original"],priority:"price"});
+      comparisons++;
+      if(comparisons===2&&unavailable)return route.fulfill({status:409,json:{detail:"Offer unavailable"}});
+      const replacement=comparisons===2?"different-provider":"reduced";
+      return ok({initial_price_eur:"0.26",price_eur:"0.18",saving_acp:"8",
+        original_offers:[evidence("original","0.13"),evidence("original","0.13")],
+        offers:[evidence(replacement,"0.09"),evidence(replacement,"0.09")]});
+    }
+    if(req.method()!=="GET")purchaseRequests.push(path);
+    return ok([]);
+  });
+  await page.goto("/ai/models");
+  await page.getByText("Workflow · 2–5").click();
+  for(const n of [1,2]) {
+    await page.getByLabel("Step "+n).selectOption("original");
+    await page.getByLabel("Instruction "+n).fill("Do not change instruction "+n);
+  }
+  await page.getByLabel("Backup",{exact:false}).first().selectOption("backup");
+  await page.getByLabel("Selection priority").selectOption("price");
+  const compare=page.getByRole("button",{name:"Compare same-model offers",exact:true});
+  await compare.click();
+  await expect(page.getByText("Savings · 8 ACP")).toBeVisible();
+  await page.getByRole("button",{name:"Apply and clear backups",exact:true}).click();
+  await expect(page.getByText("Comparison unavailable or inconsistent. No changes applied; refresh the catalogue and compare again.")).toBeVisible();
+  expect(comparisons).toBe(2);
+  await expect(page.getByLabel("Step 1")).toHaveValue("original");
+  await expect(page.getByLabel("Step 2")).toHaveValue("original");
+  await expect(page.getByLabel("Backup",{exact:false}).first()).toHaveValue("backup");
+  await expect(page.getByLabel("Instruction 1")).toHaveValue("Do not change instruction 1");
+  await expect(page.getByLabel("Instruction 2")).toHaveValue("Do not change instruction 2");
+  await expect(page.getByRole("button",{name:"Apply and clear backups",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Download comparison evidence",exact:true})).toHaveCount(0);
+  expect(purchaseRequests).toEqual([]);
+  await compare.click();
+  await expect(page.getByText("Savings · 8 ACP")).toBeVisible();
+  await page.getByRole("button",{name:"Apply and clear backups",exact:true}).click();
+  await expect(page.getByLabel("Step 1")).toHaveValue("reduced");
+  await expect(page.getByLabel("Step 2")).toHaveValue("reduced");
+  await expect(page.getByLabel("Backup",{exact:false}).first()).toHaveValue("");
+  await expect(page.getByLabel("Instruction 1")).toHaveValue("Do not change instruction 1");
+  expect(comparisons).toBe(4);
+  expect(purchaseRequests).toEqual([]);
+});
 
 test("optimizer refuses a cheaper total that raises an individual step price",async({page})=>{
   const writes:string[]=[];
