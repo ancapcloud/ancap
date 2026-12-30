@@ -103,6 +103,56 @@ def test_hosted_provider_connection_can_be_listed(client, kind, model):
     assert any(row["model"] == model for row in mine.json())
 
 
+def test_changed_connection_model_is_not_orderable_or_rechecked(client, offer, monkeypatch):
+    import asyncio
+
+    from app.config import get_settings
+    from app.db.models import WorkflowConnection
+    from app.db.session import SessionLocal
+
+    owner, connection, key = offer
+    calls = []
+
+    async def passed(conn, model):
+        calls.append(model)
+        return True
+
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    monkeypatch.setattr(providers, "probe", passed)
+    path = f"{ROOT}/{key}"
+    response = client.post(path + "/checks", headers=owner,
+                           json={"confirm_provider_call": True, "publish_on_success": True})
+    assert response.status_code == 200 and response.json()["connection_model_matches"] is True
+    assert client.post(path + "/budget", headers=owner, json={"calls": 3}).status_code == 200
+    assert catalog(client)[key]["paid_available"] is True
+
+    async def change_connection():
+        async with SessionLocal.begin() as s:
+            conn = await s.get(WorkflowConnection, connection["connection_id"])
+            conn.config_json = {**conn.config_json, "model": "private-changed-model"}
+
+    asyncio.run(change_connection())
+    own = next(row for row in client.get(ROOT, headers=owner).json() if row["id"] == key)
+    assert own["connection_model_matches"] is False
+    assert own["calls_left"] == 3 and own["paid_consent_at"]
+    public = catalog(client)[key]
+    assert public["check_fresh"] is True
+    assert public["paid_available"] is False
+    assert "private-changed-model" not in str(public)
+    assert "connection_model_matches" not in public
+    assert client.post(path + "/checks", headers=owner,
+                       json={"confirm_provider_call": True, "publish_on_success": True}).status_code == 409
+    assert client.post(path + "/budget", headers=owner, json={"calls": 5}).status_code == 409
+    assert client.post(path + "/consent", headers=owner, json={"allow_one_call": True}).status_code == 409
+    assert calls == ["test-model"]
+    same = next(row for row in client.get(ROOT, headers=owner).json() if row["id"] == key)
+    assert same == own
+    stopped = client.post(path + "/consent", headers=owner, json={"allow_one_call": False})
+    assert stopped.status_code == 200
+    assert stopped.json()["calls_left"] == 0 and stopped.json()["paid_consent_at"] is None
+    assert stopped.json()["connection_model_matches"] is False
+
+
 def test_saved_quote(client, offer, monkeypatch):
     owner, connection, key = offer
     buyer = register(client)
