@@ -1202,6 +1202,7 @@ export function WorkflowStudio() {
                 {label(
                   c.project,
                   <select
+                    aria-label={c.project}
                     className={field}
                     value={projectId}
                     onChange={(e) => selectProject(e.target.value)}
@@ -1345,7 +1346,7 @@ export function WorkflowStudio() {
                   />,
                 )}
                 <QualityCaseEditor lang={lang} cases={testCases} onChange={setTestCases} disabled={!isOwner} />
-                <QualityPreview key={JSON.stringify([ownerId, previewRevision])} lang={lang} cases={testCases} />
+                <QualityPreview key={JSON.stringify([ownerId, projectId, previewRevision])} lang={lang} cases={testCases} />
                 <p className="text-xs leading-6 text-[var(--text-muted)]">
                   {c.qualityNote}
                 </p>

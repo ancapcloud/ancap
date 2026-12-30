@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { updateDraftQualityCase, validDraftQualityCases, previewDraftQuality } from "./qualityCases";
+import { updateDraftQualityCase, validDraftQualityCases, previewDraftQuality, compareQualityPreviews } from "./qualityCases";
 
 describe("Studio draft quality test groups", () => {
   it("preserves literal punctuation, whitespace and unrelated groups", () => {
@@ -45,5 +45,34 @@ describe("local draft text preview", () => {
     expect(previewDraftQuality(cases,"中".repeat(21334))).toEqual({status:"too_large"});
     expect(previewDraftQuality(cases,"a".repeat(64000))).toMatchObject({status:"checked"});
     expect(previewDraftQuality([{name:"A",required_text:["a".repeat(64001)]}],"a")).toEqual({status:"too_large"});
+  });
+});
+
+describe("before / after local criteria comparison",()=>{
+  const criteria=[{name:"A",required_text:["original A"]},{name:"B",required_text:["old B","new B","missing B"]},{name:"C",required_text:["new C"]},{name:"D",required_text:["both D"]}];
+  const checked=(sample:string)=>previewDraftQuality(criteria,sample);
+  it("counts transitions even within a group that fails in both versions",()=>{
+    const result=compareQualityPreviews(checked("ORIGINAL A; old B; both D"),checked("NEW B; new C; both D"));
+    expect(result).toEqual({status:"checked",groupCounts:{gained:1,lost:1,stillFound:1,stillMissing:1},
+      phraseCounts:{gained:2,lost:2,stillFound:1,stillMissing:1},groups:[
+        {name:"A",beforePassed:true,afterPassed:false,transition:"lost",phrases:[{text:"original A",transition:"lost"}]},
+        {name:"B",beforePassed:false,afterPassed:false,transition:"stillMissing",phrases:[{text:"old B",transition:"lost"},{text:"new B",transition:"gained"},{text:"missing B",transition:"stillMissing"}]},
+        {name:"C",beforePassed:false,afterPassed:true,transition:"gained",phrases:[{text:"new C",transition:"gained"}]},
+        {name:"D",beforePassed:true,afterPassed:true,transition:"stillFound",phrases:[{text:"both D",transition:"stillFound"}]}
+      ]});
+  });
+  it("does not claim improvements for identical or case-only edits",()=>{
+    expect(compareQualityPreviews(checked("original A; both D"),checked("ORIGINAL A; BOTH D"))).toMatchObject({
+      status:"checked",groupCounts:{gained:0,lost:0,stillFound:2,stillMissing:2},phraseCounts:{gained:0,lost:0,stillFound:2,stillMissing:4}});
+  });
+  it("does not infer comparison from missing, invalid or oversized samples or checks",()=>{
+    for(const invalid of [checked(" "),checked("中".repeat(21334)),previewDraftQuality([],"data"),previewDraftQuality([{name:"blank",required_text:[""]}],"data")]){
+      expect(compareQualityPreviews(checked("data"),invalid)).toEqual({status:"unavailable"});
+      expect(compareQualityPreviews(invalid,checked("data"))).toEqual({status:"unavailable"});
+    }
+  });
+  it("refuses different criteria even with the same group name or count",()=>{
+    expect(compareQualityPreviews(previewDraftQuality([{name:"Same",required_text:["old"]}],"old"),previewDraftQuality([{name:"Same",required_text:["new"]}],"new"))).toEqual({status:"unavailable"});
+    expect(compareQualityPreviews(checked("data"),previewDraftQuality([...criteria].reverse(),"data"))).toEqual({status:"unavailable"});
   });
 });
