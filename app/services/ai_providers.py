@@ -312,7 +312,7 @@ async def draft_terms(session, owner, body):
     return estimate, terms, min(o.checked_at + TTL for o, _ in pairs)
 
 
-async def catalog(session, offset, limit, *, runtime="all", sort="price", model_query=None):
+async def catalog(session, offset, limit, *, runtime="all", sort="price", model_query=None, offer_id=None, buyer=None):
     # Filtering and ordering must happen before pagination. The UUID is a
     # stable tie-breaker, so the look-ahead row never replaces a page member.
     query = (
@@ -320,6 +320,10 @@ async def catalog(session, offset, limit, *, runtime="all", sort="price", model_
         .join(Connection)
         .where(Listing.status == "published", Listing.checked_at > now() - TTL)
     )
+    if offer_id is not None:
+        query = query.where(Listing.id == str(offer_id))
+    if buyer is not None:
+        query = query.where(Connection.owner_user_id != str(buyer))
     if runtime == "local":
         query = query.where(Connection.kind == "pc_qwen")
     elif runtime == "hosted":
@@ -361,6 +365,12 @@ async def catalog(session, offset, limit, *, runtime="all", sort="price", model_
         )
         for row, conn in rows
     ]
+
+
+async def exact_public_offer(session, key, *, buyer=None):
+    """Only share current orderable public terms; hide why other IDs are missing."""
+    rows = await catalog(session, 0, 1, offer_id=key, buyer=buyer)
+    return rows[0] if rows and rows[0].paid_available and rows[0].check_fresh else None
 
 
 async def inspect_team_offers(session, buyer, keys):

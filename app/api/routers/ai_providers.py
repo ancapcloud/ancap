@@ -386,3 +386,23 @@ async def team_offers(
     if len(set(offer_id)) != len(offer_id):
         raise HTTPException(422, "Select distinct offers")
     return await providers.inspect_team_offers(session, user_id, offer_id)
+
+async def _exact_public_offer(session, response, offer_id, *, buyer=None):
+    cache = "private, no-store" if buyer is not None else "no-store"
+    response.headers["Cache-Control"] = cache
+    offer = await providers.exact_public_offer(session, offer_id, buyer=buyer)
+    if offer is None:
+        raise HTTPException(404, "Model offer unavailable", headers={"Cache-Control": cache})
+    return offer
+
+
+@router.get("/ai-models/offers/{offer_id}", response_model=ModelOffer, response_model_exclude_none=True)
+async def public_offer(offer_id: UUID, session: DbSession, response: Response):
+    return await _exact_public_offer(session, response, offer_id)
+
+
+@router.get("/ai-models/offers/{offer_id}/buyer", response_model=ModelOffer, response_model_exclude_none=True)
+async def buyer_offer(
+    offer_id: UUID, session: DbSession, response: Response, user_id: str = Depends(require_auth),
+):
+    return await _exact_public_offer(session, response, offer_id, buyer=user_id)

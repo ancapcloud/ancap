@@ -140,6 +140,7 @@ def test_changed_connection_model_is_not_orderable_or_rechecked(client, offer, m
     assert public["check_fresh"] is True
     assert public["paid_available"] is False
     assert "private-changed-model" not in str(public)
+    assert client.get(f"/v1/ai-models/offers/{key}", headers={"Authorization": ""}).status_code == 404
     assert "connection_model_matches" not in public
     assert client.post(path + "/checks", headers=owner,
                        json={"confirm_provider_call": True, "publish_on_success": True}).status_code == 409
@@ -152,6 +153,59 @@ def test_changed_connection_model_is_not_orderable_or_rechecked(client, offer, m
     assert stopped.status_code == 200
     assert stopped.json()["calls_left"] == 0 and stopped.json()["paid_consent_at"] is None
     assert stopped.json()["connection_model_matches"] is False
+
+
+def test_exact_public_offer_link_is_read_only_and_hides_ineligible_ids(client, offer, monkeypatch):
+    from app.config import get_settings
+
+    owner, connection, key = offer
+    buyer = register(client)
+    path = f"/v1/ai-models/offers/{key}"
+    guest = {"Authorization": ""}
+    calls = []
+
+    async def passed(conn, model):
+        calls.append(model)
+        return True
+
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
+    monkeypatch.setattr(providers, "probe", passed)
+    missing = client.get(path, headers=guest)
+    assert missing.status_code == 404 and missing.headers["cache-control"] == "no-store"
+    unknown = client.get(f"/v1/ai-models/offers/{uuid4()}", headers=guest)
+    assert unknown.status_code == 404 and unknown.json() == missing.json()
+    assert client.get(path + "/buyer", headers=guest).status_code in (401, 403)
+    assert client.post(f"{ROOT}/{key}/checks", headers=owner,
+                       json={"confirm_provider_call": True, "publish_on_success": True}).status_code == 200
+    assert client.get(path, headers=guest).status_code == 404  # no consent yet
+    assert client.post(f"{ROOT}/{key}/budget", headers=owner, json={"calls": 3}).status_code == 200
+    before = next(row for row in client.get(ROOT, headers=owner).json() if row["id"] == key)
+    public = client.get(path, headers=guest)
+    assert public.status_code == 200 and public.headers["cache-control"] == "no-store"
+    assert public.json() == catalog(client)[key]
+    assert public.json()["paid_available"] is True and public.json()["check_fresh"] is True
+    assert SECRET not in public.text and connection["connection_id"] not in public.text
+    assert "Private account label" not in public.text
+    checked = client.get(path + "/buyer", headers=buyer)
+    assert checked.status_code == 200 and checked.headers["cache-control"] == "private, no-store"
+    assert checked.json() == public.json()
+    own = client.get(path + "/buyer", headers=owner)
+    assert own.status_code == 404 and own.json() == missing.json()
+    assert own.headers["cache-control"] == "private, no-store"
+    assert calls == ["test-model"]
+    assert next(row for row in client.get(ROOT, headers=owner).json() if row["id"] == key) == before
+    with monkeypatch.context() as patch:
+        stamp = providers.now() + timedelta(days=2)
+        patch.setattr(providers, "now", lambda: stamp)
+        assert client.get(path, headers=guest).status_code == 404
+        assert client.get(path + "/buyer", headers=buyer).status_code == 404
+    with monkeypatch.context() as patch:
+        patch.setattr(get_settings(), "ff_ai_paid_calls", False)
+        assert client.get(path, headers=guest).status_code == 404
+    assert client.post(f"{ROOT}/{key}/consent", headers=owner, json={"allow_one_call": False}).status_code == 200
+    assert client.get(path, headers=guest).status_code == 404
+    assert client.get(path + "/buyer", headers=buyer).status_code == 404
+    assert calls == ["test-model"]
 
 
 def test_saved_quote(client, offer, monkeypatch):
