@@ -6,7 +6,7 @@ test("prepare, download, review and view a Robinhood listing",async({page})=>{
   const price={amount:"100",currency:"ACP"};
   const owner={id,email:"owner@example.org",display_name:"Owner"};
   const run={id,workflow_slug:slug,title:"Listing",owner_user_id:id,status:"completed",price,payment_currency:"ACP",
-    inputs:{},preview:{},result:null,created_at:new Date().toISOString(),receipt:{workflow_slug:slug,status:"completed",quoted_price:price,proof:{},receipt_items:[]}};
+    inputs:{},preview:{},unlock_full_result:true,result:null,created_at:new Date().toISOString(),receipt:{workflow_slug:slug,status:"completed",quoted_price:price,proof:{},receipt_items:[]}};
   let packet:Record<string,unknown>={},status="",contact="";
   await page.addInitScript(()=>localStorage.setItem("ancap_cookie_consent_v1",JSON.stringify({necessary:true})));
   await page.route("**/v1/**",async route=>{
@@ -14,6 +14,10 @@ test("prepare, download, review and view a Robinhood listing",async({page})=>{
     let body:unknown=null;
     if(path.endsWith("/users/me"))body=owner;
     if(path.endsWith("/runs/"+id))body=run;
+    if(path.endsWith("/receipt-trail"))body={workflow_run_id:id,settlement_intent:null,chain_receipts:[]};
+    if(path.endsWith("/proof-bundle"))body={workflow_run_id:id,run,bundle_version:"1",generated_at:run.created_at,proof_hash:"a".repeat(64),
+      receipt_items:[],payment_confirmation:null,execution:{},settlement_intent:null,chain_receipts:[],status_timeline:[],
+      summary:{payment_confirmed:false,chain_receipt_count:0,finalized_receipt_count:0,failed_receipt_count:0,submitted_receipt_count:0}};
     if(path.includes("/robinhood/")){
       if(req.method()==="PUT"){
         const {contact:privateContact,...fields}=req.postDataJSON();contact=privateContact;packet={...fields,metadata:{symbol:"RHT"},missing:[]};status="verified";
