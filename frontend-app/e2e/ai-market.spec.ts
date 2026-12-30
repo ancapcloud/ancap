@@ -1838,6 +1838,115 @@ test("seller readiness explains listing visibility without contacting providers"
   expect(writes).toEqual([]);
 });
 
+test("shared model link loads only the exact public offer and preserves login destination",async({page})=>{
+  const id="b21354ec-667f-418c-92b8-d2b627cbc446",other="b21354ec-667f-418c-92b8-d2b627cbc447";
+  const exact={...offer,id,model:"Off-page model",runtime:"hosted",paid_available:true,check_fresh:true};
+  let reply:unknown=exact,status=200;
+  const reads:string[]=[],writes:string[]=[];
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET")writes.push(path);
+    if(path.endsWith("/users/me"))return route.fulfill({status:401,json:{}});
+    if(path.includes("/ai-models")){
+      reads.push(path);
+      if(path.endsWith("/offers/"+id))return route.fulfill({status,json:reply});
+    }
+    return route.fulfill({json:[]});
+  });
+  const href="/ai/models/offer/"+id;
+  await page.goto(href);
+  await expect(page.getByRole("heading",{name:"Off-page model",exact:true})).toBeVisible();
+  await expect(page.getByRole("link",{name:"Sign in to order",exact:true})).toHaveAttribute("href","/login?next="+encodeURIComponent(href));
+  expect(reads).toHaveLength(1);
+  expect(reads[0]).toMatch(new RegExp("/v1/ai-models/offers/"+id+"$"));
+  reply={...exact,id:other,model:"Wrong model"};
+  await page.getByRole("button",{name:"Check current offer",exact:true}).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("This exact offer is unavailable");
+  await expect(page.getByRole("heading",{name:"Off-page model",exact:true})).toHaveCount(0);
+  await expect(page.getByText("Wrong model",{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("link",{name:"Sign in to order",exact:true})).toHaveCount(0);
+  status=404;reply={detail:"Model offer unavailable"};
+  await page.getByRole("button",{name:"Check current offer",exact:true}).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("This exact offer is unavailable");
+  const count=reads.length;
+  await page.goto("/ai/models/offer/not-a-uuid");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Invalid offer link.");
+  expect(reads.length).toBe(count);
+  expect(writes).toEqual([]);
+});
+
+test("shared model requires matching current buyer terms and explicit Public consent",async({page})=>{
+  const id="b21354ec-667f-418c-92b8-d2b627cbc446";
+  const exact={...offer,id,model:"Shared model",runtime:"hosted",paid_available:true,check_fresh:true};
+  let buyer:unknown={detail:"Model offer unavailable"},status=404;
+  const writes:string[]=[];
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET")writes.push(path);
+    if(path.endsWith("/users/me"))return route.fulfill({json:{id:"buyer",email:"buyer@example.test"}});
+    if(path.endsWith("/offers/"+id+"/buyer"))return route.fulfill({status,json:buyer});
+    if(path.endsWith("/offers/"+id))return route.fulfill({json:exact});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/ai/models/offer/"+id);
+  await expect(page.getByRole("heading",{name:"Shared model",exact:true})).toBeVisible();
+  await expect(page.getByText("Ordering is not available for this account, or the terms changed. Refresh to check again.",{exact:true})).toBeVisible();
+  await expect(page.getByText("Ask this model",{exact:true})).toHaveCount(0);
+  status=200;buyer={...exact,price_eur:"0.15"};
+  await page.getByRole("button",{name:"Check current offer",exact:true}).click();
+  await expect(page.getByText("Ordering is not available for this account, or the terms changed. Refresh to check again.",{exact:true})).toBeVisible();
+  await expect(page.getByText("Ask this model",{exact:true})).toHaveCount(0);
+  buyer=exact;
+  await page.getByRole("button",{name:"Check current offer",exact:true}).click();
+  await page.getByText("Ask this model",{exact:true}).click();
+  await page.getByLabel("Your question").fill("Test prompt");
+  await expect(page.getByRole("button",{name:"Reserve 13.00 ACP",exact:true})).toBeDisabled();
+  await page.locator("article").getByLabel(/Send this text/).check();
+  await expect(page.getByRole("button",{name:"Reserve 13.00 ACP",exact:true})).toBeEnabled();
+  await page.getByLabel("Data handling for marketplace orders").selectOption("private");
+  await expect(page.getByText("Ask this model",{exact:true})).toHaveCount(0);
+  await page.getByLabel("Data handling for marketplace orders").selectOption("public");
+  await page.getByText("Ask this model",{exact:true}).click();
+  await expect(page.getByLabel("Your question")).toHaveValue("");
+  await expect(page.getByRole("button",{name:"Reserve 13.00 ACP",exact:true})).toBeDisabled();
+  expect(writes).toEqual([]);
+});
+
+test("seller share link is available only after exact public verification",async({page})=>{
+  const id="b21354ec-667f-418c-92b8-d2b627cbc446",connection="b21354ec-667f-418c-92b8-d2b627cbc447";
+  const exact={...offer,id,model:"My listed model",runtime:"hosted",paid_available:true,check_fresh:true};
+  let status=404,reply:unknown={detail:"Model offer unavailable"};
+  let checked=0;
+  const writes:string[]=[];
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET")writes.push(path);
+    if(path.endsWith("/users/me"))return route.fulfill({json:{id:"owner",email:"seller@example.test"}});
+    if(path.endsWith("/workflow-ops"))return route.fulfill({json:{user_id:"owner",connections:[{id:connection,name:"Private hosted",kind:"anthropic",credential_stored:true}]}});
+    if(path.endsWith("/ai-providers"))return route.fulfill({json:[{...exact,status:"published",connection_id:connection,
+      paid_enabled:true,connection_model_matches:true,paid_consent_at:"2026-12-01T10:00:00Z",calls_left:2}]});
+    if(path.endsWith("/offers/"+id)){checked++;return route.fulfill({status,json:reply});}
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/ai/models");
+  const seller=page.locator("#offers");
+  const button=seller.getByRole("button",{name:"Get public offer link",exact:true});
+  await expect(button).toBeVisible();
+  expect(checked).toBe(0);
+  await button.click();
+  await expect(seller.getByText("This exact offer is unavailable.",{exact:false})).toBeVisible();
+  await expect(seller.getByRole("link",{name:"Open public offer",exact:true})).toHaveCount(0);
+  status=200;reply=exact;
+  await button.click();
+  await expect(seller.getByRole("link",{name:"Open public offer",exact:true})).toHaveAttribute("href","/ai/models/offer/"+id);
+  await expect(seller.getByRole("textbox",{name:"Open public offer",exact:true})).toHaveValue(new URL("/ai/models/offer/"+id,page.url()).href);
+  await seller.getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect(button).toBeVisible();
+  await expect(seller.getByRole("link",{name:"Open public offer",exact:true})).toHaveCount(0);
+  expect(checked).toBe(2);
+  expect(writes).toEqual([]);
+});
+
 test("comparison team uses fresh exact public offers from different catalogue pages", async ({page})=>{
   const selectedIds:string[]=[];
   let reads=0, writes=0, partial=false;

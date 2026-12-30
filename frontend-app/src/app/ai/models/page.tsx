@@ -1,5 +1,9 @@
 "use client";
 
+import { ShareOffer } from "./ShareOffer";
+import { sellerAvailability } from "./sellerAvailability";
+import { offerHref } from "./sharedOffer";
+import { sharedOfferCopy } from "./sharedOfferCopy";
 import { SellerAvailabilityPanel } from "./SellerReadinessPanel";
 import { GuestCompute, MarketBanner, SellerGuide } from "./MarketGuide";
 import { formatAcp } from "./formatAcp";
@@ -261,6 +265,7 @@ function Seller({ refreshCatalog, onOwned, owner, recoveryRef }: { refreshCatalo
           <div className="break-all font-semibold">{row.model} · €{row.price_eur}</div>
           <div className={muted}>{connections.find(x => x.id === row.connection_id)?.name} · {c[row.status]}</div>
           <SellerAvailabilityPanel row={row} receivedAt={snapshotCurrent && snapshot ? snapshot.receivedAt : null} />
+          {snapshotCurrent && sellerAvailability(row)==="ready" && <ShareOffer key={row.id+":"+snapshot?.receivedAt} id={row.id}/>}
           {row.status !== "published" && <button className={button} disabled={!canAuthorize} onClick={() => check(false)}>{c.privateCheck}</button>}
           <button className={primary} disabled={!canAuthorize} onClick={() => check(true)}>{c.publish}</button>
           {row.daily_limit && <div className="flex flex-wrap items-center gap-3">
@@ -429,6 +434,7 @@ export default function AIModels() {
                       const selectedAt = new Date().toISOString();
                       setSelectedOffers(items => toggleOfferSnapshot(items, row, selectedAt));
                     }}>{inComparison ? compareText.remove : compareText.add}</button>
+                  {orderable && row.check_fresh===true && offerHref(row.id) && <Link className={button+" mt-3 inline-block"} href={offerHref(row.id)!}>{sharedOfferCopy[lang].open}</Link>}
                   {allowExternal && !user && orderable && <Link className={primary + " mt-4 inline-block"} href="/login?next=%2Fai%2Fmodels%23catalog">{c.loginOrder}</Link>}
                   {user && owned.includes(row.id) && <p className={muted + " mt-4"}>{c.ownOffer}</p>}
                   {user && !owned.includes(row.id) && !orderable && <p className={muted + " mt-4"}>{stale ? c.checkExpired : c.notOpen}</p>}
