@@ -6,6 +6,7 @@ import { useState } from "react";
 import { solutionPortfolio, portfolioByLang, workflowArea } from "@/lib/solutionPortfolio";
 import { positioningByLang } from "@/locales/positioning";
 import { aiMarket } from "@/locales/aiMarket";
+import { hubGuide } from "../hubGuide";
 import { Navigation } from "@/components/Navigation";
 import { useLanguage } from "@/components/LanguageProvider";
 import { catalogPriceLabel, type WorkflowBundle, type WorkflowTemplate } from "@/lib/workflowStore";
@@ -90,6 +91,7 @@ export function WorkflowsCatalog({
                 <Link href="/ai" className={w.quiet}>ANCAP AI</Link>
                 <Link href="/ai/studio" className={w.quiet}>{t("positioning.studio")}</Link>
                 <Link href="/ai/models" className={w.quiet}>{aiMarket[lang].title}</Link>
+                <Link href="/ai/reports" className={w.quiet}>{hubGuide[lang].reports}</Link>
                 <Link href="/pricing" className={w.quiet}>{t("workflowsPage.pricing")}</Link>
                 <Link href="/sample-reports/token-risk-report-pro" className={w.quiet}>{t("workflowsPage.sampleReport")}</Link>
                 <a href="/api/docs" className={w.quiet}>{t("workflowsPage.apiDocs")}</a>

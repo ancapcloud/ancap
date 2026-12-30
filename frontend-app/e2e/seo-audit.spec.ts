@@ -100,3 +100,31 @@ test("route dictionaries render real legal and AETERNA text in the initial respo
     expect(await res.text()).not.toContain(">" + prefix + ".");
   }
 });
+
+test("business report landing is discoverable while recovery URLs remain private", async ({request})=>{
+  const headers={"User-Agent":"SEO audit HTML checker","Accept-Language":"en","Cookie":"ancap-lang=en"};
+  const landing=await request.get("/ai/reports",{headers});
+  expect(landing.status()).toBe(200);
+  const html=await landing.text(), head=html.split("</head>")[0];
+  expect(head).toContain("<title>AI checkout reviews and sales lead assessments | ANCAP</title>");
+  expect(head).toContain('rel="canonical" href="https://ancap.cloud/ai/reports"');
+  expect(head).not.toContain('content="noindex');
+  expect(html).toContain("Checkout quality review");
+  expect(html).toContain("Sales lead assessment");
+  expect(html).toContain("ANCAP does not search for contacts or send emails");
+  const workflows=await request.get("/ai/workflows",{headers});
+  expect(await workflows.text()).toContain('href="/ai/reports"');
+  const xml=await (await request.get("/sitemap.xml")).text();
+  expect(xml).toContain("<loc>https://ancap.cloud/ai/reports</loc>");
+  expect(xml).not.toContain("https://ancap.cloud/ai/reports/");
+  expect(xml).not.toContain("https://ancap.cloud/ai/reports?");
+  const id="b21354ec-667f-418c-92b8-d2b627cbc446";
+  for(const path of ["/ai/reports?run="+id,"/ai/reports?run=","/ai/reports/history"]){
+    const res=await request.get(path,{headers});
+    expect(res.status()).toBe(200);
+    const privateHead=(await res.text()).split("</head>")[0];
+    expect(privateHead,path).toContain('<meta name="robots" content="noindex, follow"');
+    expect(privateHead,path).not.toContain(id);
+    expect(privateHead,path).not.toContain('rel="canonical"');
+  }
+});
