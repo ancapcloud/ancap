@@ -4,7 +4,8 @@ import { SellerAvailabilityPanel } from "./SellerReadinessPanel";
 import { GuestCompute, MarketBanner, SellerGuide } from "./MarketGuide";
 import { formatAcp } from "./formatAcp";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
+import { recoverySnapshotValid, savedConnectionId, savedPrivateOffer, type SellerRecovery } from "./sellerOnboarding";
 import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
 import { Navigation } from "@/components/Navigation";
@@ -60,18 +61,37 @@ const muted = "text-sm leading-6 text-[var(--text-muted)]";
 const field = "mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3";
 const size = 12;
 
-function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwned: (ids: string[]) => void }) {
+function Seller({ refreshCatalog, onOwned, owner, recoveryRef }: { refreshCatalog: () => void; onOwned: (ids: string[]) => void; owner: string; recoveryRef: MutableRefObject<SellerRecovery | null> }) {
   const { lang } = useLanguage();
   const w = workflowText[lang];
   const c = aiMarket[lang];
   const [connections, setConnections] = useState<Connection[]>([]);
   const [offers, setOffers] = useState<Listing[]>([]);
   const [revision, refresh] = useState(0);
-  const [snapshot, setSnapshot] = useState<{ revision: number; receivedAt: number } | null>(null);
+  const [snapshot, setSnapshot] = useState<{ revision: number; receivedAt: number; recoveryValid: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [provider, setProvider] = useState<(typeof HOSTED)[number]>("anthropic");
+
+  const [recovery, setRecovery] = useState<SellerRecovery | null>(
+    () => recoveryRef.current?.owner === owner ? recoveryRef.current : null);
+  const submitting = useRef(false);
+  const active = useRef(false);
+  const submission = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; submission.current?.abort(); };
+  }, []);
+  function remember(connectionId: string | null) {
+    const next = { owner, connectionId };
+    recoveryRef.current = next;
+    setRecovery(next);
+  }
+  function forget() {
+    if (recoveryRef.current?.owner === owner) recoveryRef.current = null;
+    setRecovery(null);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -81,20 +101,28 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
     Promise.all([apiFetch("/ai-providers", options), apiFetch("/workflow-ops", options)])
       .then(([list, workspace]) => {
         if (controller.signal.aborted) return;
+        const recoveryValid = recoverySnapshotValid(workspace, list, owner);
+        if (!Array.isArray(list) || !Array.isArray(workspace?.connections) ||
+            (workspace.user_id !== undefined && workspace.user_id !== owner) ||
+            (recoveryRef.current?.owner === owner && !recoveryValid)) throw new Error("Unconfirmed seller snapshot");
+        const hostedConnections = workspace.connections.filter((item: Connection) =>
+          HOSTED.includes(item.kind as (typeof HOSTED)[number]) && item.credential_stored);
+        const ownedIds = list.map((item: Listing) => item.id);
         setOffers(list);
-        setSnapshot({ revision, receivedAt: Date.now() });
-        onOwned(list.map((item: Listing) => item.id));
-        setConnections(workspace.connections.filter((item: Connection) =>
-          HOSTED.includes(item.kind as (typeof HOSTED)[number]) && item.credential_stored));
+        setSnapshot({ revision, receivedAt: Date.now(), recoveryValid });
+        onOwned(ownedIds);
+        setConnections(hostedConnections);
       })
       .catch(() => { if (!controller.signal.aborted) setError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [revision, onOwned]);
+  }, [revision, onOwned, owner, recoveryRef]);
 
   const snapshotCurrent = !loading && !busy && !error && snapshot?.revision === revision;
   async function mutate(path: string, body?: { [key: string]: unknown }) {
-    if (busy || loading) return;
+    if (busy || loading || submitting.current) return;
+    if (path === "" && (!snapshotCurrent || (recovery && !snapshot?.recoveryValid) ||
+      !connections.some(row => row.id === body?.connection_id && !offers.some(offer => offer.connection_id === row.id)))) return;
     // A previous or mismatched snapshot cannot authorize a new provider check
     // or positive call budget. Explicit revoke/stop remains available.
     const positive = path.endsWith("/checks") ||
@@ -102,6 +130,7 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
       (path.endsWith("/consent") && body?.allow_one_call !== false);
     if (positive && (!snapshotCurrent || !offers.some(row =>
       path.startsWith("/" + row.id + "/") && row.connection_model_matches === true))) return;
+    submitting.current = true;
     setBusy(true);
     setError(false);
     try {
@@ -113,43 +142,69 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
     } catch {
       setError(true);
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
 
   async function saveAndList(event: { preventDefault: () => void; currentTarget: HTMLFormElement }) {
     event.preventDefault();
-    if (busy || loading) return;
+    if (!snapshotCurrent || !snapshot?.recoveryValid || recoveryRef.current?.owner === owner || submitting.current) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const name = String(data.get("name") || "").trim();
     const kind = String(data.get("kind") || "anthropic");
     const hosted = HOSTED.includes(kind as (typeof HOSTED)[number]) ? kind as (typeof HOSTED)[number] : "anthropic";
     const model = String(data.get("model") || "").trim() || DEFAULT_MODELS[hosted];
-    const secret = String(data.get("secret") || "");
     const price = String(data.get("price") || "");
+    const secretInput = form.elements.namedItem("secret") as HTMLInputElement;
+    const controller = new AbortController();
+    submission.current = controller;
+    submitting.current = true;
+    remember(null);
+    setSnapshot(null);
     setBusy(true);
     setError(false);
+    const timeout = window.setTimeout(() => controller.abort(), 45_000);
     try {
-      const connection = await apiFetch("/workflow-ops/connections", {
-        method: "POST",
-        body: JSON.stringify({ name, kind: hosted, secret, config: { model }, allow_delivery: false }),
+      // Keep the secret-bearing body in this synchronous dispatch only.
+      // Clear the DOM and FormData before the first network request.
+      const connectionRequest = (() => {
+        const body = JSON.stringify({ name, kind: hosted, secret: String(data.get("secret") || ""), config: { model }, allow_delivery: false });
+        secretInput.value = "";
+        data.delete("secret");
+        return apiFetch("/workflow-ops/connections", {
+          method: "POST", body, signal: controller.signal,
+        });
+      })();
+      const connection = await connectionRequest;
+      if (!active.current || controller.signal.aborted) return;
+      const id = savedConnectionId(connection, hosted, model, name);
+      if (!id || connections.some(row => row.id === id)) throw new Error("Unconfirmed connection");
+      remember(id);
+      const offer = await apiFetch("/ai-providers", {
+        method: "POST", body: JSON.stringify({ connection_id: id, price_eur: price }), signal: controller.signal,
       });
-      await apiFetch("/ai-providers", {
-        method: "POST",
-        body: JSON.stringify({ connection_id: connection.id, price_eur: price }),
-      });
+      if (!active.current || controller.signal.aborted) return;
+      if (!savedPrivateOffer(offer, id, model)) throw new Error("Unconfirmed private offer");
+      forget();
       form.reset();
       refresh(n => n + 1);
       refreshCatalog();
     } catch {
-      setError(true);
+      if (active.current) setError(true);
     } finally {
-      setBusy(false);
+      window.clearTimeout(timeout);
+      if (submission.current === controller) submission.current = null;
+      submitting.current = false;
+      if (active.current) setBusy(false);
     }
   }
 
   const available = connections.filter(item => !offers.some(row => row.connection_id === item.id));
+  const recoveryReady = snapshotCurrent && snapshot?.recoveryValid === true;
+  const recoveryListed = recoveryReady && recovery?.connectionId && offers.some(row => row.connection_id === recovery.connectionId);
+  const recoverySaved = recoveryReady && recovery?.connectionId && available.some(row => row.id === recovery.connectionId);
   return <section className={card} id="offers">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-xl font-semibold">{c.mine}</h2>
@@ -159,34 +214,40 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
     <a className="font-semibold underline underline-offset-4" href="#offers">+ {c.connect}</a>
     {error && <p role="alert" className="mt-4">{c.error}</p>}
     {(loading || busy) && <p role="status">{c.loading}</p>}
+    {recovery && !busy && <div role="status" className="mt-4 grid gap-2 rounded-xl border border-[var(--border)] p-3 text-sm">
+      <p>{!recoveryReady ? c.recoveryRefresh : recoveryListed ? c.recoveryListed : recoverySaved ? c.recoverySaved : c.recoveryUnknown}</p>
+      {recoveryReady && <button className={button} type="button" onClick={forget}>{c.recoveryNew}</button>}
+    </div>}
     <form className="mt-5 grid gap-3" onSubmit={event => void saveAndList(event)}>
-      <label>{c.connectionName}<input name="name" required maxLength={120} className={field} autoComplete="off" /></label>
-      <label>{c.provider}
-        <select name="kind" aria-label={c.provider} className={field} value={provider} onChange={event => setProvider(event.target.value as (typeof HOSTED)[number])}>
-          <option value="anthropic">Anthropic</option>
-          <option value="openai">OpenAI</option>
-          <option value="perplexity">Perplexity</option>
-        </select>
-      </label>
-      <label>{c.modelName}<input key={provider} name="model" defaultValue={DEFAULT_MODELS[provider]} required maxLength={100} className={field} /></label>
-      <label>{provider === "openai" ? c.openaiKey : provider === "perplexity" ? c.perplexityKey : c.providerKey}<input name="secret" type="password" required maxLength={8192} className={field} autoComplete="off" /></label>
-      <label>{c.price}<input name="price" type="number" step="0.01" min="0.01" max="9999999999.99" required className={field} placeholder="0.10" /></label>
-      <button disabled={busy || loading} className={primary}>{c.saveAndList}</button>
+      <fieldset disabled={busy || loading || !!recovery} className="grid gap-3 min-w-0">
+        <label>{c.connectionName}<input name="name" required maxLength={120} className={field} autoComplete="off" /></label>
+        <label>{c.provider}
+          <select name="kind" aria-label={c.provider} className={field} value={provider} onChange={event => setProvider(event.target.value as (typeof HOSTED)[number])}>
+            <option value="anthropic">Anthropic</option>
+            <option value="openai">OpenAI</option>
+            <option value="perplexity">Perplexity</option>
+          </select>
+        </label>
+        <label>{c.modelName}<input key={provider} name="model" defaultValue={DEFAULT_MODELS[provider]} required maxLength={100} className={field} /></label>
+        <label>{provider === "openai" ? c.openaiKey : provider === "perplexity" ? c.perplexityKey : c.providerKey}<input name="secret" type="password" required maxLength={8192} className={field} autoComplete="off" /></label>
+        <label>{c.price}<input name="price" type="number" step="0.01" min="0.01" max="9999999999.99" required className={field} placeholder="0.10" /></label>
+        <button disabled={!snapshotCurrent || !snapshot?.recoveryValid || !!recovery} className={primary}>{c.saveAndList}</button>
+      </fieldset>
     </form>
     <Link className={muted + " mt-3 inline-block underline"} href="/ai/studio?connect=anthropic">{c.studioOptional}</Link>
-    {available.length > 0 && <form className="mt-5 grid gap-3" onSubmit={event => {
+    {available.length > 0 && (!recovery || recoveryReady) && <form className="mt-5 grid gap-3" onSubmit={event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       void mutate("", { connection_id: data.get("connection"), price_eur: data.get("price") });
     }}>
       <label>{c.connection}
-        <select name="connection" className={field} required defaultValue="">
+        <select key={recoverySaved ? recovery?.connectionId : ""} name="connection" className={field} required defaultValue={recoverySaved ? recovery?.connectionId ?? "" : ""}>
           <option value="" disabled>{c.choose}</option>
           {available.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </label>
       <label>{c.price}<input name="price" type="number" step="0.01" min="0.01" max="9999999999.99" required className={field} placeholder="0.10" /></label>
-      <button disabled={busy || loading} className={primary}>{c.add}</button>
+      <button disabled={!snapshotCurrent || (!!recovery && !recoveryReady)} className={primary}>{c.add}</button>
     </form>}
     {offers.length > 0 && <p className={muted + " mt-5"}>{c.warning}</p>}
     <div aria-live="polite">
@@ -236,6 +297,10 @@ export default function AIModels() {
   const { lang } = useLanguage();
   const c = aiMarket[lang];
   const { user, isLoading } = useAuth();
+  const recoveryRef = useRef<SellerRecovery | null>(null);
+  useLayoutEffect(() => {
+    if (recoveryRef.current && recoveryRef.current.owner !== user?.id) recoveryRef.current = null;
+  }, [user?.id]);
   const [scope, setScope] = useState<DataScope>("public");
   const scopeText = useScopeText();
   const allowExternal = scope === "public";
@@ -383,7 +448,7 @@ export default function AIModels() {
           <AcceptanceRehearsal key={"rehearsal:" + (user?.id || "guest")} />
           <AcceptanceReport key={"acceptance:" + (user?.id || "guest")} />
         </section>
-        {allowExternal && (user ? <Seller key={user.id} onOwned={setOwned} refreshCatalog={() => { setOffset(0); refresh(n => n + 1); }} /> :
+        {allowExternal && (user ? <Seller key={user.id} owner={user.id} recoveryRef={recoveryRef} onOwned={setOwned} refreshCatalog={() => { setOffset(0); refresh(n => n + 1); }} /> :
           !isLoading && <div className="grid gap-3">
             <Link className={primary} href="/login?next=%2Fai%2Fmodels%23catalog">{c.loginOrder}</Link>
             <Link className={button} href="/login?next=%2Fai%2Fmodels">{c.login}</Link>

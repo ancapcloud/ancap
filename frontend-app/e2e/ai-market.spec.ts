@@ -1135,6 +1135,12 @@ test("computer connection is shown before the seller key form", async ({ page })
 
 test("seller saves an Anthropic key on the marketplace", async ({ page }) => {
   let listed = false;
+  const connectionId = "11111111-1111-4111-8111-111111111111";
+  const listingId = "22222222-2222-4222-8222-222222222222";
+  const connection = { id: connectionId, name: "Shop key", kind: "anthropic",
+    credential_stored: true, config: { model: "claude-sonnet-4-6" }, allow_delivery: false };
+  const listing = { ...offer, id: listingId, connection_id: connectionId,
+    model: "claude-sonnet-4-6", status: "pending", connection_model_matches: true };
   await page.route("**/v1/**", route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -1146,16 +1152,16 @@ test("seller saves an Anthropic key on the marketplace", async ({ page }) => {
         name: "Shop key", kind: "anthropic", secret: "seller-secret",
         config: { model: "claude-sonnet-4-6" }, allow_delivery: false,
       });
-      return route.fulfill({ status: 201, json: { id: "connection", name: "Shop key", kind: "anthropic", credential_stored: true } });
+      return route.fulfill({ status: 201, json: connection });
     }
-    if (path.endsWith("/workflow-ops")) return ok({ connections: listed ? [{ id: "connection", name: "Shop key", kind: "anthropic", credential_stored: true }] : [] });
+    if (path.endsWith("/workflow-ops")) return ok({ user_id: "owner", connections: listed ? [connection] : [] });
     if (path.endsWith("/ai-models")) return ok([]);
     if (path.endsWith("/ai-providers") && request.method() === "POST") {
-      expect(request.postDataJSON()).toEqual({ connection_id: "connection", price_eur: "0.13" });
+      expect(request.postDataJSON()).toEqual({ connection_id: connectionId, price_eur: "0.13" });
       listed = true;
-      return route.fulfill({ status: 201, json: { id: "listing" } });
+      return route.fulfill({ status: 201, json: listing });
     }
-    if (path.endsWith("/ai-providers")) return ok(listed ? [{ ...offer, connection_id: "connection", status: "pending",connection_model_matches:true }] : []);
+    if (path.endsWith("/ai-providers")) return ok(listed ? [listing] : []);
     return ok([]);
   });
   await page.goto("/ai/models");
@@ -1165,6 +1171,105 @@ test("seller saves an Anthropic key on the marketplace", async ({ page }) => {
   await page.getByRole("button", { name: "Save key and create private offer" }).click();
   await expect(page.getByText(/Shop key · Pending check/)).toBeVisible();
 });
+
+
+for (const outcome of ["listed", "saved", "unknown", "scope"] as const) {
+  test("seller onboarding recovers without repeating credential save: " + outcome, async ({ page }) => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const listingId = "22222222-2222-4222-8222-222222222222";
+    const connection = { id, name: "Recovery connection", kind: "anthropic",
+      credential_stored: true, config: { model: "claude-sonnet-4-6" }, allow_delivery: false };
+    const listing = { ...offer, id: listingId, connection_id: id,
+      model: "claude-sonnet-4-6", status: "pending", connection_model_matches: true };
+    let connectionPosts = 0, listingPosts = 0, providerCalls = 0;
+    let stored = false, listed = false, foreign = false;
+    let releaseFirst: () => void = () => {};
+    const first = new Promise<void>(resolve => { releaseFirst = resolve; });
+    await page.route("**/v1/**", async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const ok = (json: unknown) => route.fulfill({ json });
+      if (path.endsWith("/users/me")) return ok({ id: "owner", display_name: "Seller", email: "seller@example.test" });
+      if (path.endsWith("/keys/account")) return ok(accountKey);
+      if (path.endsWith("/workflow-ops/connections") && request.method() === "POST") {
+        connectionPosts++; stored = true;
+        expect(request.postDataJSON().secret).toBe("synthetic-test-key");
+        if (outcome === "scope") await first;
+        if (outcome === "unknown") return ok({ id: "not-an-id", credential_stored: true });
+        return route.fulfill({ status: 201, json: connection }).catch(() => {});
+      }
+      if (path.endsWith("/workflow-ops")) return ok({ user_id: foreign ? "other-owner" : "owner", connections: stored ? [connection] : [] });
+      if (path.endsWith("/ai-models")) return ok([]);
+      if (path.endsWith("/ai-providers") && request.method() === "POST") {
+        listingPosts++;
+        expect(request.postDataJSON()).toEqual({ connection_id: id, price_eur: "0.13" });
+        if (listingPosts === 1 && (outcome === "listed" || outcome === "saved")) {
+          listed = outcome === "listed";
+          return route.abort("failed");
+        }
+        listed = true;
+        return route.fulfill({ status: 201, json: listing });
+      }
+      if (path.endsWith("/ai-providers")) return ok(listed ? [listing] : []);
+      if (path.includes("/ai-providers/") && request.method() === "POST") providerCalls++;
+      return ok([]);
+    });
+    await page.goto("/ai/models");
+    const save = page.getByRole("button", { name: "Save key and create private offer" });
+    const key = page.getByLabel("Anthropic API key");
+    const seller = page.locator("#offers");
+    await page.getByLabel("Connection name").fill("Recovery connection");
+    await key.fill("synthetic-test-key");
+    await page.locator("form").filter({ has: key }).getByLabel("EUR per request").fill("0.13");
+    await save.click();
+    await expect.poll(() => connectionPosts).toBe(1);
+    await expect(key).toHaveValue("");
+    await expect(save).toBeDisabled();
+    if (outcome === "scope") {
+      const scope = page.locator("#model-data-scope select");
+      await scope.selectOption("private");
+      await expect(seller).toHaveCount(0);
+      releaseFirst();
+      await scope.selectOption("public");
+      await expect(seller).toBeVisible();
+      await expect(seller.getByText(/previous save could not be matched/)).toBeVisible();
+      expect(listingPosts).toBe(0);
+    } else {
+      await expect(seller.getByText(/The save may have succeeded/)).toBeVisible();
+      expect(listingPosts).toBe(outcome === "unknown" ? 0 : 1);
+      foreign = true;
+      await seller.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect(seller.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+      await expect(seller.getByRole("button", { name: /start a new connection/ })).toHaveCount(0);
+      await expect(seller.getByLabel("Saved connection")).toHaveCount(0);
+      foreign = false;
+      await seller.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect(seller.getByRole("button", { name: /start a new connection/ })).toBeVisible();
+      if (outcome === "listed") {
+        await expect(seller.getByText(/already present/)).toBeVisible();
+        await expect(seller.getByLabel("Saved connection")).toHaveCount(0);
+      } else {
+        await expect(seller.getByText(outcome === "saved" ? /The connection is saved/ : /previous save could not be matched/)).toBeVisible();
+        const saved = seller.getByLabel("Saved connection");
+        await expect(saved).toHaveValue(outcome === "saved" ? id : "");
+        await saved.selectOption(id);
+        await expect(saved).toHaveValue(id);
+        const savedForm = seller.locator("form").filter({has:page.getByLabel("Saved connection")});
+        await expect(savedForm).toHaveCount(1);
+        await savedForm.getByLabel("EUR per request").fill("0.13");
+        await seller.getByRole("button", {name:"Create private offer", exact:true}).click();
+        await expect(seller.getByText(/Recovery connection · Pending check/)).toBeVisible();
+        expect(listingPosts).toBe(outcome === "saved" ? 2 : 1);
+      }
+    }
+    await expect(key).toHaveValue("");
+    await expect(save).toBeDisabled();
+    expect(connectionPosts).toBe(1);
+    expect(providerCalls).toBe(0);
+    const storage = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+    expect(storage).not.toContain("synthetic-test-key");
+  });
+}
 
 test("agency drafts fill two steps, clear stale approvals and never purchase on apply", async ({page}) => {
   let quotes = 0;
