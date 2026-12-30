@@ -58,7 +58,7 @@ export function ClientProviders({ children, initialLang }: { children: React.Rea
             <AncapChatProvider>
               <ServiceWorkerRegister />
               {children}
-              {pathname === "/feed" || pathname === "/dashboard" ? <FloatingNewsWidget /> : null}
+              {pathname === "/feed" ? <FloatingNewsWidget /> : null}
               {pathname === "/stardust" ? <FloatingEarthSupportWidget /> : null}
               <CookieConsent />
               <AncapChatDock />
