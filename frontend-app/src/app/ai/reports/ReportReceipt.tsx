@@ -47,6 +47,21 @@ export function ReportReceipt({run, ownerId, ru}: {run: unknown; ownerId: string
       "Готовый отчёт не выдан. Даже успешный ответ модели не означает, что отчёт прошёл проверку формата.",
       "No completed report was delivered. A successful model response alone does not establish that the report passed format checks."
     )}</p>}
+    {receipt.status === "failed" && <div role="status" className="grid gap-2 rounded-lg border border-[var(--border)] p-3">
+      <p className="font-semibold">{t("Причина сбоя", "Why the report failed")}</p>
+      <p>{receipt.failureReason === "report_result_invalid"
+        ? t("Модель ответила, но результат не прошёл обязательную проверку структуры отчёта. Отчёт не выдан.",
+            "The model responded, but the result failed the required report format checks. No report was delivered.")
+        : receipt.failureReason === "report_model_unavailable"
+          ? t("Не удалось получить пригодный ответ модели. Ответ по шаблону не заменяет платный отчёт.",
+              "No usable model response was available. A template fallback cannot replace a paid report.")
+          : t("Точная причина сбоя не подтверждена в записи заказа.", "The exact failure reason is not confirmed in this order record.")}</p>
+      <p>{receipt.payment === "refunded"
+        ? t("Возврат ACP записан в квитанции. Если хотите повторить попытку, создайте новый отчёт и отдельно подтвердите оплату.",
+            "The receipt records an ACP refund. If you choose to try again, create a new report and separately approve payment.")
+        : t("Возврат ACP не подтверждён этой квитанцией. Сначала загрузите статус заказа; если возврат всё ещё не указан, обратитесь в поддержку с номером заказа. Не оплачивайте повторно до уточнения.",
+            "This receipt does not confirm an ACP refund. Load the order status first; if a refund is still not recorded, contact support with the order ID. Do not pay again until clarified.")}</p>
+    </div>}
     <p>{t(
       "Хеши относятся к JSON-записям входных данных и результата (если он выдан), а не к распечатке или PDF. Они не подтверждают правильность выводов, независимую проверку или оплату вне ANCAP.",
       "Hashes refer to the input and result JSON records (when delivered), not a printout or PDF. They do not prove factual accuracy, independent verification or payment outside ANCAP."
