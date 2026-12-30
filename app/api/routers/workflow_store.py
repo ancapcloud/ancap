@@ -12,7 +12,7 @@ import hashlib
 import json
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import desc, select
 
@@ -60,8 +60,9 @@ from app.schemas import (
     WorkflowTemplatePublic,
     WorkflowTemplatesResponse,
 )
+from app.schemas.workflow_store import BusinessReportHistoryItem, BusinessReportHistoryResponse
 from app.services.ledger import append_event, balance_for_account, get_or_create_account, is_ledger_invariant_halted
-from app.services.agency_reports import REPORTS, complete_report, valid_evidence
+from app.services.agency_reports import REPORTS, business_report_history_query, complete_report, valid_evidence
 from app.services.llm import execute_paid_workflow_with_llm
 from app.services.mail import can_receive_system_email, send_email
 from app.services.notifications import create_notification
@@ -1539,6 +1540,24 @@ async def export_workflow_store_revenue_csv(
         headers={
             "Content-Disposition": f"attachment; filename=workflow-revenue-{since.strftime('%Y-%m-%d')}-to-{generated_at.strftime('%Y-%m-%d')}.csv"
         },
+    )
+
+
+@router.get("/business-report-history", response_model=BusinessReportHistoryResponse)
+async def list_business_report_history(
+    session: DbSession,
+    response: Response,
+    user_id: str | None = Depends(get_current_user_id),
+    limit: int = Query(50, ge=1, le=100),
+):
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    rows = (await session.execute(business_report_history_query(user_id, limit))).mappings().all()
+    response.headers["Cache-Control"] = "private, no-store"
+    return BusinessReportHistoryResponse(
+        owner_user_id=user_id,
+        items=[BusinessReportHistoryItem(**row) for row in rows[:limit]],
+        has_more=len(rows) > limit,
     )
 
 

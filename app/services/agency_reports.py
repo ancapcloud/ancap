@@ -1,4 +1,7 @@
 """One-off agency reports use the store's refundable model-only checkout."""
+from sqlalchemy import desc, select
+
+from app.db.models import WorkflowRunRecord
 from app.schemas import Money, WorkflowTemplatePublic
 
 REPORTS = {
@@ -48,3 +51,21 @@ def complete_report(slug: str, result: dict) -> bool:
             and isinstance(data, dict) and not result.get("degraded_run")
             and all(isinstance(data.get(key), str) and len(data[key].strip()) >= 12 for key in keys)
             and len({data[key].strip() for key in keys}) == len(keys))
+
+
+def business_report_history_query(user_id: str, limit: int):
+    """Filter before limiting, with a metadata-only projection."""
+    return (
+        select(
+            WorkflowRunRecord.id,
+            WorkflowRunRecord.workflow_slug,
+            WorkflowRunRecord.status,
+            WorkflowRunRecord.created_at,
+        )
+        .where(
+            WorkflowRunRecord.owner_user_id == user_id,
+            WorkflowRunRecord.workflow_slug.in_(tuple(REPORTS)),
+        )
+        .order_by(desc(WorkflowRunRecord.created_at), desc(WorkflowRunRecord.id))
+        .limit(limit + 1)
+    )

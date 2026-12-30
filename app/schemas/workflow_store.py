@@ -269,6 +269,19 @@ class WorkflowRevenueSummaryPublic(BaseModel):
     referral_commission_totals: list[WorkflowRevenueMoneyPublic] = Field(default_factory=list)
 
 
+class BusinessReportHistoryItem(BaseModel):
+    id: str
+    workflow_slug: Literal["agency-cart-review", "agency-lead-review"]
+    status: WorkflowRunStatus
+    created_at: datetime
+
+
+class BusinessReportHistoryResponse(BaseModel):
+    owner_user_id: str
+    items: list[BusinessReportHistoryItem]
+    has_more: bool
+
+
 class WorkflowRunsResponse(BaseModel):
     items: list[WorkflowRunPublic]
 

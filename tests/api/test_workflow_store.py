@@ -513,3 +513,46 @@ def test_agency_report_capture_and_reject_incomplete(client, monkeypatch):
         assert item["receipt"]["proof"]["payment_intent_status"] == ("captured" if expected == "completed" else "refunded")
         assert client.post(url + "/execute", headers=headers).status_code == 400
         assert _user_balance(client, user["id"], headers=headers) == before - 490
+
+
+def test_business_report_history_filters_before_limit_and_excludes_content(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "external_token_racp_only", True)
+    owner, headers = _register_user(client)
+    other, other_headers = _register_user(client)
+    path = "/v1/workflow-store/business-report-history"
+    assert client.get(path, headers={"Authorization": ""}).status_code == 401
+    assert client.get(path, headers=headers).json() == {
+        "owner_user_id": owner["id"], "items": [], "has_more": False,
+    }
+
+    def quote(slug, auth):
+        response = client.post("/v1/workflow-store/runs", headers=auth, json={
+            "workflow_slug": slug, "require_model_result": True,
+            "inputs": {"evidence": "Synthetic private observations for history test"},
+        })
+        assert response.status_code == 201, response.text
+        return response.json()["id"]
+
+    first = quote("agency-cart-review", headers)
+    second = quote("agency-lead-review", headers)
+    _create_workflow_run(client, headers=headers)
+    foreign = quote("agency-cart-review", other_headers)
+
+    response = client.get(path + "?limit=1", headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "private, no-store"
+    payload = response.json()
+    assert payload["owner_user_id"] == owner["id"]
+    assert payload["has_more"] is True
+    assert len(payload["items"]) == 1
+    assert payload["items"][0]["id"] == second
+    assert set(payload["items"][0]) == {"id", "workflow_slug", "status", "created_at"}
+    assert payload["items"][0]["status"] == "quoted"
+    all_own = client.get(path + "?limit=2", headers=headers).json()
+    assert [row["id"] for row in all_own["items"]] == [second, first]
+    assert all_own["has_more"] is False
+    theirs = client.get(path, headers=other_headers).json()
+    assert theirs["owner_user_id"] == other["id"]
+    assert [row["id"] for row in theirs["items"]] == [foreign]
+    assert client.get(path + "?limit=101", headers=headers).status_code == 422
+    assert client.get("/v1/workflow-store/runs/" + first, headers=other_headers).status_code == 404

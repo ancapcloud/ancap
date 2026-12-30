@@ -1377,3 +1377,68 @@ test("comparison team uses fresh exact public offers from different catalogue pa
   expect(reads).toBe(2);
   expect(writes).toBe(0);
 });
+
+test("business report history requires explicit load and opens existing order without writes", async ({page}) => {
+  const id = "b21354ec-667f-418c-92b8-d2b627cbc446";
+  const item = {id, workflow_slug:"agency-cart-review", status:"completed", created_at:"2026-12-30T01:00:00Z"};
+  let loads = 0, details = 0;
+  let mode = "empty";
+  const writes:string[] = [];
+  await page.route("**/v1/**", route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if(req.method() !== "GET") writes.push(path);
+    if(path.endsWith("/users/me")) return route.fulfill({json:{id:"buyer", email:"buyer@example.test"}});
+    if(path.endsWith("/business-report-history")) {
+      loads++;
+      if(mode === "error") return route.fulfill({status:503,json:{detail:"unavailable"}});
+      return route.fulfill({json:{owner_user_id:mode === "foreign" ? "other" : "buyer",items:mode === "empty" ? [] : [item],has_more:false}});
+    }
+    if(path.endsWith("/workflow-store/runs/"+id)) {
+      details++;
+      return route.fulfill({json:{...item,owner_user_id:"buyer",inputs:{evidence:"Synthetic example"},price:{amount:"490",currency:"ACP"},
+        receipt:{proof:{require_model_result:true,pricing_basis:{amount:"4.90",currency:"EUR"}}},result:{deliverable:{findings:"Existing synthetic report"}}}});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/ai/reports");
+  await page.getByRole("link",{name:"My business reports"}).click();
+  const load=page.getByRole("button",{name:"Load report history"});
+  await expect(load).toBeEnabled();
+  expect(loads).toBe(0);
+  await load.click();
+  await expect(page.getByText("No business report orders yet.")).toBeVisible();
+  mode="found";
+  await load.click();
+  const open=page.getByRole("link",{name:"Open order"});
+  await expect(open).toHaveAttribute("href","/ai/reports?run="+id);
+  mode="foreign";
+  await load.click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("History unavailable");
+  await expect(open).toHaveCount(0);
+  mode="error";
+  await load.click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("History unavailable");
+  await expect(open).toHaveCount(0);
+  mode="found";
+  await load.click();
+  await open.click();
+  await expect(page.getByRole("button",{name:"Load status"})).toBeEnabled();
+  expect(details).toBe(0);
+  await page.getByRole("button",{name:"Load status"}).click();
+  await expect(page.getByText("Existing synthetic report")).toBeVisible();
+  expect(details).toBe(1);
+  expect(writes).toEqual([]);
+});
+
+test("guest report history does not fetch report records", async ({page}) => {
+  const requests:string[] = [];
+  await page.route("**/v1/**", route => {
+    const req=route.request();
+    if(req.url().includes("/workflow-store/") || req.method() !== "GET") requests.push(req.url());
+    return route.fulfill({status:401,json:{detail:"Not authenticated"}});
+  });
+  await page.goto("/ai/reports/history");
+  await expect(page.getByRole("link",{name:"Sign in to view your history"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Load report history"})).toHaveCount(0);
+  expect(requests).toEqual([]);
+});

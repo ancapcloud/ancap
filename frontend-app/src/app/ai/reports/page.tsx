@@ -117,7 +117,8 @@ function Reports({ ru, member, ownerId, loading }: {ru:boolean; member:boolean; 
   return <main className="mx-auto max-w-3xl px-4 py-10">
     <Link href="/ai" className="text-sm text-emerald-400">← ANCAP AI</Link>
     <h1 className="mt-5 text-3xl font-semibold">{t("Отчёты для бизнеса","Business reports")}</h1>
-    <p className="mb-6 mt-2 text-[var(--text-muted)]">{terms}</p>
+    <p className="mb-4 mt-2 text-[var(--text-muted)]">{terms}</p>
+    {!busy && <Link className="mb-6 inline-block underline text-emerald-400" href="/ai/reports/history">{t("Мои бизнес-отчёты", "My business reports")}</Link>}
     <fieldset disabled={busy || loading} className="grid gap-5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
       {!run && !restore && <div className="grid grid-cols-2 gap-2">
         {(Object.keys(roles) as Role[]).map(id => <button key={id} className={secondary+" aria-pressed:border-emerald-400 aria-pressed:text-emerald-400"} aria-pressed={id===role}
