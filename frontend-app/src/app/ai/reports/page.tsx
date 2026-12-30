@@ -6,6 +6,7 @@ import { Navigation } from "@/components/Navigation";
 import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
 import { ApiError, apiFetch } from "@/lib/api";
+import { ReportExample } from "./ReportExample";
 
 const base = "/workflow-store/runs";
 const roles = {
@@ -126,6 +127,7 @@ function Reports({ ru, member, loading }: {ru:boolean; member:boolean; loading:b
         <p>{cart
           ? t("Вставьте наблюдения о корзине и размерах экрана. Получите разбор сбоев, рисков и план повторной проверки. Сайт не посещается.", "Paste checkout observations and screen sizes for findings, risks and retest steps. No site visit.")
           : t("Укажите профиль компании и заказы с источниками. Получите приоритеты, вопросы и черновик письма. Поиска и рассылки нет.", "Provide a company profile and sourced leads for ranking, questions and an unsent draft. No browsing or outreach.")}</p>
+        {!run && <ReportExample key={role} slug={role} ru={ru}/>}
         {!member ? <Link className={primary} href={"/login?next=" + encodeURIComponent(returnPath)}>{t("Войти для заказа","Sign in to order")}</Link> :
           !run ? <>
             <label>{t("Только публичные данные без секретов и личной информации","Public data only. No secrets or personal information")}

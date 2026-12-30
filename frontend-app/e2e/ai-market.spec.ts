@@ -1178,6 +1178,54 @@ for (const refund of [false, true]) test("business report confirms one reservati
   expect([reservations,executions]).toEqual([1,1]);
 });
 
+test("guest can inspect both fictional business reports without creating an order", async ({ page }) => {
+  const writes: string[] = [];
+  await page.route("**/v1/**", route => {
+    const req = route.request();
+    if (req.method() !== "GET") writes.push(req.url());
+    return route.fulfill({ status: 401, json: {detail: "Not authenticated"} });
+  });
+  await page.goto("/ai/reports");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", {name: "Sign in to order"})).toBeVisible();
+  await main.getByText("View free report example", {exact: true}).click();
+  await expect(main.getByText("Editorial example using fictional data.", {exact: false})).toBeVisible();
+  await expect(main.getByText("Example input", {exact: true})).toBeVisible();
+  await expect(main.getByText("Retest steps", {exact: true})).toBeVisible();
+  await expect(main.getByText("[T1] Mobile checkout handoff", {exact: false})).toBeVisible();
+  await main.getByRole("button", {name: "AI Sales", exact: true}).click();
+  await main.getByText("View free report example", {exact: true}).click();
+  await expect(main.getByText("Lead ranking", {exact: true})).toBeVisible();
+  await expect(main.getByText("[L1] First to qualify", {exact: false})).toBeVisible();
+  await expect(main.getByText("Unsent draft", {exact: true})).toBeVisible();
+  await expect(main.getByText("Retest steps", {exact: true})).toHaveCount(0);
+  await expect(main.getByRole("button", {name: /Review quote|Pay and run/})).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
+test("Russian business report preview preserves the buyer's own input without a quote", async ({ page }) => {
+  const writes: string[] = [];
+  await page.route("**/v1/**", route => {
+    const req = route.request();
+    if (req.method() !== "GET") writes.push(req.url());
+    return route.fulfill({json: new URL(req.url()).pathname.endsWith("/users/me")
+      ? {id: "buyer", email: "buyer@example.test"} : []});
+  });
+  await page.goto("/ai/reports");
+  const main = page.getByRole("main");
+  const input = main.getByLabel(/Только публичные данные/);
+  const own = "Мой собственный тест: кнопка открыла форму доставки.";
+  await input.fill(own);
+  await main.getByText("Бесплатный пример отчёта", {exact:true}).click();
+  await expect(main.getByText("Редакционный пример на вымышленных данных.", {exact:false})).toBeVisible();
+  await expect(main.getByText("Повторная проверка", {exact:true})).toBeVisible();
+  await expect(input).toHaveValue(own);
+  await main.getByText("Бесплатный пример отчёта", {exact:true}).click();
+  await expect(input).toHaveValue(own);
+  await expect(main.getByRole("button", {name: /Проверить цену без оплаты/})).toBeEnabled();
+  expect(writes).toEqual([]);
+});
+
 test("signed-out report recovery preserves the run ID across sign-in", async ({ page }) => {
   const id = "b21354ec-667f-418c-92b8-d2b627cbc446";
   await page.route("**/v1/**", route => route.fulfill({ status:401, json:{ detail:"Not authenticated" } }));
