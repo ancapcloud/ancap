@@ -2,6 +2,8 @@
 import { useState } from "react";
 import { MeasurementComparison } from "./MeasurementComparison";
 import { emptyObservation } from "./observedMeasurements";
+import { localEvaluationReport } from "./localEvaluationReport";
+import { downloadWorkflowJson } from "@/lib/workflowOps";
 import type { Language } from "@/locales/translations";
 import { previewDraftQuality, compareQualityPreviews, QUALITY_PREVIEW_MAX_BYTES, type DraftQualityCase, type QualityPreview as Preview } from "./qualityCases";
 
@@ -50,6 +52,14 @@ const comparisonCopy = {
     gained:"新增符合", lost:"不再符合", stillFound:"仍找到", stillMissing:"仍缺少",
   },
 } satisfies Record<Language, Record<string,string>>;
+
+const reportCopy = {
+  en:{download:"Download local evaluation summary",note:"Downloads aggregate group and phrase counts and your normalized time/cost observations with units and differences. No samples, criteria text or IDs. Review the numbers before sharing. Not a verified model benchmark, server receipt or proof of savings."},
+  ru:{download:"Скачать локальный отчёт сравнения",note:"В файл войдут суммарные числа групп и фраз, введённые вами время и стоимость с единицами и разницей. Без примеров, текста критериев и идентификаторов. Проверьте числа перед передачей. Это не подтверждённый тест модели, серверная квитанция или доказательство экономии."},
+  uk:{download:"Завантажити локальний звіт порівняння",note:"Файл містить підсумкові числа груп і фраз, введені вами час і вартість з одиницями та різницею. Без зразків, тексту критеріїв та ідентифікаторів. Перевірте числа перед передаванням. Це не підтверджений тест моделі, серверна квитанція чи доказ економії."},
+  de:{download:"Lokalen Bewertungsbericht herunterladen",note:"Enthält aggregierte Gruppen- und Phrasenzahlen sowie Ihre normalisierten Zeit- und Kostenangaben mit Einheiten und Differenzen. Keine Beispiele, Kriterientexte oder IDs. Zahlen vor der Weitergabe prüfen. Kein verifizierter Modellbenchmark, Serverbeleg oder Einsparnachweis."},
+  "zh-Hant":{download:"下載本機評估摘要",note:"下載群組與片語的彙總數量，以及您輸入的正規化時間與成本、單位和差值。不含範例、條件文字或識別碼。分享前請檢查數值。不是經驗證的模型基準、伺服器收據或節省證明。"},
+} satisfies Record<Language,Record<string,string>>;
 
 function oversized(sample: string) {
   return sample.length > QUALITY_PREVIEW_MAX_BYTES || new TextEncoder().encode(sample).length > QUALITY_PREVIEW_MAX_BYTES;
@@ -127,7 +137,14 @@ export function QualityPreview({lang,cases}: {lang:Language;cases:DraftQualityCa
           {after.status!=="checked" && <p className="text-xs">{labels.after}: {reason(after)}</p>}
         </>}
       </div>
-      {comparison.status==="checked" && <MeasurementComparison lang={lang} before={beforeObservation} after={afterObservation} onBefore={setBeforeObservation} onAfter={setAfterObservation}/>}
+      {comparison.status==="checked" && <>
+        <MeasurementComparison lang={lang} before={beforeObservation} after={afterObservation} onBefore={setBeforeObservation} onAfter={setAfterObservation}/>
+        <p className="text-xs leading-6 text-[var(--text-muted)]">{reportCopy[lang].note}</p>
+        <button type="button" className="rounded-xl border border-[var(--border)] px-3 py-2 text-xs" onClick={()=>{
+          const report=localEvaluationReport(comparison,beforeObservation,afterObservation);
+          if(report)downloadWorkflowJson("ancap-studio-local-evaluation-v1.json",report);
+        }}>{reportCopy[lang].download}</button>
+      </>}
     </section>}
   </section>;
 }

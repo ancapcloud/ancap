@@ -151,6 +151,19 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   await observed.getByLabel("Original: Actual cost",{exact:true}).fill("87654.12345678");
   await observed.getByLabel("Revised: Actual cost",{exact:true}).fill("23456.12345678");
   await expect(observed).toContainText("Cost change (after − before): −64198 EUR");
+  const reportDownloadPromise=page.waitForEvent("download");
+  await qualityCompare.getByRole("button",{name:"Download local evaluation summary",exact:true}).click();
+  const reportDownload=await reportDownloadPromise;
+  expect(reportDownload.suggestedFilename()).toBe("ancap-studio-local-evaluation-v1.json");
+  const rawEvaluation=await readFile((await reportDownload.path())!,"utf8");
+  const evaluation=JSON.parse(rawEvaluation);
+  expect(evaluation).toMatchObject({
+    schema:"ancap.studio.local-evaluation.v1",verified:false,
+    criteria:{groups:{newly_matching:1,newly_missing:1,still_matching:0,still_missing:0}},
+    elapsed_seconds:{before:{status:"valid",value:"86754.321"},after:{status:"valid",value:"12345.678"},after_minus_before:"-74408.643"},
+    total_cost:{before:{status:"valid",value:"87654.12345678",currency:"EUR"},after:{status:"valid",value:"23456.12345678",currency:"EUR"},after_minus_before:"-64198",delta_currency:"EUR"},
+  });
+  for(const secret of ["ORIGINAL_PRIVATE_SAMPLE_SENTINEL","REVISED_PRIVATE_SAMPLE_SENTINEL","first, exact phrase","second third",project.id,offerId,"Unsaved Agency draft","Keep me"]) expect(rawEvaluation).not.toContain(secret);
   expect(writes).toEqual([]);
   const draftDownloadPromise=page.waitForEvent("download");
   await page.getByRole("button",{name:"Download editor draft",exact:true}).click();
@@ -800,6 +813,18 @@ test("guest can download and preview a starter without saving, replacing only af
   await expect(afterCost).toHaveValue("");
   await afterCost.fill("0");
   await expect(measurements).toContainText("Different currencies: no cost comparison or conversion.");
+  const downloadEvaluation=comparison.getByRole("button",{name:"Download local evaluation summary",exact:true});
+  async function readEvaluation() {
+    const pending=page.waitForEvent("download");
+    await downloadEvaluation.click();
+    const file=await pending;
+    expect(file.suggestedFilename()).toBe("ancap-studio-local-evaluation-v1.json");
+    const raw=await readFile((await file.path())!,"utf8");
+    expect(raw).not.toContain("QUALITY_SAMPLE_SENTINEL");
+    expect(raw).not.toContain("Listing answers, exact");
+    return JSON.parse(raw);
+  }
+  expect(await readEvaluation()).toMatchObject({total_cost:{delta_status:"different_currencies",after_minus_before:null,delta_currency:null,after:{status:"valid",value:"0",currency:"ACP"}}});
   await revisedCurrency.selectOption("EUR");
   await expect(revisedCurrency).toHaveValue("EUR");
   await afterCost.fill("0");
@@ -813,6 +838,7 @@ test("guest can download and preview a starter without saving, replacing only af
   await revised.fill("TOKEN BIO; listing answers, exact");
   await expect(afterTime).toHaveValue("");
   await expect(afterCost).toHaveValue("");
+  expect(await readEvaluation()).toMatchObject({criteria:{groups:{newly_matching:1,newly_missing:0}},elapsed_seconds:{before:{status:"empty",value:null},after:{status:"empty",value:null},after_minus_before:null},total_cost:{before:{status:"empty",value:null,currency:null},after:{status:"empty",value:null,currency:null},after_minus_before:null}});
   await expect(comparison).toContainText("Groups: Before 0/1 · After 1/1");
   await expect(comparison).toContainText("Newly passing: 1");
   await expect(comparison).toContainText("Gained: Listing answers, exact");
@@ -835,6 +861,7 @@ test("guest can download and preview a starter without saving, replacing only af
   await revised.fill("中".repeat(21334));
   await expect(revised).toHaveValue("");
   await expect(comparison).toContainText("After: Sample or test phrase exceeds 64 KB");
+  await expect(downloadEvaluation).toHaveCount(0);
   await expect(comparison).not.toContainText("Newly passing:");
   await revised.fill("TOKEN BIO; Listing answers, exact");
   await expect(comparison).toContainText("Newly passing: 1");
