@@ -6,7 +6,14 @@ import type { AssessmentHistory, AssessedResult, AssessmentState, AssessmentVerd
 import { useLanguage } from "@/components/LanguageProvider";
 import { workflowValueCopy } from "@/locales/workflowValue";
 
-export function WorkflowResultAssessment({ runId, resultHash }: { runId: string; resultHash: string }) {
+type Props = { runId: string; resultHash: string; initialCurrency?: "USD" | "EUR" };
+
+export function WorkflowResultAssessment(props: Props) {
+  // A new reviewed version must never inherit a prior unsaved decision or estimates.
+  return <AssessmentForm key={props.runId + ":" + props.resultHash} {...props}/>;
+}
+
+function AssessmentForm({ runId, resultHash, initialCurrency = "USD" }: Props) {
   const { lang } = useLanguage();
   const copy = workflowValueCopy[lang];
   const generation = useRef(0);
@@ -18,11 +25,12 @@ export function WorkflowResultAssessment({ runId, resultHash }: { runId: string;
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
-  const [verdict, setVerdict] = useState<AssessmentVerdict>("accepted");
+  const [verdict, setVerdict] = useState<AssessmentVerdict | "">("");
+  const submitLock = useRef(false);
   const [baseline, setBaseline] = useState("");
   const [assisted, setAssisted] = useState("");
   const [rate, setRate] = useState("");
-  const [unit, setUnit] = useState("USD");
+  const [unit, setUnit] = useState<string>(initialCurrency);
   const [note, setNote] = useState("");
   useEffect(() => {
     let active = true;
@@ -33,11 +41,13 @@ export function WorkflowResultAssessment({ runId, resultHash }: { runId: string;
       .catch(() => { if (active) setError(copy.loadError); });
     return () => { active = false; generation.current += 1; };
   }, [runId, resultHash, copy.loadError]);
-  const mismatched = state !== null && state.result_hash !== resultHash;
+  const mismatched = state !== null && (state.result_hash !== resultHash || (state.assessment !== null &&
+    (state.assessment.workflow_run_id !== runId || state.assessment.result_hash !== resultHash)));
   const blocked = conflict || mismatched;
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!state || blocked || state.assessment || saving) return;
+    if (!state || blocked || state.assessment || saving || submitLock.current || !verdict) return;
+    submitLock.current = true;
     const submittedGeneration = generation.current;
     setSaving(true); setError("");
     try {
@@ -45,12 +55,16 @@ export function WorkflowResultAssessment({ runId, resultHash }: { runId: string;
         result_hash: resultHash, verdict, baseline_minutes: baseline.trim() || null, assisted_minutes: assisted.trim() || null,
         hourly_rate: rate.trim() || null, hourly_currency: rate.trim() ? unit.trim() : null, note: note.trim() || null,
       });
-      if (generation.current === submittedGeneration) setState({ ...state, assessment });
+      if (generation.current === submittedGeneration) {
+        if (assessment.workflow_run_id !== runId || assessment.result_hash !== resultHash) {
+          setConflict(true); setError(copy.reload);
+        } else setState({ ...state, assessment });
+      }
     } catch (e) {
       if (generation.current !== submittedGeneration) return;
       if (e instanceof ApiError && e.status === 409) { setConflict(true); setError(copy.reload); }
       else setError(`${copy.saveError} ${copy.checkFields}`);
-    } finally { if (generation.current === submittedGeneration) setSaving(false); }
+    } finally { submitLock.current = false; if (generation.current === submittedGeneration) setSaving(false); }
   }
   async function loadHistory() {
     const version = generation.current; setHistoryLoading(true); setError("");
@@ -79,7 +93,8 @@ export function WorkflowResultAssessment({ runId, resultHash }: { runId: string;
       {state.assessment.note && <p className="whitespace-pre-wrap break-words text-sm">{state.assessment.note}</p>}
     </div> : state && !blocked ? <form onSubmit={submit} className="mt-4 space-y-4">
       <fieldset disabled={saving} className="space-y-4">
-        <label className="block text-sm">{copy.verdict}<select className="input mt-1" value={verdict} onChange={e => setVerdict(e.target.value as AssessmentVerdict)}>
+        <label className="block text-sm">{copy.verdict}<select className="input mt-1" value={verdict} onChange={e => setVerdict(e.target.value as AssessmentVerdict | "")}>
+          <option value="">{copy.chooseVerdict}</option>
           {(["accepted", "revision_requested", "rejected"] as const).map(v => <option key={v} value={v}>{copy[v]}</option>)}
         </select></label>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -91,7 +106,7 @@ export function WorkflowResultAssessment({ runId, resultHash }: { runId: string;
         <label className="block text-sm">{copy.note}<textarea className="input mt-1" maxLength={2000} value={note} onChange={e => setNote(e.target.value)} /></label>
         <p className="text-sm opacity-60">{copy.estimatesWarning}</p>
         <p className="text-sm opacity-70">{copy.immutable}</p>
-        <button className="btn btn-primary" type="submit">{saving ? copy.saving : copy.submit}</button>
+        <button className="btn btn-primary" type="submit" disabled={!verdict || saving}>{saving ? copy.saving : copy.submit}</button>
       </fieldset>
     </form> : null}
     <div className="mt-5 space-y-3">

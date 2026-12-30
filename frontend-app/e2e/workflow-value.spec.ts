@@ -71,7 +71,10 @@ test("assessment saves once for the reviewed hash and exposes no edit control", 
   await form.getByLabel(copy.assisted, { exact: true }).fill("60");
   await form.getByLabel(copy.rate, { exact: true }).fill("30");
   await form.getByLabel(copy.note, { exact: true }).fill("Private result review");
-  await form.getByRole("button", { name: copy.submit, exact: true }).click();
+  const submit = form.getByRole("button", { name: copy.submit, exact: true });
+  await expect(submit).toBeDisabled();
+  await form.getByLabel(copy.verdict, { exact: true }).selectOption("accepted");
+  await submit.click();
   await expect(form).toContainText(`${copy.saved}: ${copy.accepted}`);
   await expect(form.getByRole("button", { name: copy.submit, exact: true })).toHaveCount(0);
   expect(writes).toHaveLength(1); expect(writes[0].body.result_hash).toBe(hash);
@@ -88,7 +91,10 @@ test("a concurrent save conflict requires reloading rather than silently retryin
   const writes = await fixtures(page, { conflict: true });
   await page.goto(`/ai/runs/${runId}`);
   const copy = workflowValueCopy.en, form = page.getByRole("region", { name: copy.acceptanceTitle });
-  await form.getByRole("button", { name: copy.submit, exact: true }).click();
+  const submit = form.getByRole("button", { name: copy.submit, exact: true });
+  await expect(submit).toBeDisabled();
+  await form.getByLabel(copy.verdict, { exact: true }).selectOption("accepted");
+  await submit.click();
   await expect(form.getByRole("alert")).toContainText(copy.reload);
   await expect(form.getByRole("button", { name: copy.reload, exact: true })).toBeVisible();
   expect(writes).toHaveLength(1);
