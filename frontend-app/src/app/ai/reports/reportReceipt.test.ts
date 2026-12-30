@@ -18,7 +18,7 @@ describe("read-only business report receipt", () => {
     expect(reportReceiptSnapshot(run, "buyer")).toEqual({
       id, status:"completed", payment:"captured", paymentAmount:"490.000000000000000000", inputHash:"a".repeat(64),
       resultHash:"b".repeat(64), executedAt:"2026-12-29T10:20:30.123456+00:00", provider:"anthropic",
-      model:"claude-test",modelStatus:"succeeded",templateFallback:false,
+      model:"claude-test",modelStatus:"succeeded",templateFallback:false,failureReason:null,
     });
   });
   it("does not mistake a success response with invalid format for an issued report", () => {
@@ -26,6 +26,24 @@ describe("read-only business report receipt", () => {
       receipt:{proof:{...run.receipt.proof,payment_intent_status:"refunded"}}};
     expect(reportReceiptSnapshot(failed,"buyer")).toMatchObject({
       status:"failed",payment:"refunded",modelStatus:"succeeded",resultHash:null,
+    });
+  });
+  it("distinguishes new server-recorded failures without guessing historical reasons", () => {
+    const failed = (reason: unknown, usage = run.receipt.proof.llm_usage) => ({
+      ...run, status:"failed", result:{status:"failed",reason},
+      receipt:{proof:{...run.receipt.proof,llm_usage:usage,payment_intent_status:"refunded"}},
+    });
+    expect(reportReceiptSnapshot(failed("report_result_invalid"),"buyer")?.failureReason).toBe("report_result_invalid");
+    const unavailable = {...run.receipt.proof.llm_usage,status:"fallback",fallback_used:true};
+    expect(reportReceiptSnapshot(failed("report_model_unavailable",unavailable),"buyer")?.failureReason).toBe("report_model_unavailable");
+    expect(reportReceiptSnapshot(failed("model_result_unavailable"),"buyer")?.failureReason).toBeNull();
+    expect(reportReceiptSnapshot(failed("provider secret or arbitrary text"),"buyer")?.failureReason).toBeNull();
+    expect(reportReceiptSnapshot(failed("report_result_invalid",unavailable),"buyer")?.failureReason).toBeNull();
+    expect(reportReceiptSnapshot(failed("report_model_unavailable"),"buyer")?.failureReason).toBeNull();
+    expect(reportReceiptSnapshot({...failed("report_result_invalid"),status:"cancelled"},"buyer")?.failureReason).toBeNull();
+    expect(reportReceiptSnapshot(failed("report_result_invalid"),"other")).toBeNull();
+    expect(reportReceiptSnapshot({...failed("report_result_invalid"),receipt:{proof:{...run.receipt.proof,payment_intent_status:undefined}}},"buyer")).toMatchObject({
+      failureReason:"report_result_invalid",payment:null,paymentAmount:null,
     });
   });
   it("keeps unavailable fields unknown and does not infer a debit from completion", () => {

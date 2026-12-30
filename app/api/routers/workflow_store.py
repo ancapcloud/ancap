@@ -2342,7 +2342,16 @@ async def execute_workflow_run(
     row.receipt_json = receipt_json
     invalid_report = row.workflow_slug in REPORTS and not complete_report(row.workflow_slug, row.result_json)
     if _requires_model(row) and (llm_result.fallback_used or llm_result.status != "succeeded" or invalid_report):
-        row.result_json = {"status": "failed", "reason": "model_result_unavailable"}
+        # These are server-owned classifications, not text from the provider.
+        # Keep the legacy code for other workflows and existing stored runs.
+        reason = "model_result_unavailable"
+        if row.workflow_slug in REPORTS:
+            reason = (
+                "report_result_invalid"
+                if invalid_report and llm_result.status == "succeeded" and not llm_result.fallback_used
+                else "report_model_unavailable"
+            )
+        row.result_json = {"status": "failed", "reason": reason}
         await _append_status_transition_and_broadcast(row, WorkflowRunStatus.running, WorkflowRunStatus.failed)
         await _refund_reserved_workflow_payment(session, row, "Required model result unavailable")
         await session.flush()

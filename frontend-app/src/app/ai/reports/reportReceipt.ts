@@ -33,6 +33,17 @@ export function reportReceiptSnapshot(value: unknown, ownerId: string) {
   const usage = object(proof.llm_usage);
   const payment = oneOf(proof.payment_intent_status, ["reserved", "captured", "refunded"] as const);
   const amount = acpAmount(object(proof.payment_confirmation).payment_amount);
+  const modelStatus = oneOf(usage.status, ["succeeded", "fallback", "failed", "disabled", "compliance_locked"] as const);
+  const result = object(run.result);
+  // Only new, server-owned reason codes with consistent execution evidence.
+  // Historical generic reasons may also mean an invalid report format.
+  const failureReason = status === "failed" && result.status === "failed"
+    ? result.reason === "report_result_invalid" && modelStatus === "succeeded" && usage.fallback_used === false
+      ? "report_result_invalid"
+      : result.reason === "report_model_unavailable"
+        && (usage.fallback_used === true || (modelStatus !== null && modelStatus !== "succeeded"))
+        ? "report_model_unavailable" : null
+    : null;
   return {
     id: run.id,
     status,
@@ -44,7 +55,8 @@ export function reportReceiptSnapshot(value: unknown, ownerId: string) {
     executedAt: date(proof.executed_at),
     provider: identifier(usage.provider),
     model: identifier(usage.model),
-    modelStatus: oneOf(usage.status, ["succeeded", "fallback", "failed", "disabled", "compliance_locked"] as const),
+    modelStatus,
+    failureReason,
     templateFallback: typeof usage.fallback_used === "boolean" ? usage.fallback_used : null,
   };
 }

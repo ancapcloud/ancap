@@ -1337,7 +1337,7 @@ for (const refund of [false, true]) test("business report confirms one reservati
       executions++;
       run.status=refund?"failed":"completed";
       run.receipt.proof.payment_intent_status=refund?"refunded":"captured";
-      return ok({item:{...run,result_hash:"b".repeat(64),result:refund?{status:"failed"}:{deliverable:{findings:"Mobile button missing"}}}});
+      return ok({item:{...run,result_hash:"b".repeat(64),result:refund?{status:"failed",reason:"report_result_invalid"}:{deliverable:{findings:"Mobile button missing"}}}});
     }
     return ok([]);
   });
@@ -1359,6 +1359,7 @@ for (const refund of [false, true]) test("business report confirms one reservati
   await expect(receipt.getByText("a".repeat(64),{exact:true})).toBeVisible();
   if (refund) {
     await expect(receipt.getByText("No completed report was delivered.",{exact:false})).toBeVisible();
+    await expect(receipt.getByText("The model responded, but the result failed the required report format checks.",{exact:false})).toBeVisible();
     await expect(receipt.getByText("b".repeat(64),{exact:true})).toHaveCount(0);
   } else {
     await expect(receipt.getByText("b".repeat(64),{exact:true})).toBeVisible();
@@ -1367,6 +1368,49 @@ for (const refund of [false, true]) test("business report confirms one reservati
   await expect(receipt.getByText("private-event",{exact:false})).toHaveCount(0);
   await expect(receipt.getByRole("link",{name:"Open private run details"})).toHaveAttribute("href","/ai/runs/"+run.id);
   expect([reservations,executions]).toEqual([1,1]);
+});
+
+for (const scenario of [
+  { title:"invalid model format with a recorded refund",reason:"report_result_invalid",modelStatus:"succeeded",fallback:false,payment:"refunded",
+    message:"The model responded, but the result failed the required report format checks.",ru:false },
+  { title:"unavailable model with unknown payment state",reason:"report_model_unavailable",modelStatus:"fallback",fallback:true,payment:undefined,
+    message:"No usable model response was available.",ru:false },
+  { title:"historical report failure with unknown cause",reason:"model_result_unavailable",modelStatus:"succeeded",fallback:false,payment:undefined,
+    message:"The exact failure reason is not confirmed in this order record.",ru:false },
+  { title:"Russian report format failure",reason:"report_result_invalid",modelStatus:"succeeded",fallback:false,payment:undefined,
+    message:"Модель ответила, но результат не прошёл обязательную проверку структуры отчёта.",ru:true },
+]) test(scenario.title, async ({page}) => {
+  const id = "b21354ec-667f-418c-92b8-d2b627cbc446";
+  const writes:string[] = [];
+  let reason = scenario.reason;
+  await page.route("**/v1/**", route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if(req.method() !== "GET") writes.push(path);
+    if(path.endsWith("/users/me")) return route.fulfill({json:{id:"buyer",email:"buyer@example.test"}});
+    if(path.endsWith("/workflow-store/runs/"+id)) return route.fulfill({json:{
+      id,owner_user_id:"buyer",workflow_slug:"agency-cart-review",status:"failed",
+      inputs:{evidence:"Synthetic own evidence for this test"},price:{amount:"490.00",currency:"ACP"},
+      receipt:{proof:{require_model_result:true,pricing_basis:{amount:"4.90",currency:"EUR"},
+        payment_intent_status:scenario.payment,llm_usage:{status:scenario.modelStatus,fallback_used:scenario.fallback}}},
+      result:{status:"failed",reason}
+    }});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/ai/reports?run="+id);
+  const load=page.getByRole("button",{name:scenario.ru?"Загрузить статус":"Load status"});
+  await load.click();
+  const receipt=page.getByRole("region",{name:scenario.ru?"Квитанция заказа":"Order receipt"});
+  await expect(receipt.getByText(scenario.message,{exact:false})).toBeVisible();
+  await expect(receipt.getByText(scenario.ru?"Возврат ACP не подтверждён этой квитанцией.":
+    scenario.payment==="refunded"?"The receipt records an ACP refund.":"This receipt does not confirm an ACP refund.",{exact:false})).toBeVisible();
+  await expect(page.getByRole("button",{name:/Pay and run|Run with reserved credits|Оплатить и запустить|Выполнить из резерва/})).toHaveCount(0);
+  if (!scenario.ru) {
+    reason="PRIVATE PROVIDER ERROR SENTINEL";
+    await load.click();
+    await expect(receipt.getByText("The exact failure reason is not confirmed in this order record.",{exact:true})).toBeVisible();
+    await expect(receipt.getByText(reason,{exact:false})).toHaveCount(0);
+  }
+  expect(writes).toEqual([]);
 });
 
 test("restored business report receipt never infers capture and excludes a mismatched account", async ({page}) => {

@@ -483,6 +483,7 @@ def test_agency_report_capture_and_reject_incomplete(client, monkeypatch):
     monkeypatch.setattr(settings, "anthropic_api_key", "synthetic-test-credential")
     monkeypatch.setattr(settings, "anthropic_base_url", "https://example.test")
     monkeypatch.setattr(settings, "llm_model", "synthetic-model")
+    monkeypatch.setattr(settings, "llm_openrouter_fallback_enabled", False)
     user, headers = _register_user(client)
     _deposit_user_credits(client, amount="2000", headers=headers)
     before = _user_balance(client, user["id"], headers=headers)
@@ -498,6 +499,8 @@ def test_agency_report_capture_and_reject_incomplete(client, monkeypatch):
         nonlocal calls
         calls += 1
         assert evidence in prompt
+        if report is None:
+            return "", {}, 0, "degraded", "timeout"
         raw = report if isinstance(report, str) else json.dumps({"deliverable": report})
         return raw, {"content": raw}, 0, "ok", None
 
@@ -514,7 +517,9 @@ def test_agency_report_capture_and_reject_incomplete(client, monkeypatch):
         ("agency-cart-review", duplicate, "failed"),
         ("agency-cart-review", "\ud800", "failed"),
         ("agency-lead-review", {**lead, "draft": "x" * 12001}, "failed"),
+        ("agency-cart-review", None, "failed"),
     ]
+    _, other_headers = _register_user(client)
     for slug, report, expected in cases:
         body = {"workflow_slug": slug, "inputs": {"evidence": evidence}}
         assert client.post(path, headers=headers, json=body).status_code == 422
@@ -538,7 +543,13 @@ def test_agency_report_capture_and_reject_incomplete(client, monkeypatch):
             assert item["result"]["deliverable"] == report
             assert item["receipt"]["proof"]["sections_generated"] == 3
         else:
-            assert item["result"] == {"status": "failed", "reason": "model_result_unavailable"}
+            reason = "report_model_unavailable" if report is None else "report_result_invalid"
+            assert item["result"] == {"status": "failed", "reason": reason}
+            assert item["receipt"]["proof"]["llm_usage"]["status"] == ("fallback" if report is None else "succeeded")
+            assert item["receipt"]["proof"]["llm_usage"]["fallback_used"] == (report is None)
+            restored = client.get(url, headers=headers)
+            assert restored.status_code == 200 and restored.json()["result"] == item["result"]
+            assert client.get(url, headers=other_headers).status_code == 404
         assert _user_balance(client, user["id"], headers=headers) == before - 490 * captured
     assert captured == 2 and calls == len(cases)
 
