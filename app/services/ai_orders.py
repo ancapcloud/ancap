@@ -23,6 +23,7 @@ from app.db.models import (
 )
 from app.schemas.ai_providers import OpenDispute, OrderView
 from app.services import ai_providers, ai_quotes, ledger
+from app.services.workflow_step_receipt import retain_step_offers
 from app.services.ai_require import require
 from app.services.ai_spendable import spendable
 from app.services.notifications import create_notification
@@ -238,7 +239,7 @@ async def _finish(session, quote, order, pay, action, actor, **details):
     if order.routing:
         order.routing = {
             k: v
-            for k, v in order.routing.items()
+            for k, v in retain_step_offers(order.routing).items()
             if k not in ("payload", "lease", "branches")
         }
     return await record(

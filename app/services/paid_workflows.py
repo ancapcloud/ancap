@@ -31,6 +31,7 @@ from app.services.workflow_recipe import policy
 from app.services.compute_catalog import attach
 from app.services.marketplace_quote import QuoteLine, allocate
 from app.services.workflow_ops_support import seal, unseal
+from app.services.workflow_step_receipt import retain_step_offers
 
 
 def eligible(row, conn):
@@ -402,7 +403,7 @@ async def run(key):
             )
             order.result_box = seal(text, f"answer:{quote.buyer_id}:{quote.id}")
             notification = await ai_orders.notify_buyer(s, quote, "review")
-        order.routing = {**route, "executed": executed, "allocations": allocations}
+        order.routing = retain_step_offers({**route, "executed": executed, "allocations": allocations})
         order.routing.pop("branches", None)
         order.routing.pop("payload")
         order.routing.pop("lease")

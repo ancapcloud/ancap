@@ -7,6 +7,8 @@ import { aiMarket } from "@/locales/aiMarket";
 import { paid } from "./paid";
 import { workflowText } from "./workflowText";
 import { Attachment } from "./ComputeTools";
+import { WorkflowStepReceipt } from "./WorkflowStepReceipt";
+import { readStepReceipts } from "./workflowStepReceipt";
 
 const button = "rounded-xl border border-[var(--border)] px-4 py-2 text-sm font-semibold hover:border-emerald-500 disabled:opacity-50";
 const primary = "rounded-xl bg-emerald-400 px-4 py-2 font-semibold text-slate-950 disabled:opacity-50";
@@ -14,6 +16,8 @@ const field = "w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-
 type Order = {
   bundle?:{recipe_id:string|null;operation:string|null;node_id:string|null;attempts:number;ai_acp:string;author_acp:string;compute_acp:string;fee_acp:string|null};
   executed_offers?: string[];
+  step_receipts?:unknown;
+  mode?:string;
   quote_id: string;
   status: "reserved" | "review" | "disputed" | "paid" | "refunded";
   charge_acp: string;
@@ -130,10 +134,11 @@ export function PaidOrders({ revision }: { revision: number }) {
     </div>
     {error && <p role="alert">{c.error}</p>}
     <div aria-live="polite">
-      {rows.slice(0,10).map(row => <div key={row.quote_id} className="mt-5 grid gap-3 border-t border-[var(--border)] pt-4">
-        <p className="break-words font-semibold">{row.model} · {row.charge_acp} ACP · {t[row.status]}</p>
+      {rows.slice(0,10).map(row => { const stepRows=readStepReceipts(row.step_receipts); return <div key={row.quote_id} className="mt-5 grid gap-3 border-t border-[var(--border)] pt-4">
+        <p className="break-words font-semibold">{stepRows.length ? "Workflow" : row.model} · {row.charge_acp} ACP · {t[row.status]}</p>
         <p className="break-all text-xs text-[var(--text-muted)]">{new Date(row.created_at).toLocaleString(lang)} · {row.quote_id}</p>
-        {!!row.executed_offers?.length && <p className="text-sm">{workflowText[lang].used} · {row.executed_offers.map(id => id.slice(0,8)).join(" → ")}</p>}
+        <WorkflowStepReceipt rows={stepRows} mode={row.mode} lang={lang}/>
+        {!stepRows.length && !!row.executed_offers?.length && <p className="text-sm">{workflowText[lang].used} · {row.executed_offers.map(id => id.slice(0,8)).join(" → ")}</p>}
         {row.bundle&&<div className="break-all text-sm">
           <p>AI {row.bundle.ai_acp} + {lang==="ru"?"Автор":"Author"} {row.bundle.author_acp} + Compute {row.bundle.compute_acp} ACP</p>
           {row.bundle.recipe_id&&<p>Workflow · {row.bundle.recipe_id}</p>}
@@ -158,7 +163,7 @@ export function PaidOrders({ revision }: { revision: number }) {
             </details>
           </div>
         </>}
-      </div>)}
+      </div>; })}
     </div>
     {offset > 0 && <button className={button} onClick={() => setOffset(offset-10)}>{c.prev}</button>}
     {rows.length > 10 && <button className={button} onClick={() => setOffset(offset+10)}>{c.next}</button>}

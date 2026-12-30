@@ -21,6 +21,7 @@ from app.services import ai_orders, ai_providers, pc_provider
 from app.services.compute_catalog import attach
 from app.services.hosted_models import call_hosted, default_model, hosted_complete
 from app.services.workflow_ops_support import seal, unseal
+from app.services.workflow_step_receipt import step_receipts
 
 
 async def consent(session, owner, key, allow, renew_daily=False):
@@ -108,7 +109,8 @@ def buyer_view(order, quote):
         )
         if order.routing
         else quote.terms["offers"][0]["model"],
-        executed_offers=(order.routing or {}).get("executed", []),
+        executed_offers=route.get("executed", []),
+        step_receipts=step_receipts(route),
         receipt=next(
             (h["receipt"] for h in order.history if h["action"] == "delivered"), None
         ),

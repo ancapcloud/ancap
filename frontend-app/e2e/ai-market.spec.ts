@@ -333,6 +333,42 @@ test("node owner can register, review telemetry and revoke", async ({page})=>{
   await expect(page.getByText("Desktop · Revoked")).toBeVisible();
 });
 
+test("workflow order records planned and actual steps without inferring missing responses or payments", async ({page}) => {
+  const a="b21354ec-667f-418c-92b8-d2b627cbc446", b="b21354ec-667f-418c-92b8-d2b627cbc447", c="b21354ec-667f-418c-92b8-d2b627cbc448";
+  const writes:string[]=[];
+  let status="refunded";
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET")writes.push(path);
+    if(path.endsWith("/users/me"))return route.fulfill({json:{id:"buyer",email:"buyer@example.test"}});
+    if(path.endsWith("/ai-models/orders"))return route.fulfill({json:[{
+      quote_id:"order",status,model:"Primary → Planned second",mode:"synthesis",charge_acp:"39.00",
+      created_at:"2026-12-30T10:00:00Z",answer:null,executed_offers:[],
+      step_receipts:[
+        {position:1,planned_offer_id:a,planned_model:"Primary",recorded_offer_id:null,recorded_model:null},
+        {position:2,planned_offer_id:b,planned_model:"Planned second",recorded_offer_id:c,recorded_model:"Backup model",seller:"PRIVATE SELLER"},
+        {position:3,planned_offer_id:c,planned_model:"Synthesis model",recorded_offer_id:null,recorded_model:null},
+      ],
+    }]});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/ai/models");
+  const orders=page.locator("#orders"), steps=orders.getByRole("region",{name:"Workflow step record"});
+  await expect(steps.getByText("Step 3 · Synthesis",{exact:true})).toBeVisible();
+  await expect(steps.getByText("No response recorded",{exact:true})).toHaveCount(2);
+  await expect(steps.getByText("Recorded response from: Backup model · "+c,{exact:true})).toBeVisible();
+  await expect(steps.getByText("Planned offer: Planned second · "+b,{exact:true})).toBeVisible();
+  await expect(steps.getByText("PRIVATE SELLER",{exact:false})).toHaveCount(0);
+  await expect(orders.getByText("Workflow · 39.00 ACP · Refunded",{exact:true})).toBeVisible();
+  await expect(orders.getByText("Primary → Planned second",{exact:false})).toHaveCount(0);
+  await expect(orders.getByRole("button",{name:/Accept and pay/})).toHaveCount(0);
+  status="reserved";
+  await orders.getByRole("button",{name:"Refresh"}).click();
+  await expect(orders.getByText("Workflow · 39.00 ACP · Processing",{exact:true})).toBeVisible();
+  await expect(steps.getByText("Recorded response from: Backup model · "+c,{exact:true})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
 test("private order notice links to acceptance", async ({ page }) => {
   await page.route("**/v1/**", route => {
     const path = new URL(route.request().url()).pathname;

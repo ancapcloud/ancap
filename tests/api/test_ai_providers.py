@@ -943,6 +943,9 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
     else:
         assert calls[2:] == [(SECRET + "2", "edit\n\nintermediate")]
         assert order["executed_offers"] == [b, c] and order["answer"] == "final"
+        assert [(step["planned_offer_id"],step["recorded_offer_id"]) for step in order["step_receipts"]] == [(a, b), (c, c)]
+        detail = client.get(f"/v1/ai-models/orders/{key}", headers=buyer)
+        assert detail.status_code == 200 and detail.json() == order
         for _ in range(2):
             paid = client.post(
                 f"/v1/ai-models/orders/{key}/decision",
@@ -1357,6 +1360,12 @@ def test_parallel_repeat_and_synthesis(client, offer, monkeypatch):
                 dst_account_id=acc.id,
             )
 
+    async def buyer_balance(key):
+        async with SessionLocal.begin() as s:
+            q = await s.get(AIModelQuote, key)
+            account = await ledger.get_or_create_account(s, "user", UUID(str(q.buyer_id)))
+            return (await ledger.balance_for_account(s, account.id, "ACP")).get("ACP", Decimal(0))
+
     def metrics(user):
         r = client.get("/v1/compute/network", headers=user)
         assert r.status_code == 200, r.text
@@ -1370,10 +1379,10 @@ def test_parallel_repeat_and_synthesis(client, offer, monkeypatch):
             calls.append(prompt)
             if prompt == "A":
                 await asyncio.wait_for(gate.wait(), 5)
-                return "first"
+                return "first" if i != 3 else None
             if prompt == "B":
                 gate.set()
-                return "second" if i != 3 else None
+                return "second"
             assert prompt == "merge\n\n[1] first\n\n[2] second"
             return "combined"
 
@@ -1390,6 +1399,7 @@ def test_parallel_repeat_and_synthesis(client, offer, monkeypatch):
         ).json()["id"]
         if not i:
             asyncio.run(fund(key))
+        before_balance = asyncio.run(buyer_balance(key))
         body = {
             "mode": mode,
             "steps": steps,
@@ -1413,6 +1423,13 @@ def test_parallel_repeat_and_synthesis(client, offer, monkeypatch):
                 with pytest.raises(RuntimeError, match="Interrupted branch"):
                     client.post(f"{url}/{key}/workflow", headers=buyer, json=body)
 
+            partial = client.get(f"/v1/ai-models/orders/{key}", headers=buyer)
+            assert partial.status_code == 200
+            assert partial.json()["status"] == "reserved"
+            assert [step["recorded_offer_id"] for step in partial.json()["step_receipts"]] == [listing, None]
+            assert partial.json()["answer"] is None
+            assert client.get(f"/v1/ai-models/orders/{key}", headers=owner).status_code == 404
+
             async def recover(key):
                 async with SessionLocal.begin() as s:
                     saved = await s.get(AIModelOrder, key)
@@ -1432,9 +1449,20 @@ def test_parallel_repeat_and_synthesis(client, offer, monkeypatch):
             if r["quote_id"] == key
         )
         assert row["mode"] == mode and len(calls) == len(steps)
+        detail = client.get(f"/v1/ai-models/orders/{key}", headers=buyer)
+        assert detail.status_code == 200 and detail.json() == row
+        assert detail.headers["Cache-Control"] == "private, no-store"
+        assert client.get(f"/v1/ai-models/orders/{key}", headers=owner).status_code == 404
+        assert [step["position"] for step in row["step_receipts"]] == list(range(1, len(steps) + 1))
+        assert [step["planned_offer_id"] for step in row["step_receipts"]] == [listing] * len(steps)
         if i == 3:
             assert row["status"] == "refunded" and not row["answer"]
+            assert row["executed_offers"] == []  # never changes the settlement path
+            assert [step["recorded_offer_id"] for step in row["step_receipts"]] == [None, listing]
+            assert "second" not in str(row["step_receipts"])
+            assert asyncio.run(buyer_balance(key)) == before_balance
             break
+        assert [step["recorded_offer_id"] for step in row["step_receipts"]] == [listing] * len(steps)
         assert row["answer"] == ("combined" if i == 2 else "[1] first\n\n[2] second")
         assert metrics(buyer)["my_paid"] == i
         for _ in range(2):
