@@ -11,6 +11,7 @@ import { ReportReceipt } from "./ReportReceipt";
 import { ReportAssessment } from "./ReportAssessment";
 import { ReportGuide } from "./ReportGuide";
 import { parseReportReadiness, type ReportReadiness } from "./reportReadiness";
+import { inspectReportEvidence, reportEvidenceMax, reportEvidenceMin } from "./reportEvidence";
 
 import { reportRoles as roles, type ReportRole as Role, type ReportRun as Run, validateReportRun, ReportResponseError } from "./reportRun";
 
@@ -51,6 +52,12 @@ function Reports({ ru, member, ownerId, loading, publicGuide }: {ru:boolean; mem
   const terms = t("Один отчёт · €4,90 · 490 ACP · без подписки", "One report · €4.90 · 490 ACP · no subscription");
   const invalid = t("Не удалось подтвердить принадлежность или данные отчёта. Загрузите статус заказа.", "The report response could not be verified. Load the order status.");
   const availableToQuote = readiness === "configured";
+  const evidenceCheck = inspectReportEvidence(run?.inputs.evidence ?? input);
+  const evidenceWarning = {
+    invalid_characters: t("Удалите недопустимые управляющие символы или повреждённые символы Unicode.", "Remove unsupported control characters or invalid Unicode."),
+    too_short: t("Добавьте не менее 20 символов текста без учёта пробелов по краям.", "Enter at least 20 characters excluding surrounding whitespace."),
+    too_long: t("Сократите исходные данные до 4000 символов. Текст не был обрезан.", "Shorten evidence to 4000 characters. Your text was not truncated."),
+  }[evidenceCheck.issue ?? "too_short"];
   const readinessMessage = {
     checking: t("Проверяем настройки отчётов…", "Checking report configuration…"),
     configured: t("Настройки позволяют запросить отчёт. Модель не проверялась: доступность, лимиты и качество ответа не гарантированы.", "Report configuration permits a quote. No model was contacted: availability, quota and result quality are not verified."),
@@ -100,7 +107,7 @@ function Reports({ ru, member, ownerId, loading, publicGuide }: {ru:boolean; mem
     refreshReadiness(n => n+1);
   }
   async function action(kind:"quote"|"pay"|"execute"|"cancel"|"refresh") {
-    if (lock.current || !member || ((kind === "quote" || kind === "pay") && !availableToQuote)) return;
+    if (lock.current || !member || ((kind === "quote" || kind === "pay") && (!availableToQuote || evidenceCheck.issue))) return;
     lock.current = true;
     setBusy(true); fail(""); agree(false);
     try {
@@ -108,8 +115,8 @@ function Reports({ ru, member, ownerId, loading, publicGuide }: {ru:boolean; mem
         key.current ||= crypto.randomUUID();
         const data = validateReportRun(await apiFetch(base, {
           method:"POST", headers:{"Idempotency-Key":key.current},
-          body:JSON.stringify({workflow_slug:role, require_model_result:true, payment_currency:"ACP", inputs:{evidence:input.trim()}}),
-        }), ownerId, {workflow_slug:role,evidence:input.trim()});
+          body:JSON.stringify({workflow_slug:role, require_model_result:true, payment_currency:"ACP", inputs:{evidence:input}}),
+        }), ownerId, {workflow_slug:role,evidence:input});
         if (active.current) show(data);
       } else if (kind === "refresh") {
         const id = restore || run?.id;
@@ -142,6 +149,9 @@ function Reports({ ru, member, ownerId, loading, publicGuide }: {ru:boolean; mem
         setReadiness("unknown");
         setConfigurationRejected(true);
         fail(t("Настройки изменились. Новый заказ или резерв не создавался. Проверьте доступность.", "Configuration changed. No new quote or reservation was created. Refresh availability."));
+      } else if (active.current && (kind === "quote" || kind === "pay") &&
+          e instanceof ApiError && e.status === 422 && e.code === "BUSINESS_REPORT_INVALID_EVIDENCE") {
+        fail(t("Исходные данные не прошли проверку. Новый заказ или резерв не создавался.", "Evidence failed validation. No new quote or reservation was created."));
       } else if (active.current && (e instanceof ReportResponseError || e instanceof SyntaxError || (e instanceof ApiError && [401,403,404].includes(e.status)))) {
         // Remember the requested ID, not an ID supplied by the rejected response.
         // Leave the existing quote idempotency key intact if there is no known order.
@@ -176,17 +186,19 @@ function Reports({ ru, member, ownerId, loading, publicGuide }: {ru:boolean; mem
         {!member ? <Link className={primary} href={"/login?next=" + encodeURIComponent(returnPath)}>{t("Войти для заказа","Sign in to order")}</Link> :
           !run ? <>
             <label>{t("Только публичные данные без секретов и личной информации","Public data only. No secrets or personal information")}
-              <textarea rows={7} maxLength={4000} value={input} onChange={e=>{edit(e.target.value);key.current="";fail("");}}
+              <textarea rows={7} value={input} aria-invalid={input.length>0 && !!evidenceCheck.issue} aria-describedby="report-evidence-length" onChange={e=>{edit(e.target.value);key.current="";fail("");}}
                 className="mt-2 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3"
                 placeholder={cart ? "Chromium viewport 360x800 failed checkout, 1366x768 passed" : t("Монтаж до 50 км. Лот A — 12 км, лот B — 70 км…","Installation within 50 km. Lot A 12 km, lot B 70 km…")}/>
-              <span className="text-sm">{input.trim().length} / 4000 · {t("минимум 20","minimum 20")}</span>
+              <span id="report-evidence-length" className="text-sm">{evidenceCheck.count} / {reportEvidenceMax} · {t("минимум","minimum")} {reportEvidenceMin}</span>
             </label>
-            <button disabled={input.trim().length<20 || !availableToQuote} className={primary} onClick={()=>action("quote")}>{t("Проверить цену без оплаты","Review quote without payment")}</button>
+            {input.length>0 && evidenceCheck.issue && <p role="status" className="text-amber-400 text-sm">{evidenceWarning}</p>}
+            <button disabled={!!evidenceCheck.issue || !availableToQuote} className={primary} onClick={()=>action("quote")}>{t("Проверить цену без оплаты","Review quote without payment")}</button>
           </> : <>
             <details open={run.status==="quoted"}><summary>{t("Исходные данные","Input")}</summary><p className="whitespace-pre-wrap break-words">{run.inputs.evidence}</p></details>
             {run.status==="quoted" && <>
-              <label><input type="checkbox" checked={agreed} disabled={!availableToQuote} onChange={e=>agree(e.target.checked)}/> {t("Разрешаю передачу данных провайдеру ИИ и резерв 490 ACP (€4,90). При недоступности модели или неполном формате отчёта резерв возвращается.", "I approve AI processing and a 490 ACP (€4.90) reservation. Model failure or incomplete report format releases the reservation.")}</label>
-              <button className={primary} disabled={!agreed || !!error || !availableToQuote} onClick={()=>action("pay")}>{t("Оплатить и запустить за €4,90","Pay and run for €4.90")}</button>
+              {evidenceCheck.issue && <p role="status" className="text-amber-400 text-sm">{evidenceWarning} {t("Отмените этот заказ и создайте новый.", "Cancel this quote and create a new one.")}</p>}
+              <label><input type="checkbox" checked={agreed} disabled={!availableToQuote || !!evidenceCheck.issue} onChange={e=>agree(e.target.checked)}/> {t("Разрешаю передачу данных провайдеру ИИ и резерв 490 ACP (€4,90). При недоступности модели или неполном формате отчёта резерв возвращается.", "I approve AI processing and a 490 ACP (€4.90) reservation. Model failure or incomplete report format releases the reservation.")}</label>
+              <button className={primary} disabled={!agreed || !!error || !availableToQuote || !!evidenceCheck.issue} onClick={()=>action("pay")}>{t("Оплатить и запустить за €4,90","Pay and run for €4.90")}</button>
               <Link className="underline" href="/buy-acp">{t("Пополнить баланс","Add credits")}</Link>
             </>}
             {run.status==="paid" && <button className={primary} disabled={!!error} onClick={()=>action("execute")}>{t("Выполнить из резерва","Run with reserved credits")}</button>}

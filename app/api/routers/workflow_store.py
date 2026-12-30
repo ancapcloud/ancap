@@ -626,6 +626,19 @@ async def _get_settlement_intent_by_correlation_id(session: DbSession, correlati
     ).scalar_one_or_none()
 
 
+def _invalid_business_report_evidence() -> HTTPException:
+    return HTTPException(422, detail={
+        "code": "BUSINESS_REPORT_INVALID_EVIDENCE",
+        "message": "Reports require 20–4000 valid Unicode characters of evidence; "
+                   "remove unsupported control characters or invalid Unicode.",
+    })
+
+
+def _require_business_report_evidence(inputs: dict) -> None:
+    if not valid_evidence(inputs):
+        raise _invalid_business_report_evidence()
+
+
 def _require_business_report_configuration() -> None:
     if business_report_readiness(get_settings()).status != "configured":
         raise HTTPException(503, detail={
@@ -648,8 +661,9 @@ def _build_workflow_run_record(
     from app.services.market_economy import quote_catalog_acp, catalog_currency
 
     if template.slug in REPORTS:
-        if not require_model_result or payment_currency != "ACP" or not valid_evidence(inputs):
-            raise HTTPException(422, "Reports require model-only ACP checkout and 20–4000 characters of evidence")
+        if not require_model_result or payment_currency != "ACP":
+            raise HTTPException(422, "Reports require model-only ACP checkout")
+        _require_business_report_evidence(inputs)
         _require_business_report_configuration()
 
     quoted_amount, usd_sticker, oracle_spot = quote_catalog_acp(
@@ -1754,6 +1768,9 @@ async def _do_create_workflow_run_payment_intent(
     if current_status != WorkflowRunStatus.quoted:
         raise HTTPException(status_code=400, detail="Payment intent can only be created for quoted workflow runs")
     if row.workflow_slug in REPORTS:
+        # Legacy quotes with new-invalid evidence cannot start a reservation.
+        # Existing intents were returned above; their status/refunds are unchanged.
+        _require_business_report_evidence(row.inputs_json or {})
         _require_business_report_configuration()
 
     payment_method = (body.payment_method or "credits").strip().lower()
@@ -2447,10 +2464,17 @@ async def create_workflow_run(
     payload = body.model_dump(exclude=set() if body.require_model_result else {"require_model_result"})
     # Idempotency: if key provided, check for a prior hit with the same request payload.
     if idempotency_key:
-        hit = await get_idempotency_hit(
-            session, scope="workflow_store.create_run", key=idempotency_key,
-            request_payload=payload,
-        )
+        try:
+            hit = await get_idempotency_hit(
+                session, scope="workflow_store.create_run", key=idempotency_key,
+                request_payload=payload,
+            )
+        except UnicodeEncodeError:
+            # An invalid surrogate in a replay cannot have a valid prior UTF-8
+            # request hash. Well-formed legacy requests still replay exactly.
+            if body.workflow_slug in REPORTS:
+                raise _invalid_business_report_evidence() from None
+            raise
         if hit:
             existing = await _get_owned_run(session, user_id, hit.response_json["id"])
             return JSONResponse(status_code=200, content=_serialize_run(existing).model_dump(mode="json"))

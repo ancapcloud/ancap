@@ -1,3 +1,5 @@
+import { evidenceTrimmedCount, evidenceCodePointCount, reportEvidenceMax } from "./reportEvidence";
+
 export const reportRoles = {
   "agency-cart-review": "AI Quality Manager",
   "agency-lead-review": "AI Sales",
@@ -44,7 +46,7 @@ export function validateReportRun(value: unknown, ownerId: string, expected: Exp
     || (expected.workflow_slug !== undefined && run.workflow_slug !== expected.workflow_slug)
     || typeof run.status !== "string" || !statuses.includes(run.status)
     || !inputs || Object.keys(inputs).length !== 1 || typeof inputs.evidence !== "string"
-    || inputs.evidence.trim().length === 0 || Array.from(inputs.evidence).length > 4000 || inputs.evidence.includes("\0")
+    || evidenceTrimmedCount(inputs.evidence) === 0 || evidenceCodePointCount(inputs.evidence) > reportEvidenceMax || inputs.evidence.includes("\0")
     || (expected.evidence !== undefined && inputs.evidence !== expected.evidence)
     || proof?.require_model_result !== true || price?.currency !== "ACP"
     || typeof price.amount !== "string" || !/^490(?:\.0{1,18})?$/.test(price.amount)

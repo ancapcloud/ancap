@@ -1830,3 +1830,74 @@ test("report configuration blocks new orders and stale reservation without losin
   expect([quotes,payments,executes,cancels]).toEqual([1,1,0,1]);
   expect(checks).toBe(initialChecks+3);
 });
+
+
+test("business report validates Unicode length without truncating or trimming quoted evidence", async ({page}) => {
+  let quotes=0, payments=0;
+  const good=" \n"+"🧪".repeat(3996)+"\t ";
+  const run = {id:"b21354ec-667f-418c-92b8-d2b627cbc446",owner_user_id:"buyer",workflow_slug:"agency-cart-review",status:"quoted",
+    inputs:{evidence:good},price:{amount:"490.00",currency:"ACP"},
+    receipt:{proof:{require_model_result:true,pricing_basis:{amount:"4.90",currency:"EUR"}}}};
+  await page.route("**/v1/**", route => {
+    const req=route.request(), path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me")) return ok({id:"buyer",email:"buyer@example.test"});
+    if(path.endsWith("/workflow-store/business-report-readiness")) return ok(reportConfigured);
+    if(path.endsWith("/workflow-store/runs") && req.method()==="POST"){
+      quotes++;
+      expect(req.postDataJSON()).toMatchObject({inputs:{evidence:good}});
+      return ok(run);
+    }
+    if(path.endsWith("/payment-intents")) payments++;
+    return ok([]);
+  });
+  await page.goto("/ai/reports");
+  const input=page.getByLabel(/Public data only/);
+  const quote=page.getByRole("button",{name:/Review quote/});
+  await expect(page.getByText(/No model was contacted/)).toBeVisible();
+  await input.fill("🧪".repeat(19));
+  await expect(page.getByText("19 / 4000 · minimum 20")).toBeVisible();
+  await expect(quote).toBeDisabled();
+  const long="🧪".repeat(4001);
+  await input.fill(long);
+  await expect(input).toHaveValue(long);
+  await expect(page.getByText(/Your text was not truncated/)).toBeVisible();
+  await expect(quote).toBeDisabled();
+  await input.fill("Synthetic observation from checkout\u0085");
+  await expect(page.getByText(/Remove unsupported control characters/)).toBeVisible();
+  await expect(quote).toBeDisabled();
+  await input.fill(good);
+  await expect(input).toHaveValue(good);
+  await expect(page.getByText("4000 / 4000 · minimum 20")).toBeVisible();
+  await expect(quote).toBeEnabled();
+  expect([quotes,payments]).toEqual([0,0]);
+  await quote.click();
+  await expect(page.getByRole("button",{name:/Pay and run/})).toBeDisabled();
+  expect([quotes,payments]).toEqual([1,0]);
+});
+
+
+test("invalid legacy business report quote cannot reserve but remains cancellable", async ({page}) => {
+  const run = {id:"b21354ec-667f-418c-92b8-d2b627cbc446",owner_user_id:"buyer",workflow_slug:"agency-cart-review",status:"quoted",
+    inputs:{evidence:"Previously quoted input\x01 remains on record"},price:{amount:"490.00",currency:"ACP"},
+    receipt:{proof:{require_model_result:true,pricing_basis:{amount:"4.90",currency:"EUR"}}}};
+  let cancels=0,payments=0;
+  await page.route("**/v1/**", route => {
+    const req=route.request(), path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me")) return ok({id:"buyer",email:"buyer@example.test"});
+    if(path.endsWith("/workflow-store/business-report-readiness")) return ok(reportConfigured);
+    if(path.endsWith("/runs/"+run.id)) return ok(run);
+    if(path.endsWith("/payment-intents")) payments++;
+    if(path.endsWith("/status")) {cancels++; return ok({item:{...run,status:"cancelled"}});}
+    return ok([]);
+  });
+  await page.goto("/ai/reports?run="+run.id);
+  await page.getByRole("button",{name:"Load status"}).click();
+  await expect(page.getByText(/Cancel this quote and create a new one/)).toBeVisible();
+  await expect(page.getByLabel(/I approve AI/)).toBeDisabled();
+  await expect(page.getByRole("button",{name:/Pay and run/})).toBeDisabled();
+  await page.getByRole("button",{name:"Cancel order"}).click();
+  await expect(page.getByRole("button",{name:"New report"})).toBeVisible();
+  expect([cancels,payments]).toEqual([1,0]);
+});
