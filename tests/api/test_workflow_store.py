@@ -489,15 +489,33 @@ def test_agency_report_capture_and_reject_incomplete(client, monkeypatch):
     path = "/v1/workflow-store/runs"
     evidence = "Mobile checkout blocked on 360x800 only"
 
+    cart = {"findings": "Checkout blocked on mobile", "risks": "Mobile users may abandon", "retest": "Retry checkout at 360x800"}
+    lead = {"ranking": "Opportunity A fits buyer", "unknowns": "Check the stated deadline", "draft": "Draft proposal remains unsent"}
+    duplicate = json.dumps({"deliverable": cart}).replace('"findings":', '"findings":"Conflicting finding", "findings":')
+    calls = 0
+
     async def provide(provider, prompt):
+        nonlocal calls
+        calls += 1
         assert evidence in prompt
-        return json.dumps({"deliverable": report}), {}, 0, "ok", None
+        raw = report if isinstance(report, str) else json.dumps({"deliverable": report})
+        return raw, {"content": raw}, 0, "ok", None
 
     monkeypatch.setattr(llm, "_call_with_retry", provide)
-    for slug, report, expected in [
-        ("agency-cart-review", {"findings": "Checkout blocked on mobile", "risks": "Mobile users may abandon", "retest": "Retry checkout at 360x800"}, "completed"),
+    captured = 0
+    cases = [
+        ("agency-cart-review", cart, "completed"),
         ("agency-lead-review", {"summary": "missing sections"}, "failed"),
-    ]:
+        ("agency-lead-review", lead, "completed"),
+        ("agency-cart-review", {**cart, "extra": "Unrequested content"}, "failed"),
+        ("agency-lead-review", {**lead, "extra": {"nested": True}}, "failed"),
+        ("agency-cart-review", {**cart, "risks": ["not a text section"]}, "failed"),
+        ("agency-cart-review", {**cart, "risks": "Risk text with NUL\x00 is invalid"}, "failed"),
+        ("agency-cart-review", duplicate, "failed"),
+        ("agency-cart-review", "\ud800", "failed"),
+        ("agency-lead-review", {**lead, "draft": "x" * 12001}, "failed"),
+    ]
+    for slug, report, expected in cases:
         body = {"workflow_slug": slug, "inputs": {"evidence": evidence}}
         assert client.post(path, headers=headers, json=body).status_code == 422
         body["require_model_result"] = True
@@ -515,7 +533,14 @@ def test_agency_report_capture_and_reject_incomplete(client, monkeypatch):
         assert item["status"] == expected
         assert item["receipt"]["proof"]["payment_intent_status"] == ("captured" if expected == "completed" else "refunded")
         assert client.post(url + "/execute", headers=headers).status_code == 400
-        assert _user_balance(client, user["id"], headers=headers) == before - 490
+        if expected == "completed":
+            captured += 1
+            assert item["result"]["deliverable"] == report
+            assert item["receipt"]["proof"]["sections_generated"] == 3
+        else:
+            assert item["result"] == {"status": "failed", "reason": "model_result_unavailable"}
+        assert _user_balance(client, user["id"], headers=headers) == before - 490 * captured
+    assert captured == 2 and calls == len(cases)
 
 
 def test_business_report_history_filters_before_limit_and_excludes_content(client, monkeypatch):
