@@ -49,14 +49,29 @@ def test_chat_lease_blocks_background_only_on_dedicated_node(monkeypatch):
     assert pc.SLOT not in broker.exists.call_args.args
 
 
-def test_reserved_host_never_claims(monkeypatch):
+@pytest.mark.parametrize("status,online,reserved,waiting,busy,allowed", [
+    ("thin", True, True, False, False, True),
+    ("thin", False, True, False, False, False),
+    ("thin", True, False, False, False, False),
+    ("thin", True, True, True, False, False),
+    ("thin", True, True, False, True, False),
+    ("sufficient", True, True, False, False, False),
+    ("sufficient", True, False, False, False, True),
+])
+def test_chat_admission(monkeypatch, status, online, reserved, waiting, busy, allowed):
+    from app.services import compute_splice
     from app.api.routers import compute
     from app.services import compute_owner, compute_reassembly
     monkeypatch.setattr(compute.compute_consent, "require_active", AsyncMock())
     monkeypatch.setattr(compute_owner, "accepts_new_jobs", lambda node: True)
     monkeypatch.setattr(compute_reassembly, "coordinator_available", lambda: True)
-    monkeypatch.setattr(compute.health_reserve, "may_take_optional", AsyncMock(return_value=False))
-    monkeypatch.setattr(pc, "claim", AsyncMock())
+    state = dict(status=status, online_ids={pc.NODE} if online else set(),
+                 reserved_ids={pc.NODE} if reserved else set(),
+                 remainder_ids={pc.NODE} if not reserved else set())
+    monkeypatch.setattr(compute.health_reserve, "refresh", AsyncMock(return_value=state))
+    monkeypatch.setattr(pc, "system_work_waiting", AsyncMock(return_value=waiting))
+    monkeypatch.setattr(compute_splice, "_busy", AsyncMock(return_value=busy))
+    monkeypatch.setattr(pc, "claim", AsyncMock(return_value=None))
     result = asyncio.run(claim_ancap_chat(None, SimpleNamespace(id=pc.NODE, owner_id="owner")))
-    assert "reserved" in result["wait"]
-    pc.claim.assert_not_awaited()
+    assert pc.claim.await_count == int(allowed)
+    assert (result is None) == allowed

@@ -4,6 +4,10 @@ from uuid import uuid4
 
 from cryptography.exceptions import InvalidTag
 from redis.exceptions import RedisError
+from sqlalchemy import or_, select
+
+from app.db.models import ComputeJob
+from app.services.compute_clock import now
 
 from app.config import get_settings
 from app.services import pc_provider as pc
@@ -14,6 +18,16 @@ from app.services.home_chat_marketplace import pack_marketplace_prompt
 NODE = pc.CHAT_NODE
 SLOT = pc.CHAT_SLOT
 READY = SLOT + ":ready"
+
+
+async def system_work_waiting(session):
+    """Yield to both queued and retryable expired jobs before taking chat."""
+    expired = (ComputeJob.status == "running") & (ComputeJob.lease_until <= now())
+    return await session.scalar(
+        select(ComputeJob.id)
+        .where(or_(ComputeJob.status == "queued", expired), ComputeJob.attempts < 3)
+        .limit(1)
+    ) is not None
 
 
 async def online():
