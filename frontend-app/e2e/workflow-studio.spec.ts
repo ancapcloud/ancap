@@ -169,12 +169,17 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   expect(writes).toEqual([]);
   expect(exports).toEqual(["1"]);
   const projectField=page.getByRole("combobox",{name:"Project",exact:true});
+  // Import keeps the selected project, while portable export intentionally
+  // removes its ID. Switch away from that real selection, then restore it.
+  await expect(projectField).toHaveValue(project.id);
+  await projectField.selectOption("");
+  await expect(projectField).toHaveValue("");
+  await expect(qualityPreview.getByLabel("Sample result for local check")).toHaveValue("");
+  await expect(qualityCompare).toHaveCount(0);
   await projectField.selectOption(project.id);
   await expect(projectField).toHaveValue(project.id);
   await expect(qualityPreview.getByLabel("Sample result for local check")).toHaveValue("");
   await expect(qualityCompare).toHaveCount(0);
-  await projectField.selectOption("");
-  await expect(projectField).toHaveValue("");
   // A malformed replacement may not silently change the current editor.
   const importPlan = page.getByLabel("Import workflow plan",{exact:true});
   await importPlan.setInputFiles({
