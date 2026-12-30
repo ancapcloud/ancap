@@ -158,12 +158,23 @@ class BundleReceipt(BaseModel):
     fee_acp: Decimal | None
 
 
+class WorkflowStepReceipt(BaseModel):
+    position: int = Field(ge=1, le=5)
+    planned_offer_id: UUID
+    planned_model: str
+    recorded_offer_id: UUID | None
+    recorded_model: str | None
+
+
 class BuyerOrder(OrderView):
     mode: Mode = "sequential"
     bundle: BundleReceipt | None = None
     executed_offers: list[UUID] = Field(default_factory=list)
+    step_receipts: list[WorkflowStepReceipt] = Field(
+        default_factory=list, description="Recorded per-step response metadata; null is unknown, not necessarily failure."
+    )
     answer: str | None
-    model: str
+    model: str = Field(description="Legacy route summary; may include planned models. See step_receipts for recorded responses.")
     receipt: UUID | None
 
 

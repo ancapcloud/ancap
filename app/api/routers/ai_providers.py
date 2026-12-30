@@ -263,7 +263,7 @@ async def disputes(
     return await ai_orders.disputes(session, operator, offset, limit)
 
 
-@router.get("/ai-models/orders/{quote_id}", response_model=OrderView)
+@router.get("/ai-models/orders/{quote_id}", response_model=BuyerOrder)
 async def read_order(
     quote_id: UUID,
     session: DbSession,
@@ -271,8 +271,8 @@ async def read_order(
     user_id: str = Depends(require_auth),
 ):
     response.headers["Cache-Control"] = "private, no-store"
-    _, order = await ai_orders.existing(session, quote_id, user_id)
-    return order
+    quote, order = await ai_orders.existing(session, quote_id, user_id)
+    return ai_execution.buyer_view(order, quote)
 
 
 @router.post("/ai-models/orders/{quote_id}/decision", response_model=OrderView)

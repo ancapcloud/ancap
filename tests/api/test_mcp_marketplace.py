@@ -141,4 +141,7 @@ def test_buyer_account_key_quotes_and_buys_seller_model(client, monkeypatch):
     assert any(row["quote_id"] == quote["id"] for row in orders)
     loaded = _ok(_mcp(client, "ancap.get_order", {"quote_id": quote["id"]}, buyer_key))
     assert loaded["quote_id"] == quote["id"]
+    assert loaded["answer"] == "Private answer"
+    assert loaded["step_receipts"] == []
+    assert SECRET not in json.dumps(loaded)
     assert SECRET not in json.dumps(order)
