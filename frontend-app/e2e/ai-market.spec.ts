@@ -427,13 +427,13 @@ test("private notice opens an older exact AI order without submitting or accepti
   // Reject a successful HTTP response referring to another order, and clear the old answer.
   reply = {...order,quote_id:recent,answer:"Other order answer"};
   await page.getByRole("button",{name:"Refresh",exact:true}).click();
-  await expect(page.getByRole("alert")).toContainText("This order is unavailable");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("This order is unavailable");
   await expect(page.getByText("The earlier order result",{exact:true})).toHaveCount(0);
   await expect(page.getByText("Other order answer",{exact:true})).toHaveCount(0);
   // An ownership denial has exactly the same unavailable state.
   status = 404; reply = {detail:"Order not found"};
   await page.getByRole("button",{name:"Refresh",exact:true}).click();
-  await expect(page.getByRole("alert")).toContainText("This order is unavailable");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("This order is unavailable");
   status = 200; reply = order;
   await page.getByRole("button",{name:"Refresh",exact:true}).click();
   await expect(page.getByText("The earlier order result",{exact:true})).toBeVisible();
@@ -488,7 +488,7 @@ test("private AI order links require sign-in and reject invalid identifiers", as
   await page.goto("/ai/orders/"+id);
   await expect(page.getByRole("link",{name:"Sign in to view this order"})).toHaveAttribute("href","/login?next="+encodeURIComponent("/ai/orders/"+id));
   await page.goto("/ai/orders/invalid");
-  await expect(page.getByRole("alert")).toHaveText("Invalid order link.");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("Invalid order link.");
   expect(reads).toEqual([]);
 });
 
