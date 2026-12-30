@@ -93,7 +93,7 @@ function AssessmentForm({ runId, resultHash, initialCurrency = "USD" }: Props) {
       {state.assessment.note && <p className="whitespace-pre-wrap break-words text-sm">{state.assessment.note}</p>}
     </div> : state && !blocked ? <form onSubmit={submit} className="mt-4 space-y-4">
       <fieldset disabled={saving} className="space-y-4">
-        <label className="block text-sm">{copy.verdict}<select className="input mt-1" value={verdict} onChange={e => setVerdict(e.target.value as AssessmentVerdict | "")}>
+        <label className="block text-sm">{copy.verdict}<select aria-label={copy.verdict} className="input mt-1" value={verdict} onChange={e => setVerdict(e.target.value as AssessmentVerdict | "")}>
           <option value="">{copy.chooseVerdict}</option>
           {(["accepted", "revision_requested", "rejected"] as const).map(v => <option key={v} value={v}>{copy[v]}</option>)}
         </select></label>
