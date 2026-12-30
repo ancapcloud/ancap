@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -142,6 +143,7 @@ def test_buyer_account_key_quotes_and_buys_seller_model(client, monkeypatch):
     loaded = _ok(_mcp(client, "ancap.get_order", {"quote_id": quote["id"]}, buyer_key))
     assert loaded["quote_id"] == quote["id"]
     assert loaded["answer"] == "Private answer"
+    assert loaded["answer_sha256"] == hashlib.sha256(b"Private answer").hexdigest()
     assert loaded["step_receipts"] == []
     assert SECRET not in json.dumps(loaded)
     assert SECRET not in json.dumps(order)

@@ -29,3 +29,14 @@ describe("private AI order links", () => {
     }
   });
 });
+
+describe("stored answer hash", () => {
+  it("only keeps a properly formatted server hash with an actual answer", () => {
+    const hash="a".repeat(64);
+    expect(readOrderDetail({...row,answer_sha256:hash},id)?.answer_sha256).toBe(hash);
+    for(const answer_sha256 of [undefined,null,"",hash.toUpperCase(),hash+"a",{}]) {
+      expect(readOrderDetail({...row,answer_sha256},id)?.answer_sha256).toBeNull();
+    }
+    expect(readOrderDetail({...row,answer:null,answer_sha256:hash},id)?.answer_sha256).toBeNull();
+  });
+});

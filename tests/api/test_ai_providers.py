@@ -1,3 +1,4 @@
+import hashlib
 from datetime import timedelta
 from uuid import uuid4
 
@@ -913,6 +914,7 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
             assert order["status"] == "refunded" and asyncio.run(balances()) == before
             return
         assert order["status"] == "review" and order["answer"] == summary
+        assert order["answer_sha256"] == hashlib.sha256(summary.encode("utf-8")).hexdigest()
         for _ in range(2):
             assert (
                 client.post(
@@ -939,10 +941,12 @@ def test_paid_workflow(client, monkeypatch, fail_all, expire, bundle):
         return
     if fail_all:
         assert len(calls) == 2 and order["status"] == "refunded"
+        assert order["answer"] is None and order["answer_sha256"] is None
         assert asyncio.run(balances()) == before
     else:
         assert calls[2:] == [(SECRET + "2", "edit\n\nintermediate")]
         assert order["executed_offers"] == [b, c] and order["answer"] == "final"
+        assert order["answer_sha256"] == hashlib.sha256(b"final").hexdigest()
         assert [(step["planned_offer_id"],step["recorded_offer_id"]) for step in order["step_receipts"]] == [(a, b), (c, c)]
         detail = client.get(f"/v1/ai-models/orders/{key}", headers=buyer)
         assert detail.status_code == 200 and detail.json() == order

@@ -12,6 +12,7 @@ import { paid } from "../../models/paid";
 import { orderId } from "../../models/orderLink";
 import { WorkflowStepReceipt } from "../../models/WorkflowStepReceipt";
 import { readOrderDetail, type OrderDetail } from "./orderDetail";
+import { AnswerEvidence } from "./AnswerEvidence";
 
 const labels = {
   en: { title: "AI order", signIn: "Sign in to view this order", unavailable: "This order is unavailable. Check your account and try again.", invalid: "Invalid order link.", readOnly: "Read-only order detail. Opening it does not reserve funds, accept a result or submit an order.", charge: "Order amount", receipt: "Receipt reference", noAnswer: "No answer recorded.", back: "All orders" },
@@ -88,6 +89,7 @@ function PrivateOrder({ id }: { id: string }) {
       <WorkflowStepReceipt rows={snapshot.steps} mode={snapshot.mode} lang={lang}/>
       {snapshot.receipt && <p className="break-all">{t.receipt}: {snapshot.receipt}</p>}
       {snapshot.answer !== null ? <p className="whitespace-pre-wrap break-words rounded-xl bg-[var(--card)] p-4">{snapshot.answer}</p> : <p>{t.noAnswer}</p>}
+      <AnswerEvidence order={snapshot}/>
     </article>}
   </section>;
 }
