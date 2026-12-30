@@ -8,7 +8,7 @@ const run = {
   result_hash: "b".repeat(64),
   receipt: {proof: {
     require_model_result: true, input_hash: "a".repeat(64), executed_at: "2026-12-29T10:20:30.123456+00:00",
-    payment_intent_status: "captured", payment_confirmation: {payment_amount:{amount:"490.00000000",currency:"ACP"}, reference:"private-ref"},
+    payment_intent_status: "captured", payment_confirmation: {payment_amount:{amount:"490.000000000000000000",currency:"ACP"}, reference:"private-ref"},
     llm_usage: {provider:"anthropic",model:"claude-test",status:"succeeded",fallback_used:false,event_id:"private-event",prompt:"not shown"},
   }},
 };
@@ -16,7 +16,7 @@ const run = {
 describe("read-only business report receipt", () => {
   it("uses only server-recorded fields and distinguishes the input and result records", () => {
     expect(reportReceiptSnapshot(run, "buyer")).toEqual({
-      id, status:"completed", payment:"captured", paymentAmount:"490.00000000", inputHash:"a".repeat(64),
+      id, status:"completed", payment:"captured", paymentAmount:"490.000000000000000000", inputHash:"a".repeat(64),
       resultHash:"b".repeat(64), executedAt:"2026-12-29T10:20:30.123456+00:00", provider:"anthropic",
       model:"claude-test",modelStatus:"succeeded",templateFallback:false,
     });
@@ -46,6 +46,14 @@ describe("read-only business report receipt", () => {
     const reserved = {...run,status:"cancelled",receipt:{proof:{...run.receipt.proof,payment_intent_status:"reserved",
       payment_confirmation:{payment_amount:{amount:"490",currency:"EUR"}}}}};
     expect(reportReceiptSnapshot(reserved,"buyer")).toMatchObject({payment:"reserved",paymentAmount:null,resultHash:null});
+  });
+  it("preserves database-scale decimal amounts without a float conversion", () => {
+    const withAmount = (amount: string) => ({...run, receipt:{proof:{...run.receipt.proof,
+      payment_confirmation:{payment_amount:{amount,currency:"ACP"}}}}});
+    const exact = "999999999999999999.123456789012345678";
+    expect(reportReceiptSnapshot(withAmount(exact),"buyer")?.paymentAmount).toBe(exact);
+    expect(reportReceiptSnapshot(withAmount("490.0000000000000000001"),"buyer")?.paymentAmount).toBeNull();
+    expect(reportReceiptSnapshot(withAmount("1000000000000000000"),"buyer")?.paymentAmount).toBeNull();
   });
   it("requires the actual account, a valid run ID, report type and terminal state", () => {
     expect(reportReceiptSnapshot(run,"other")).toBeNull();

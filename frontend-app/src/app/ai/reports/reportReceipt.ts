@@ -14,9 +14,10 @@ function date(value: unknown): string | null {
   return Number.isFinite(parsed.valueOf()) && parsed.toISOString().slice(0, 19) === value.slice(0, 19) ? value : null;
 }
 
+// PaymentIntent.amount_value is Numeric(36, 18); preserve its exact decimal text.
 function acpAmount(value: unknown): string | null {
   const item = object(value);
-  return item.currency === "ACP" && typeof item.amount === "string" && /^\d{1,12}(?:\.\d{1,8})?$/.test(item.amount)
+  return item.currency === "ACP" && typeof item.amount === "string" && /^\d{1,18}(?:\.\d{1,18})?$/.test(item.amount)
     ? item.amount : null;
 }
 

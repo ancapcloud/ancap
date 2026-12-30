@@ -1143,7 +1143,7 @@ for (const refund of [false, true]) test("business report confirms one reservati
   const run = {id:"b21354ec-667f-418c-92b8-d2b627cbc446", owner_user_id:"buyer", workflow_slug:slug, status:"quoted", inputs:{evidence},
     price:{amount:"490.00",currency:"ACP"},receipt:{proof:{require_model_result:true,pricing_basis:{amount:"4.90",currency:"EUR"},payment_intent_status:"",
       input_hash:"a".repeat(64), executed_at:"2026-12-29T10:20:30+00:00",
-      payment_confirmation:{payment_amount:{amount:"490.00",currency:"ACP"},reference:"private-ref"},
+      payment_confirmation:{payment_amount:{amount:"490.000000000000000000",currency:"ACP"},reference:"private-ref"},
       llm_usage:{provider:"anthropic",model:"claude-test",status:"succeeded",fallback_used:false,event_id:"private-event"}}}};
   await page.route("**/v1/**", route => {
     const req = route.request();
@@ -1180,7 +1180,7 @@ for (const refund of [false, true]) test("business report confirms one reservati
   await expect(page.getByText(refund?"Reservation refunded":"Mobile button missing")).toBeVisible();
   const receipt = page.getByRole("region", {name:"Order receipt"});
   await expect(receipt.getByText(refund?"Refunded ACP":"Captured from reservation",{exact:true})).toBeVisible();
-  await expect(receipt.getByText("490.00 ACP",{exact:true})).toBeVisible();
+  await expect(receipt.getByText("490.000000000000000000 ACP",{exact:true})).toBeVisible();
   await expect(receipt.getByText("claude-test",{exact:true})).toBeVisible();
   await expect(receipt.getByText("Model returned a response",{exact:true})).toBeVisible();
   await expect(receipt.getByText("a".repeat(64),{exact:true})).toBeVisible();
