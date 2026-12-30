@@ -138,6 +138,14 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   await expect(model(1)).toHaveValue(offerId);
   await expect(page.getByText(/Provider share · 13.50 ACP/)).toHaveCount(0);
   await page.getByLabel("Automation name").fill("Unsaved Agency draft");
+  const qualityPreview=page.locator("#studio-quality-preview");
+  await qualityPreview.getByLabel("Sample result for local check").fill("first, exact phrase ORIGINAL_PRIVATE_SAMPLE_SENTINEL");
+  await qualityPreview.getByRole("button",{name:"Compare with revised result",exact:true}).click();
+  const qualityCompare=page.getByRole("region",{name:"Before / after criteria comparison"});
+  await qualityCompare.getByLabel("Revised result for local check").fill("second third REVISED_PRIVATE_SAMPLE_SENTINEL");
+  await expect(qualityCompare).toContainText("Newly passing: 1");
+  await expect(qualityCompare).toContainText("Newly failing: 1");
+  expect(writes).toEqual([]);
   const draftDownloadPromise=page.waitForEvent("download");
   await page.getByRole("button",{name:"Download editor draft",exact:true}).click();
   const draftDownload=await draftDownloadPromise;
@@ -153,8 +161,17 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   expect(rawDraft).not.toContain(offerId);
   expect(rawDraft).not.toContain(project.id);
   expect(rawDraft).not.toContain("Brand evidence");
+  expect(rawDraft).not.toContain("ORIGINAL_PRIVATE_SAMPLE_SENTINEL");
+  expect(rawDraft).not.toContain("REVISED_PRIVATE_SAMPLE_SENTINEL");
+  const localStorageSnapshot=await page.evaluate(()=>JSON.stringify([Object.entries(localStorage),Object.entries(sessionStorage)]));
+  expect(localStorageSnapshot).not.toContain("ORIGINAL_PRIVATE_SAMPLE_SENTINEL");
+  expect(localStorageSnapshot).not.toContain("REVISED_PRIVATE_SAMPLE_SENTINEL");
   expect(writes).toEqual([]);
   expect(exports).toEqual(["1"]);
+  await page.getByLabel("Project",{exact:true}).selectOption(project.id);
+  await expect(qualityPreview.getByLabel("Sample result for local check")).toHaveValue("");
+  await expect(qualityCompare).toHaveCount(0);
+  await page.getByLabel("Project",{exact:true}).selectOption("");
   // A malformed replacement may not silently change the current editor.
   const importPlan = page.getByLabel("Import workflow plan",{exact:true});
   await importPlan.setInputFiles({
@@ -686,12 +703,14 @@ test("Studio does not send paid manual runs when the recovery record cannot be s
 test("guest can download and preview a starter without saving, replacing only after confirmation", async ({page}) => {
   const writes:string[] = [];
   const privateReads:string[] = [];
+  const sampleLeaks:string[] = [];
   const starter = {id:"listing-pack", title:"Listing pack draft", summary:"Reusable listing answers.",
     steps:[{slug:"token-listing-pack",inputs:{audience:"listing editors"}}],
     test_cases:[{name:"Listing sections",required_text:["Token bio","Listing answers, exact"]}],
     require_review:true,sellable:false,executes:false,connection_ids:[],provider_connection_id:null};
   await page.route("**/v1/**",route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
+    if((req.url()+String(req.postData()??"")).includes("QUALITY_SAMPLE_SENTINEL")) sampleLeaks.push(path);
     const ok=(json:unknown)=>route.fulfill({json});
     if (req.method()!=="GET") writes.push(path);
     if (path.endsWith("/workflow-ops") || path.endsWith("/ai-providers")) privateReads.push(path);
@@ -732,20 +751,54 @@ test("guest can download and preview a starter without saving, replacing only af
   await expect(preview).toContainText("Missing: Listing answers, exact");
   await sample.fill('{"text":"TOKEN BIO; listing answers, exact"}');
   await expect(preview).toContainText("Groups matched: 1/1");
+  const compareButton=preview.getByRole("button",{name:"Compare with revised result",exact:true});
+  await compareButton.click();
+  const comparison=page.getByRole("region",{name:"Before / after criteria comparison"});
+  const revised=comparison.getByLabel("Revised result for local check");
+  await expect(comparison).not.toContainText("Newly failing:");
+  await revised.fill("TOKEN BIO QUALITY_SAMPLE_SENTINEL");
+  await expect(comparison).toContainText("Groups: Before 1/1 · After 0/1");
+  await expect(comparison).toContainText("Newly failing: 1");
+  await expect(comparison).toContainText("Lost: Listing answers, exact");
+  await sample.fill("TOKEN BIO QUALITY_SAMPLE_SENTINEL");
+  await revised.fill("TOKEN BIO; listing answers, exact");
+  await expect(comparison).toContainText("Groups: Before 0/1 · After 1/1");
+  await expect(comparison).toContainText("Newly passing: 1");
+  await expect(comparison).toContainText("Gained: Listing answers, exact");
+  await sample.fill('{"text":"TOKEN BIO; listing answers, exact"}');
+  await expect(comparison).toContainText("Still passing: 1");
   await page.getByLabel("Required phrase 1.2").fill("Different evidence");
   await expect(preview).toContainText("Groups matched: 0/1");
   await expect(preview).toContainText("Missing: Different evidence");
+  await expect(comparison).toContainText("Still failing: 1");
   await page.getByLabel("Required phrase 1.2").fill("");
   await expect(preview).toContainText("Complete or remove invalid test groups first.");
   await expect(preview).not.toContainText("Groups matched:");
+  await expect(comparison).not.toContainText("Still failing:");
+  await expect(comparison).toContainText("Complete or remove invalid test groups first.");
   await sample.fill("中".repeat(21334));
   await expect(preview).toContainText("exceeds 64 KB");
   await expect(sample).toHaveValue("");
   await sample.fill("TOKEN BIO");
+  await page.getByLabel("Required phrase 1.2").fill("Listing answers, exact");
+  await revised.fill("中".repeat(21334));
+  await expect(revised).toHaveValue("");
+  await expect(comparison).toContainText("After: Sample or test phrase exceeds 64 KB");
+  await expect(comparison).not.toContainText("Newly passing:");
+  await revised.fill("TOKEN BIO; Listing answers, exact");
+  await expect(comparison).toContainText("Newly passing: 1");
+  await preview.getByRole("button",{name:"Close comparison",exact:true}).click();
+  await expect(comparison).toHaveCount(0);
+  await compareButton.click();
+  await expect(revised).toHaveValue("");
+  await revised.fill("TOKEN BIO; Listing answers, exact");
+  await expect(comparison).toContainText("Newly passing: 1");
   await page.once("dialog", dialog=>dialog.accept());
   await page.getByRole("button",{name:"Preview in editor",exact:true}).click();
   await expect(sample).toHaveValue("");
+  await expect(comparison).toHaveCount(0);
   await expect(preview).toContainText("Paste a nonblank sample to check.");
+  expect(sampleLeaks).toEqual([]);
   expect(writes).toEqual([]);
   expect(privateReads).toEqual([]);
 });
