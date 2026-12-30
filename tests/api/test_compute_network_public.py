@@ -97,6 +97,9 @@ def test_empty_network_shows_zero_and_unknown_not_marketing_numbers(client):
     assert body["cpu_threads"] == 0
     assert body["gpus"] == 0
     assert body["free_ram_mb"] == 0
+    assert body["cpu_reported"] is False
+    assert body["gpu_reported"] is False
+    assert body["ram_reported"] is False
     assert body["models"] == []
     assert body["reserve"] == "unknown"
     assert body["eur_acp_rate"] == 100
@@ -118,6 +121,9 @@ def test_public_summary_counts_only_measured_opted_in_nodes(client):
     assert body["cpu_threads"] == METRICS["cpu_count"]
     assert body["free_ram_mb"] == METRICS["ram_total_mb"] - METRICS["ram_used_mb"]
     assert body["gpus"] == 0
+    assert body["cpu_reported"] is True
+    assert body["ram_reported"] is True
+    assert body["gpu_reported"] is False
     assert body["models"] == ["qwen2.5:3b"]
     assert body["reserve"] == "thin"
     encoded = str(body)
@@ -219,5 +225,32 @@ def test_unproven_heartbeat_counts_online_without_inventing_spare_capacity(clien
     assert body["idle"] == 0
     assert body["cpu_threads"] == 0
     assert body["free_ram_mb"] == 0
+    assert body["cpu_reported"] is True
+    assert body["ram_reported"] is True
+    assert body["gpu_reported"] is True
     assert body["models"] == []
     assert body["reserve"] == "thin"
+
+
+def test_reported_gpu_is_counted_and_missing_gpu_stays_unreported(client):
+    headers = _user(client)
+    gpu_metrics = {**METRICS, "gpu_count": 1, "gpu_percent": 10}
+    node_id, agent, path = _ready_node(client, headers, "gpu-node", gpu_metrics)
+    asyncio.run(isolate_nodes([node_id]))
+    client.post(path + "/heartbeat", headers=agent, json=gpu_metrics)
+    body = _public(client)
+    assert body["measured"] is True
+    assert body["idle"] == 1
+    assert body["gpus"] == 1
+    assert body["gpu_reported"] is True
+
+    silent_headers = _user(client)
+    silent_id, silent_agent, silent_path = _ready_node(
+        client, silent_headers, "cpu-only"
+    )
+    asyncio.run(isolate_nodes([silent_id]))
+    client.post(silent_path + "/heartbeat", headers=silent_agent, json=METRICS)
+    silent = _public(client)
+    assert silent["idle"] == 1
+    assert silent["gpus"] == 0
+    assert silent["gpu_reported"] is False
