@@ -269,6 +269,12 @@ class WorkflowRevenueSummaryPublic(BaseModel):
     referral_commission_totals: list[WorkflowRevenueMoneyPublic] = Field(default_factory=list)
 
 
+class BusinessReportReadiness(BaseModel):
+    status: Literal["configured", "unavailable"]
+    reason: Literal["configuration_present", "provider_not_configured", "eur_pricing_unavailable"]
+    live_verified: Literal[False] = False
+
+
 class BusinessReportHistoryItem(BaseModel):
     id: str
     workflow_slug: Literal["agency-cart-review", "agency-lead-review"]

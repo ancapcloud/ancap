@@ -60,9 +60,9 @@ from app.schemas import (
     WorkflowTemplatePublic,
     WorkflowTemplatesResponse,
 )
-from app.schemas.workflow_store import BusinessReportHistoryItem, BusinessReportHistoryResponse
+from app.schemas.workflow_store import BusinessReportHistoryItem, BusinessReportHistoryResponse, BusinessReportReadiness
 from app.services.ledger import append_event, balance_for_account, get_or_create_account, is_ledger_invariant_halted
-from app.services.agency_reports import REPORTS, business_report_history_query, complete_report, valid_evidence
+from app.services.agency_reports import REPORTS, business_report_history_query, business_report_readiness, complete_report, valid_evidence
 from app.services.llm import execute_paid_workflow_with_llm
 from app.services.mail import can_receive_system_email, send_email
 from app.services.notifications import create_notification
@@ -626,6 +626,14 @@ async def _get_settlement_intent_by_correlation_id(session: DbSession, correlati
     ).scalar_one_or_none()
 
 
+def _require_business_report_configuration() -> None:
+    if business_report_readiness(get_settings()).status != "configured":
+        raise HTTPException(503, detail={
+            "code": "BUSINESS_REPORT_UNAVAILABLE",
+            "message": "Business report configuration is unavailable; no new quote or reservation was created.",
+        })
+
+
 def _build_workflow_run_record(
     *,
     owner_user_id: str,
@@ -642,8 +650,7 @@ def _build_workflow_run_record(
     if template.slug in REPORTS:
         if not require_model_result or payment_currency != "ACP" or not valid_evidence(inputs):
             raise HTTPException(422, "Reports require model-only ACP checkout and 20–4000 characters of evidence")
-        if catalog_currency() != "EUR":
-            raise HTTPException(409, "Agency reports require EUR pricing")
+        _require_business_report_configuration()
 
     quoted_amount, usd_sticker, oracle_spot = quote_catalog_acp(
         template.price.amount,
@@ -1543,6 +1550,12 @@ async def export_workflow_store_revenue_csv(
     )
 
 
+@router.get("/business-report-readiness", response_model=BusinessReportReadiness)
+async def get_business_report_readiness(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return business_report_readiness(get_settings())
+
+
 @router.get("/business-report-history", response_model=BusinessReportHistoryResponse)
 async def list_business_report_history(
     session: DbSession,
@@ -1740,6 +1753,8 @@ async def _do_create_workflow_run_payment_intent(
 
     if current_status != WorkflowRunStatus.quoted:
         raise HTTPException(status_code=400, detail="Payment intent can only be created for quoted workflow runs")
+    if row.workflow_slug in REPORTS:
+        _require_business_report_configuration()
 
     payment_method = (body.payment_method or "credits").strip().lower()
     amount_value = Decimal(row.quoted_amount)
@@ -2455,7 +2470,10 @@ async def create_workflow_run(
 
     from app.services.market_economy import get_checkout_reference
 
-    await get_checkout_reference()
+    # Business reports require fixed EUR accounting, so preflight/build can
+    # reject unavailable configuration without looking up an unrelated oracle.
+    if template.slug not in REPORTS:
+        await get_checkout_reference()
 
     row = _build_workflow_run_record(
         owner_user_id=user_id,

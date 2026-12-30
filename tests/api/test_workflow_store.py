@@ -480,6 +480,9 @@ def test_agency_report_capture_and_reject_incomplete(client, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "external_token_racp_only", True)
     monkeypatch.setattr(settings, "llm_provider", "teneta_claude")
+    monkeypatch.setattr(settings, "anthropic_api_key", "synthetic-test-credential")
+    monkeypatch.setattr(settings, "anthropic_base_url", "https://example.test")
+    monkeypatch.setattr(settings, "llm_model", "synthetic-model")
     user, headers = _register_user(client)
     _deposit_user_credits(client, amount="2000", headers=headers)
     before = _user_balance(client, user["id"], headers=headers)
@@ -517,6 +520,10 @@ def test_agency_report_capture_and_reject_incomplete(client, monkeypatch):
 
 def test_business_report_history_filters_before_limit_and_excludes_content(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "external_token_racp_only", True)
+    monkeypatch.setattr(get_settings(), "llm_provider", "teneta_claude")
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "synthetic-test-credential")
+    monkeypatch.setattr(get_settings(), "anthropic_base_url", "https://example.test")
+    monkeypatch.setattr(get_settings(), "llm_model", "synthetic-model")
     owner, headers = _register_user(client)
     other, other_headers = _register_user(client)
     path = "/v1/workflow-store/business-report-history"
@@ -556,3 +563,78 @@ def test_business_report_history_filters_before_limit_and_excludes_content(clien
     assert [row["id"] for row in theirs["items"]] == [foreign]
     assert client.get(path + "?limit=101", headers=headers).status_code == 422
     assert client.get("/v1/workflow-store/runs/" + first, headers=other_headers).status_code == 404
+
+
+def test_business_report_preflight_blocks_new_quote_and_reservation_only(client, monkeypatch):
+    from app.services import llm
+    from unittest.mock import AsyncMock
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "external_token_racp_only", True)
+    monkeypatch.setattr(settings, "llm_provider", "disabled")
+    monkeypatch.setattr(settings, "llm_openrouter_fallback_enabled", True)
+    monkeypatch.setattr(settings, "openrouter_api_key", "synthetic-reserve-credential")
+    monkeypatch.setattr(settings, "llm_openrouter_fallback_model", "synthetic-reserve-model")
+    monkeypatch.setattr(settings, "llm_model", "synthetic-model")
+    monkeypatch.setattr(settings, "anthropic_base_url", "https://example.test")
+    primary = AsyncMock(side_effect=AssertionError("Preflight must never call a model"))
+    reserve = AsyncMock(side_effect=AssertionError("Preflight must never call the reserve"))
+    monkeypatch.setattr(llm, "_call_with_retry", primary)
+    monkeypatch.setattr(llm, "_call_openrouter_fallback", reserve)
+    store = "/v1/workflow-store"
+    runs = store + "/runs"
+    readiness = store + "/business-report-readiness"
+    response = client.get(readiness, headers={"Authorization": ""})
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    assert response.json() == {"status": "unavailable", "reason": "provider_not_configured", "live_verified": False}
+
+    owner, headers = _register_user(client)
+    _deposit_user_credits(client, amount="1500", headers=headers)
+    before = _user_balance(client, owner["id"], headers=headers)
+    body = {"workflow_slug": "agency-cart-review", "require_model_result": True,
+            "inputs": {"evidence": "Mobile checkout blocked on 360x800 only"}}
+    def unavailable(response):
+        assert response.status_code == 503, response.text
+        assert response.json()["detail"]["code"] == "BUSINESS_REPORT_UNAVAILABLE"
+
+    unavailable(client.post(runs, headers=headers, json=body))
+    monkeypatch.setattr(settings, "external_token_racp_only", False)
+    assert client.get(readiness).json()["reason"] == "eur_pricing_unavailable"
+    unavailable(client.post(runs, headers=headers, json=body))
+    monkeypatch.setattr(settings, "external_token_racp_only", True)
+    assert client.get(store + "/business-report-history", headers=headers).json()["items"] == []
+    monkeypatch.setattr(settings, "llm_provider", "teneta_claude")
+    monkeypatch.setattr(settings, "llm_openrouter_fallback_enabled", False)
+    monkeypatch.setattr(settings, "anthropic_api_key", "synthetic-test-credential")
+    assert client.get(readiness).json() == {"status": "configured", "reason": "configuration_present", "live_verified": False}
+    quote_headers = {**headers, "Idempotency-Key": uuid4().hex}
+    quote = client.post(runs, headers=quote_headers, json=body)
+    assert quote.status_code == 201, quote.text
+    run_id = quote.json()["id"]
+    url = runs + "/" + run_id
+
+    # Last inspected configuration can change; server checks again before a new reservation.
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    unavailable(client.post(url + "/payment-intents", headers=headers, json={"payment_method": "credits"}))
+    unavailable(client.post(url + "/repeat", headers=headers))
+    replay = client.post(runs, headers=quote_headers, json=body)
+    assert replay.status_code == 200 and replay.json()["id"] == run_id
+    assert client.get(url, headers=headers).json()["status"] == "quoted"
+    assert _user_balance(client, owner["id"], headers=headers) == before
+
+    # A configured reserve is sufficient to attempt fulfillment, not proof of reachability.
+    monkeypatch.setattr(settings, "llm_openrouter_fallback_enabled", True)
+    assert client.get(readiness).json()["status"] == "configured"
+    payment_headers = {**headers, "Idempotency-Key": uuid4().hex}
+    paid = client.post(url + "/payment-intents", headers=payment_headers, json={"payment_method": "credits"})
+    assert paid.status_code == 201 and paid.json()["reserved"]
+    assert _user_balance(client, owner["id"], headers=headers) == before - 490
+    monkeypatch.setattr(settings, "llm_provider", "disabled")
+    replay = client.post(url + "/payment-intents", headers=payment_headers, json={"payment_method": "credits"})
+    assert replay.status_code == 200 and replay.json()["reserved"]
+    cancelled = client.post(url + "/status", headers=headers, json={"status": "cancelled"})
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["item"]["receipt"]["proof"]["payment_intent_status"] == "refunded"
+    assert _user_balance(client, owner["id"], headers=headers) == before
+    primary.assert_not_awaited()
+    reserve.assert_not_awaited()

@@ -15,6 +15,7 @@ const offer = {
   checked_at: "2026-12-01T10:00:00Z", latency_ms: 52,
   per_request: { charge_acp: "13.00", racp_equivalent: "130.00", fee_acp: "1.30", provider_acp: "11.70" },
 };
+const reportConfigured = {status:"configured",reason:"configuration_present",live_verified:false};
 const accountKey = {
   active: false, key_prefix: null, created_at: null, last_used_at: null,
   requests: 0, successful_requests: 0, failed_requests: 0,
@@ -1320,6 +1321,7 @@ for (const refund of [false, true]) test("business report confirms one reservati
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const ok = (json:unknown) => route.fulfill({ json });
+    if(path.endsWith("/workflow-store/business-report-readiness")) return ok(reportConfigured);
     if (path.endsWith("/users/me")) return ok({id:"buyer", email:"buyer@example.test",display_name:"Buyer"});
     if (path.endsWith("/workflow-store/runs") && req.method()==="POST") {
       expect(req.postDataJSON()).toMatchObject({workflow_slug:slug,require_model_result:true,inputs:{evidence}});
@@ -1435,6 +1437,7 @@ test("Russian business report preview preserves the buyer's own input without a 
   await page.route("**/v1/**", route => {
     const req = route.request();
     if (req.method() !== "GET") writes.push(req.url());
+    if (new URL(req.url()).pathname.endsWith("/workflow-store/business-report-readiness")) return route.fulfill({json:reportConfigured});
     return route.fulfill({json: new URL(req.url()).pathname.endsWith("/users/me")
       ? {id: "buyer", email: "buyer@example.test"} : []});
   });
@@ -1728,6 +1731,7 @@ test("business report rejects a foreign quote and reservation without executing"
   await page.route("**/v1/**", route => {
     const req=route.request(), path=new URL(req.url()).pathname;
     const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/workflow-store/business-report-readiness")) return ok(reportConfigured);
     if(path.endsWith("/users/me")) return ok({id:"buyer",email:"buyer@example.test"});
     if(path.endsWith("/workflow-store/runs") && req.method()==="POST"){
       quotes++;
@@ -1767,4 +1771,62 @@ test("business report rejects a foreign quote and reservation without executing"
   await page.getByRole("button",{name:"Load status"}).click();
   await expect(page.getByRole("button",{name:"Run with reserved credits"})).toBeVisible();
   expect([quotes,reservations,executions,reads]).toEqual([2,1,0,1]);
+});
+
+
+test("report configuration blocks new orders and stale reservation without losing the free example", async ({page}) => {
+  const evidence = "Synthetic checkout observations from mobile";
+  const run = {id:"b21354ec-667f-418c-92b8-d2b627cbc446",owner_user_id:"buyer",workflow_slug:"agency-cart-review",status:"quoted",
+    inputs:{evidence},price:{amount:"490.00",currency:"ACP"},
+    receipt:{proof:{require_model_result:true,pricing_basis:{amount:"4.90",currency:"EUR"}}}};
+  let state:unknown={status:"unavailable",reason:"provider_not_configured",live_verified:false};
+  let quotes=0, payments=0, executes=0, checks=0, cancels=0;
+  await page.route("**/v1/**", route => {
+    const req=route.request(), path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me")) return ok({id:"buyer",email:"buyer@example.test"});
+    if(path.endsWith("/workflow-store/business-report-readiness")) {checks++; expect(req.method()).toBe("GET"); return ok(state);}
+    if(path.endsWith("/workflow-store/runs") && req.method()==="POST"){quotes++; return ok(run);}
+    if(path.endsWith("/payment-intents")) {
+      payments++;
+      return route.fulfill({status:503,json:{detail:{code:"BUSINESS_REPORT_UNAVAILABLE",message:"Configuration unavailable"}}});
+    }
+    if(path.endsWith("/execute")) executes++;
+    if(path.endsWith("/status")) {cancels++; return ok({item:{...run,status:"cancelled"}});}
+    return ok([]);
+  });
+  await page.goto("/ai/reports");
+  const input=page.getByLabel(/Public data only/);
+  const quote=page.getByRole("button",{name:/Review quote/});
+  const refresh=page.getByRole("button",{name:"Refresh availability"});
+  await input.fill(evidence);
+  await expect(page.getByText(/Report execution is not configured/)).toBeVisible();
+  const initialChecks=checks;
+  await expect(quote).toBeDisabled();
+  await page.getByText("View free report example",{exact:true}).click();
+  await expect(page.getByText(/Editorial example using fictional data/)).toBeVisible();
+  expect(quotes).toBe(0);
+  state={status:"configured",reason:"configuration_present",live_verified:true};
+  await refresh.click();
+  await expect(page.getByText(/Configuration could not be verified/)).toBeVisible();
+  await expect(quote).toBeDisabled();
+  state=reportConfigured;
+  await refresh.click();
+  await expect(page.getByText(/No model was contacted/)).toBeVisible();
+  await expect(input).toHaveValue(evidence);
+  await quote.click();
+  const pay=page.getByRole("button",{name:/Pay and run/});
+  await page.getByLabel(/I approve AI/).check();
+  await pay.click();
+  await expect(page.getByText(/No new quote or reservation was created/)).toBeVisible();
+  await expect(pay).toBeDisabled();
+  expect([quotes,payments,executes]).toEqual([1,1,0]);
+  state={status:"unavailable",reason:"provider_not_configured",live_verified:false};
+  await refresh.click();
+  await expect(page.getByText(/Report execution is not configured/)).toBeVisible();
+  await expect(pay).toBeDisabled();
+  await page.getByRole("button",{name:"Cancel order"}).click();
+  await expect(page.getByRole("button",{name:"New report"})).toBeVisible();
+  expect([quotes,payments,executes,cancels]).toEqual([1,1,0,1]);
+  expect(checks).toBe(initialChecks+3);
 });
