@@ -254,3 +254,29 @@ def test_reported_gpu_is_counted_and_missing_gpu_stays_unreported(client):
     assert silent["idle"] == 1
     assert silent["gpus"] == 0
     assert silent["gpu_reported"] is False
+
+    zero_headers = _user(client)
+    zero_metrics = {**METRICS, "gpu_count": 0}
+    zero_id, zero_agent, zero_path = _ready_node(
+        client, zero_headers, "gpu-zero", zero_metrics
+    )
+    asyncio.run(isolate_nodes([zero_id]))
+    client.post(zero_path + "/heartbeat", headers=zero_agent, json=zero_metrics)
+    zero = _public(client)
+    assert zero["idle"] == 1
+    assert zero["gpus"] == 0
+    assert zero["gpu_reported"] is True
+
+    missing_headers = _user(client)
+    missing_metrics = {**METRICS, "gpu_count": 1}
+    missing_id, missing_agent, missing_path = _ready_node(
+        client, missing_headers, "gpu-no-load", missing_metrics
+    )
+    asyncio.run(isolate_nodes([missing_id]))
+    client.post(
+        missing_path + "/heartbeat", headers=missing_agent, json=missing_metrics
+    )
+    missing = _public(client)
+    assert missing["idle"] == 1
+    assert missing["gpus"] == 0
+    assert missing["gpu_reported"] is False
