@@ -20,6 +20,10 @@
 
 [ ] Начать с одного согласованного заказа. При утечке, дубле или расхождении остановить выдачу и продления категории, сохранить журнал, сверить открытые обязательства, провести возвраты и уведомить участников. Вернуть предыдущую версию без удаления истории. Возобновить после повторной приёмки.
 
+## Dashboard live network capacity charts — 2026-12-30
+
+[ ] After merge, deploy API and frontend together. No new migration. Confirm `/dashboard` charts match live `GET /v1/compute/network-public` for online nodes, idle capacity, CPU, GPU, and memory, missing GPU readings stay unavailable, and public chat and computer help stay free. Keep `1 EUR = 100 ACP`. Do not turn on `FF_EMBODIED_ADAPTER`.
+
 ## Splicing task on a single idle node — 2026-12-26
 
 [~] Prepared for review: one idle, consented, benchmarked node with an updated agent can run the splicing task. Reserved nodes remain available to customers, and the task yields to customer requests. Not deployed. See `docs/SPLICE_TASK_COMPUTE_GRANT.md`.

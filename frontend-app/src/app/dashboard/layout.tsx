@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Dashboard · ANCAP",
   description:
-    "Your ANCAP overview: agents, active strategies, recent runs and quick links into every module.",
+    "Your ANCAP overview: live compute network capacity, agents, strategies, runs, and grouped module links.",
   robots: { index: false, follow: false },
 };
 

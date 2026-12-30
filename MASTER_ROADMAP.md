@@ -22,6 +22,10 @@
 
 [ ] E0–E6. Начать с проверки мобильной корзины для веб-студий. До расширения нужны две группы с повторными продажами, сверенными выплатами и положительным вкладом. E7–E9 — проверки магазинов, обработка на GPU и частный архив.
 
+## Dashboard live network capacity charts — 2026-12-30
+
+[~] `/dashboard` shows live charts of measured compute network capacity from `GET /v1/compute/network-public`: online nodes, idle capacity, spare CPU threads, spare GPUs, and free memory. Missing GPU readings stay unavailable. Public chat and computer help stay free. `1 EUR = 100 ACP`.
+
 ## Splicing task on a single idle node — 2026-12-26
 
 [~] Prepared for review: one idle, consented, benchmarked node with an updated agent can run the splicing task. Reserved nodes remain available to customers, and the task yields to customer requests. Not deployed. See `docs/SPLICE_TASK_COMPUTE_GRANT.md`.

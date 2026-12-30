@@ -406,6 +406,9 @@ class NetworkPublicView(BaseModel):
     cpu_threads: int
     gpus: int
     free_ram_mb: int
+    cpu_reported: bool = False
+    gpu_reported: bool = False
+    ram_reported: bool = False
     models: list[str]
     reserve: Literal["sufficient", "thin", "unknown"]
     eur_acp_rate: Literal[100] = 100

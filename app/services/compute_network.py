@@ -189,8 +189,26 @@ def _measured_capacity(node):
         "cpu_threads": cpu_count,
         "free_ram_mb": ram_total - ram_used,
         "gpus": gpus,
+        "gpu_reported": _gpu_reported(metrics),
         "models": models,
     }
+
+
+def _gpu_reported(metrics):
+    """True only when spare GPU capacity can be known from the reading.
+
+    A reported zero GPU count is a known zero. A positive count still needs a
+    utilization reading, otherwise spare GPUs stay unknown rather than zero.
+    """
+    if not isinstance(metrics, dict):
+        return False
+    gpu_count = _int(metrics.get("gpu_count"))
+    if gpu_count == 0:
+        return True
+    if gpu_count is None or gpu_count < 0:
+        return False
+    gpu_percent = metrics.get("gpu_percent")
+    return isinstance(gpu_percent, (int, float)) and not isinstance(gpu_percent, bool)
 
 
 def _opted_in_filters():
@@ -225,11 +243,13 @@ async def public_snapshot(s, *, extended=False):
     cpu_threads = 0
     gpus = 0
     free_ram_mb = 0
+    gpu_reported = bool(idle_ready)
     for node in idle_ready:
         measured = _measured_capacity(node)
         cpu_threads += measured["cpu_threads"]
         gpus += measured["gpus"]
         free_ram_mb += measured["free_ram_mb"]
+        gpu_reported = gpu_reported and measured["gpu_reported"]
         for label in measured["models"]:
             if label not in seen:
                 seen.add(label)
@@ -237,6 +257,12 @@ async def public_snapshot(s, *, extended=False):
     models.sort()
     online = len(online_nodes)
     eligible = len(idle_ready)
+    # Spare CPU and RAM are known whenever the public snapshot is measured:
+    # idle nodes must report those figures, and zero idle nodes means zero spare.
+    cpu_reported = online > 0
+    ram_reported = online > 0
+    if online > 0 and eligible == 0:
+        gpu_reported = True
     if online == 0:
         reserve = "unknown"
     elif eligible < TARGET:
@@ -261,6 +287,9 @@ async def public_snapshot(s, *, extended=False):
         "cpu_threads": cpu_threads,
         "gpus": gpus,
         "free_ram_mb": free_ram_mb,
+        "cpu_reported": cpu_reported,
+        "gpu_reported": gpu_reported,
+        "ram_reported": ram_reported,
         "models": models,
         "reserve": reserve,
         "eur_acp_rate": 100,

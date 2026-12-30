@@ -5,6 +5,9 @@ export type NetworkPublic = {
   cpu_threads: number;
   gpus: number;
   free_ram_mb: number;
+  cpu_reported?: boolean;
+  gpu_reported?: boolean;
+  ram_reported?: boolean;
   models: string[];
   reserve: "sufficient" | "thin" | "unknown";
   eur_acp_rate: number;

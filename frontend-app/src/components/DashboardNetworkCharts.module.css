@@ -1,0 +1,182 @@
+.section {
+  margin-bottom: 28px;
+  padding: 22px 22px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-gradient);
+  box-shadow: var(--shadow-soft);
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.title {
+  margin: 0 0 8px;
+  font-size: clamp(1.35rem, 2.4vw, 1.8rem);
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+
+.lead,
+.note,
+.caption,
+.models {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.badgeLive,
+.badgeMuted {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.badgeLive {
+  color: #05261d;
+  background: var(--accent);
+}
+
+.badgeMuted {
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  background: var(--surface-wash);
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.metrics li {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-wash);
+}
+
+.metrics span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.metrics strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 1.25rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.chartCard {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg-elev-1);
+}
+
+.chartCard h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  color: var(--text);
+}
+
+.chartBox {
+  width: 100%;
+  height: 240px;
+  margin-top: 10px;
+}
+
+.sparkGrid {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.sparkLabel {
+  margin: 0 0 4px;
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+
+.sparkBox {
+  width: 100%;
+  height: 92px;
+}
+
+.empty {
+  margin: 18px 0 8px;
+  color: var(--text-muted);
+  font-size: 0.95rem;
+}
+
+.models {
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.note {
+  margin-top: 8px;
+}
+
+@media (max-width: 900px) {
+  .metrics,
+  .charts {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .section {
+    padding: 18px 14px 16px;
+  }
+
+  .metrics,
+  .charts {
+    grid-template-columns: 1fr;
+  }
+
+  .chartBox {
+    height: 220px;
+  }
+}
