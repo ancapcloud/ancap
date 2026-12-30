@@ -59,3 +59,19 @@ export function sameOptimizerOffer(a:OptimizerOffer|undefined,b:OptimizerOffer):
   const cents=optimizerCents(a?.price_eur);
   return !!a&&a.id===b.id&&a.model===b.model&&cents!==null&&cents===optimizerCents(b.price_eur);
 }
+
+
+// A fresh optimizer response must preserve the evidence the buyer saw,
+// including order, repeated IDs, individual prices and capacity-driven choice.
+// Decimal serialization and client receipt time do not change the terms.
+export function sameOptimizerPlan(original:OptimizerPlan,fresh:OptimizerPlan):boolean {
+  const sameEvidence=(a:OptimizerEvidence,b:OptimizerEvidence)=>
+    sameOptimizerOffer(a,b)&&a.rating===b.rating&&a.latency_ms===b.latency_ms&&a.paid===b.paid&&a.refunded===b.refunded;
+  const sameRows=(a:OptimizerEvidence[],b:OptimizerEvidence[])=>
+    a.length===b.length&&a.every((row,i)=>sameEvidence(row,b[i]));
+  return original.priority===fresh.priority&&
+    optimizerCents(original.initial_price_eur)===optimizerCents(fresh.initial_price_eur)&&
+    optimizerCents(original.price_eur)===optimizerCents(fresh.price_eur)&&
+    optimizerCents(original.saving_acp)===optimizerCents(fresh.saving_acp)&&
+    sameRows(original.original_offers,fresh.original_offers)&&sameRows(original.offers,fresh.offers);
+}

@@ -1525,11 +1525,16 @@ def test_public_workflow_subscription(client, offer, monkeypatch):
             cheaper.price_eur = Decimal("0.09")
 
     asyncio.run(setup())
-    optimized = client.post(
-        base + "/optimize",
-        headers=buyer,
-        json={"offer_ids": [listing, listing], "priority": "price"},
-    ).json()
+    optimize_body = {"offer_ids": [listing, listing], "priority": "price"}
+    optimized_response = client.post(base + "/optimize", headers=buyer, json=optimize_body)
+    assert optimized_response.status_code == 200
+    assert optimized_response.headers["cache-control"] == "private, no-store"
+    optimized = optimized_response.json()
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", False)
+    disabled = client.post(base + "/optimize", headers=buyer, json=optimize_body)
+    assert disabled.status_code == 409
+    assert disabled.json()["detail"] == "Paid model calls are disabled"
+    monkeypatch.setattr(get_settings(), "ff_ai_paid_calls", True)
     assert Decimal(optimized["saving_acp"]) >= 8
     assert Decimal(optimized["initial_price_eur"]) == Decimal("0.26")
     assert [str(o["id"]) for o in optimized["original_offers"]] == [listing, listing]

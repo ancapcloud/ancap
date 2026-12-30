@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {optimizerCents, readOptimizerPlan, sameOptimizerOffer} from "./optimizerEvidence";
+import {optimizerCents, readOptimizerPlan, sameOptimizerOffer, sameOptimizerPlan} from "./optimizerEvidence";
 
 const offer=(id:string,price_eur:string)=>({id,model:"same",price_eur,latency_ms:25,paid:9,refunded:1,rating:90});
 const payload=()=>({original_offers:[offer("a","0.13"),offer("b","0.15")],offers:[offer("c","0.09"),offer("c","0.09")],initial_price_eur:"0.28",price_eur:"0.18",saving_acp:"10.00"});
@@ -32,5 +32,22 @@ describe("optimizer comparison evidence",()=>{
       expect(()=>read({...payload(),offers:[{...offer("c","0.09"),...patch},offer("e","0.09")]})).toThrow();
     const unknown={...offer("c","0.09"),paid:0,refunded:0,rating:null,latency_ms:null};
     expect(read({...payload(),offers:[unknown,unknown]}).offers).toEqual([unknown,unknown]);
+  });
+});
+
+describe("repeat optimizer inspection before apply",()=>{
+  it("accepts only the same ordered evidence, ignoring decimal representation and receipt time",()=>{
+    const original=read(payload());
+    const p=payload();
+    const refreshed=readOptimizerPlan({...p,price_eur:"0.1800",saving_acp:"10",offers:p.offers.map(x=>({...x,price_eur:"0.0900"}))},["a","b"],"balanced","2026-12-30T12:00:00Z");
+    expect(sameOptimizerPlan(original,refreshed)).toBe(true);
+    for(const patch of [
+      {offers:[offer("other","0.09"),offer("c","0.09")]},
+      {offers:[offer("c","0.08"),offer("c","0.08")],price_eur:"0.16",saving_acp:"12"},
+      {offers:p.offers.map(x=>({...x,latency_ms:99}))},
+      {offers:p.offers.map(x=>({...x,rating:80,paid:8,refunded:2}))},
+      {saving_acp:"11"},
+    ]) expect(sameOptimizerPlan(original,read({...p,...patch}))).toBe(false);
+    expect(sameOptimizerPlan(original,readOptimizerPlan(p,["a","b"],"price","2026-12-30T12:00:00Z"))).toBe(false);
   });
 });

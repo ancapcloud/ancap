@@ -72,8 +72,9 @@ async def publish(
 
 @router.post("/ai-models/optimize")
 async def optimize(
-    body: OptimizeRequest, session: DbSession, user_id: str = Depends(require_auth)
+    body: OptimizeRequest, session: DbSession, response: Response, user_id: str = Depends(require_auth)
 ):
+    response.headers["Cache-Control"] = "private, no-store"
     await enforce_rate_limit(key=f"optimize:{user_id}", limit=20, window_seconds=60)
     return await market.optimize(session, user_id, body)
 

@@ -9,7 +9,7 @@ import { aiMarket } from "@/locales/aiMarket";
 import { paid } from "./paid";
 import {matchesSubmittedOrder} from "./checkoutRecovery";
 import {restoreWorkflowQuote,persistWorkflowQuote,clearWorkflowQuote} from "./workflowRecovery";
-import { readOptimizerPlan, sameOptimizerOffer, type OptimizerEvidence as Evidence, type OptimizerPlan as Plan } from "./optimizerEvidence";
+import { readOptimizerPlan, sameOptimizerOffer, sameOptimizerPlan, type OptimizerEvidence as Evidence, type OptimizerPlan as Plan } from "./optimizerEvidence";
 import { workflowText } from "./workflowText";
 import { readTeamSelection } from "./teamSelection";
 import { Attachment, models } from "./ComputeTools";
@@ -37,6 +37,14 @@ const optimizerErrorCopy = {
   uk: "Порівняння недоступне або суперечливе. Зміни не застосовано; оновіть каталог і порівняйте знову.",
   de: "Vergleich nicht verfügbar oder widersprüchlich. Keine Änderungen angewendet; Katalog aktualisieren und erneut vergleichen.",
   "zh-Hant": "比較無法使用或內容不一致。未套用任何變更；請重新整理目錄再比較。",
+} as const;
+
+const optimizerApplyCopy = {
+  en: "Applying compares the same ordered offers again without model calls or charges. If the recommendation or evidence changes, your draft is kept; compare again. This does not reserve capacity.",
+  ru: "Перед применением те же предложения проверяются повторно без вызовов моделей и списаний. Если рекомендация или данные изменились, черновик сохраняется: сравните снова. Вызовы не резервируются.",
+  uk: "Перед застосуванням ті самі пропозиції перевіряються повторно без викликів моделей і списань. Якщо рекомендація або дані змінилися, чернетка зберігається: порівняйте знову. Виклики не резервуються.",
+  de: "Beim Anwenden werden dieselben Angebote erneut verglichen, ohne Modellaufrufe oder Kosten. Ändern sich Empfehlung oder Nachweise, bleibt der Entwurf unverändert. Erneut vergleichen. Keine Kapazitätsreservierung.",
+  "zh-Hant": "套用前會再次比較相同順序的方案，不呼叫模型也不扣款。若建議或資料變更，保留草稿並重新比較。這不會預留容量。",
 } as const;
 
 const teamSelectionCopy = {
@@ -144,6 +152,28 @@ export function Workflow({ ownerId, offers: initial, done, preset, comparisonIds
     plan.offers.some((o,i)=>o.model!==plan.original_offers[i].model ||
       (offers.some(a=>a.id===o.id) && !sameOptimizerOffer(offers.find(a=>a.id===o.id),o)))
   );
+  const latestOptimizer=useRef({plan,stalePlan,steps,priority,ownerId});
+  useLayoutEffect(()=>{latestOptimizer.current={plan,stalePlan,steps,priority,ownerId};},[plan,stalePlan,steps,priority,ownerId]);
+  async function applyOptimization() {
+    if(!plan||stalePlan||busy||!recoveryReady||recoveryBlocked||pendingQuote||!restoreRecovery())return;
+    const captured=plan, originalSteps=steps, ids=steps.map(s=>s.offer_id);
+    setBusy(true);setOptimizationError(false);setConfirmed(false);
+    try {
+      // The optimizer uses the complete current inventory and checks repeated
+      // demand for the same provider. A catalogue page cannot establish that.
+      const data=await apiFetch("/ai-models/optimize",{method:"POST",cache:"no-store",body:JSON.stringify({offer_ids:ids,priority})});
+      if(!active.current)return;
+      const current=latestOptimizer.current;
+      const fresh=readOptimizerPlan(data,ids,priority,new Date().toISOString());
+      if(current.plan!==captured||current.stalePlan||current.steps!==originalSteps||
+         current.priority!==priority||current.ownerId!==ownerId||!sameOptimizerPlan(captured,fresh))throw Error();
+      if(!restoreRecovery())return;
+      setExtra(previous=>Array.from(new Map([...previous,...fresh.offers].map(o=>[o.id,o])).values()));
+      change(originalSteps.map((s,i)=>({...s,offer_id:fresh.offers[i].id,fallback_id:""})));
+    } catch {
+      if(active.current){setPlan(null);setOptimizationError(true);}
+    } finally {if(active.current)setBusy(false);}
+  }
   function downloadComparison() {
     if (!plan) return;
     // Do not export workflow instructions, account data, provider credentials,
@@ -359,7 +389,7 @@ export function Workflow({ ownerId, offers: initial, done, preset, comparisonIds
             </select>
           </label>
           <label>{t.backup}
-            <select className={field} value={s.fallback_id} onChange={e => patch({fallback_id:e.target.value})}>
+            <select className={field} aria-label={t.backup+" "+(i+1)} value={s.fallback_id} onChange={e => patch({fallback_id:e.target.value})}>
               <option value="">{t.none}</option>
               {offers.filter(o => o.id !== s.offer_id && o.model === primary?.model && o.price_eur === primary.price_eur).map(option)}
             </select>
@@ -394,11 +424,8 @@ export function Workflow({ ownerId, offers: initial, done, preset, comparisonIds
           <p>{compareText.note}</p>
           <button type="button" onClick={downloadComparison}>{compareText.download}</button>
           {stalePlan&&<p role="status">{compareText.stale}</p>}
-          <button type="button" disabled={stalePlan} onClick={()=>{
-            if(stalePlan)return;
-            setExtra(Array.from(new Map([...extra,...plan.offers].map(o=>[o.id,o])).values()));
-            change(steps.map((s,i)=>({...s,offer_id:plan.offers[i].id,fallback_id:""})));
-          }}>{ru?"Применить и сбросить резервных поставщиков":"Apply and clear backups"}</button>
+          <p className="text-xs text-[var(--text-muted)]">{optimizerApplyCopy[lang]}</p>
+          <button type="button" disabled={stalePlan||!recoveryReady||recoveryBlocked||!!pendingQuote} onClick={()=>void applyOptimization()}>{ru?"Применить и сбросить резервных поставщиков":"Apply and clear backups"}</button>
         </>}
       </fieldset>}
       {!preset&&<fieldset disabled={busy} className="grid gap-2 rounded-xl border p-3">
