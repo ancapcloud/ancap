@@ -11,28 +11,13 @@ import { ReportReceipt } from "./ReportReceipt";
 import { ReportAssessment } from "./ReportAssessment";
 import { ReportGuide } from "./ReportGuide";
 
+import { reportRoles as roles, type ReportRole as Role, type ReportRun as Run, validateReportRun, ReportResponseError } from "./reportRun";
+
 const base = "/workflow-store/runs";
-const roles = {
-  "agency-cart-review": "AI Quality Manager",
-  "agency-lead-review": "AI Sales",
-};
-type Role = keyof typeof roles;
-type Run = {
-  id: string; workflow_slug: Role; status: string; inputs: { evidence: string };
-  price: { amount: string; currency: string };
-  receipt: { proof: { require_model_result: boolean; pricing_basis: {amount: string; currency: string}; payment_intent_status?: string } };
-  result?: { deliverable?: Record<string, string> };
-};
 const primary = "rounded-xl bg-emerald-400 px-5 py-3 font-semibold text-slate-950 disabled:opacity-40";
 const secondary = "rounded-xl border border-[var(--border)] px-4 py-3 disabled:opacity-40";
 const path = (run: Run) => base + "/" + encodeURIComponent(run.id);
-function validate(data: Run, id?: string) {
-  if (!data?.id || (id && data.id !== id) || !Object.hasOwn(roles, data.workflow_slug)
-    || data.receipt?.proof?.require_model_result !== true || data.price?.currency !== "ACP"
-    || Number(data.price.amount) !== 490 || data.receipt.proof.pricing_basis?.currency !== "EUR"
-    || Number(data.receipt.proof.pricing_basis.amount) !== 4.9) throw Error("Terms unavailable");
-  return data;
-}
+const expectedRun = (run: Run) => ({id:run.id,workflow_slug:run.workflow_slug,evidence:run.inputs.evidence});
 
 export default function ReportsClient({ publicGuide }: {publicGuide: boolean}) {
   const { user, isLoading } = useAuth();
@@ -59,6 +44,7 @@ function Reports({ ru, member, ownerId, loading, publicGuide }: {ru:boolean; mem
   const current = run?.workflow_slug ?? role;
   const cart = current === "agency-cart-review";
   const terms = t("Один отчёт · €4,90 · 490 ACP · без подписки", "One report · €4.90 · 490 ACP · no subscription");
+  const invalid = t("Не удалось подтвердить принадлежность или данные отчёта. Загрузите статус заказа.", "The report response could not be verified. Load the order status.");
   const retry = t("Проверьте статус заказа перед повтором.", "Check the order status before retrying.");
   function show(next: Run | null) {
     setRun(next); agree(false); recover(""); fail("");
@@ -80,21 +66,20 @@ function Reports({ ru, member, ownerId, loading, publicGuide }: {ru:boolean; mem
     try {
       if (kind === "quote") {
         key.current ||= crypto.randomUUID();
-        const data = validate(await apiFetch(base, {
+        const data = validateReportRun(await apiFetch(base, {
           method:"POST", headers:{"Idempotency-Key":key.current},
           body:JSON.stringify({workflow_slug:role, require_model_result:true, payment_currency:"ACP", inputs:{evidence:input.trim()}}),
-        }));
-        if (data.workflow_slug !== role || data.inputs.evidence !== input.trim()) throw Error();
+        }), ownerId, {workflow_slug:role,evidence:input.trim()});
         if (active.current) show(data);
       } else if (kind === "refresh") {
         const id = restore || run?.id;
         if (!id) return;
-        const data = validate(await apiFetch(base + "/" + encodeURIComponent(id), {cache:"no-store"}),id);
+        const data = validateReportRun(await apiFetch(base + "/" + encodeURIComponent(id), {cache:"no-store"}),ownerId,run ? expectedRun(run) : {id});
         if (active.current) show(data);
       } else if (run) {
         if (kind === "cancel") {
           const data = await apiFetch(path(run)+"/status",{method:"POST",body:JSON.stringify({status:"cancelled"})});
-          if (active.current) show(validate(data.item,run.id));
+          if (active.current) show(validateReportRun(data?.item,ownerId,expectedRun(run)));
           return;
         }
         if (kind === "pay") {
@@ -102,16 +87,22 @@ function Reports({ ru, member, ownerId, loading, publicGuide }: {ru:boolean; mem
           const payment = await apiFetch(path(run)+"/payment-intents",{
             method:"POST",headers:{"Idempotency-Key":"report-"+run.id},body:JSON.stringify({payment_method:"credits"}),
           });
-          const paid = validate(payment.run,run.id);
-          if (!payment.reserved || paid.status !== "paid") throw Error();
+          const paid = validateReportRun(payment?.run,ownerId,expectedRun(run));
+          if (payment?.reserved !== true || paid.status !== "paid") throw new ReportResponseError();
           if (!active.current) return;
           show(paid);
         } else if (run.status !== "paid") return;
         const data = await apiFetch(path(run)+"/execute",{method:"POST",signal:AbortSignal.timeout(210000)});
-        if (active.current) show(validate(data.item,run.id));
+        if (active.current) show(validateReportRun(data?.item,ownerId,expectedRun(run)));
       }
     } catch (e) {
-      if (active.current) fail(e instanceof ApiError && e.status === 402
+      if (active.current && (e instanceof ReportResponseError || e instanceof SyntaxError || (e instanceof ApiError && [401,403,404].includes(e.status)))) {
+        // Remember the requested ID, not an ID supplied by the rejected response.
+        // Leave the existing quote idempotency key intact if there is no known order.
+        setRun(null);
+        recover(restore || run?.id || "");
+        fail(kind === "quote" ? t("Не удалось подтвердить цену. Оплата не запускалась.", "Quote unavailable. Payment was not started.") : invalid);
+      } else if (active.current) fail(e instanceof ApiError && e.status === 402
         ? t("Недостаточно ACP. Пополните баланс и обновите статус.", "Insufficient ACP. Add credits and refresh status.")
         : kind === "quote" ? t("Не удалось подтвердить цену. Оплата не запускалась.", "Quote unavailable. Payment was not started.") : retry);
     } finally { lock.current = false; if (active.current) setBusy(false); }
