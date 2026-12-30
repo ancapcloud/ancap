@@ -37,7 +37,8 @@ async def consent(session, owner, key, allow, renew_daily=False):
     if allow:
         ai_orders.require(
             get_settings().ff_ai_paid_calls
-            and ai_providers.view(row).status == "published",
+            and ai_providers.view(row, conn).status == "published"
+            and ai_providers.matching_connection(row, conn),
             "Paid calls unavailable",
         )
     stamp = ai_providers.now()

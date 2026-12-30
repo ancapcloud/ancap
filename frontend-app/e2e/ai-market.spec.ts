@@ -620,7 +620,7 @@ test("offers stay private until explicit publication and can be removed", async 
         expect(request.postDataJSON()).toEqual({ connection_id: "connection", price_eur: "0.13" });
         status = "pending";
       }
-      return ok(status ? [{...offer, connection_id:"connection", status, paid_enabled:true,
+      return ok(status ? [{...offer, connection_id:"connection", status, paid_enabled:true, connection_model_matches:true,
         calls_left:remaining, paid_consent_at: allowed ? "2026-12-01T10:00:00Z" : null }] : []);
     }
     if (path.endsWith("/listing/budget")) {
@@ -1155,7 +1155,7 @@ test("seller saves an Anthropic key on the marketplace", async ({ page }) => {
       listed = true;
       return route.fulfill({ status: 201, json: { id: "listing" } });
     }
-    if (path.endsWith("/ai-providers")) return ok(listed ? [{ ...offer, connection_id: "connection", status: "pending" }] : []);
+    if (path.endsWith("/ai-providers")) return ok(listed ? [{ ...offer, connection_id: "connection", status: "pending",connection_model_matches:true }] : []);
     return ok([]);
   });
   await page.goto("/ai/models");
@@ -1359,7 +1359,7 @@ test("signed-out report recovery preserves the run ID across sign-in", async ({ 
 test("seller readiness explains listing visibility without contacting providers", async ({page}) => {
   let phase=0;
   const writes:string[]=[];
-  const base={...offer,connection_id:"connection",paid_enabled:true,paid_consent_at:"2026-12-01T10:00:00Z",calls_left:2};
+  const base={...offer,connection_id:"connection",paid_enabled:true,connection_model_matches:true,paid_consent_at:"2026-12-01T10:00:00Z",calls_left:2};
   await page.route("**/v1/**",route=>{
     const request=route.request(),path=new URL(request.url()).pathname;
     const ok=(json:unknown)=>route.fulfill({json});
@@ -1378,6 +1378,7 @@ test("seller readiness explains listing visibility without contacting providers"
         {...base,id:"disabled",status:"published",paid_enabled:false},
         {...base,id:"exhausted",status:"published",calls_left:0},
         {...base,id:"ready",status:"published"},
+        {...base,id:"mismatch",status:"published",connection_model_matches:false,paid_consent_at:null,calls_left:0},
       ]);
     }
     return ok([]);
@@ -1386,15 +1387,23 @@ test("seller readiness explains listing visibility without contacting providers"
   const seller=page.locator("#offers");
   for(const reason of ["Not in the public catalogue: the 24-hour check expired.","Not in the public catalogue: private offer.","Not in the public catalogue: the last connection check failed.","Published for estimates only: paid calls are disabled on the platform.","Published for estimates only: no permitted calls remaining.","Published with permission and remaining calls at the time of this snapshot."])
     await expect(seller.getByText(reason,{exact:true})).toBeVisible();
-  await expect(seller.getByText("24-hour check ends",{exact:true})).toHaveCount(5);
+  const mismatch=seller.locator("fieldset").filter({hasText:"Model no longer matches its saved connection."});
+  await expect(mismatch.getByText("Model no longer matches its saved connection. Do not spend on a new check; review the connection, or remove and recreate the offer only if you choose.",{exact:true})).toBeVisible();
+  await expect(mismatch.getByRole("button",{name:"Check and publish for 24 hours",exact:true})).toBeDisabled();
+  await expect(mismatch.getByRole("button",{name:"Allow one paid call",exact:true})).toBeDisabled();
+  await expect(mismatch.getByRole("button",{name:"Allow calls",exact:true})).toBeDisabled();
+  await expect(seller.getByText("24-hour check ends",{exact:true})).toHaveCount(6);
   phase=1;
   await seller.getByRole("button",{name:"Refresh",exact:true}).click();
   await expect(seller.getByRole("alert")).toBeVisible();
   await expect(seller.getByText("Published with permission and remaining calls at the time of this snapshot.")).toHaveCount(0);
-  await expect(seller.getByText("Refresh to see the current listing snapshot.")).toHaveCount(6);
+  await expect(seller.getByText("Refresh to see the current listing snapshot.")).toHaveCount(7);
+  for(const control of await seller.getByRole("button",{name:"Check and publish for 24 hours",exact:true}).all()) await expect(control).toBeDisabled();
+  await expect(seller.getByRole("button",{name:"Revoke permission",exact:true}).first()).toBeEnabled();
   phase=2;
   await seller.getByRole("button",{name:"Refresh",exact:true}).click();
   await expect(seller.getByText("Published for estimates only: no current permission for paid calls.")).toBeVisible();
+  await expect(seller.getByRole("button",{name:"Allow one paid call",exact:true})).toBeEnabled();
   expect(writes).toEqual([]);
 });
 

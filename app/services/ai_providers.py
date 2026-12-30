@@ -42,6 +42,10 @@ def now():
     return datetime.now(UTC)
 
 
+def matching_connection(row, conn):
+    return conn.kind in LISTING_KINDS and default_model(conn.kind, conn.config_json) == row.model
+
+
 def eligible(row, conn):
     return (
         row.status == "published"
@@ -49,13 +53,14 @@ def eligible(row, conn):
         and row.checked_at + TTL > now()
         and row.calls_left > 0
         and row.paid_consent_at
-        and conn.kind in LISTING_KINDS
-        and default_model(conn.kind, conn.config_json) == row.model
+        and matching_connection(row, conn)
     )
 
 
 def view(row, conn=None):
     result = ProviderView.model_validate(row)
+    if conn is not None:
+        result.connection_model_matches = matching_connection(row, conn)
     if conn and conn.kind == "pc_qwen":
         policy = conn.config_json.get("renewal", {})
         if policy.get("listing") == str(row.id):
@@ -103,7 +108,7 @@ async def register(session, owner, body):
     row = await session.scalar(stmt)
     if not row:
         raise HTTPException(409, "Connection already registered")
-    return view(row)
+    return view(row, connection)
 
 
 async def mine(session, owner):
@@ -161,6 +166,8 @@ async def check(session, owner, listing_id, publish):
     if not pair:
         raise HTTPException(404, "Offer not found")
     listing, connection = pair
+    if not matching_connection(listing, connection):
+        raise HTTPException(409, "Listing model no longer matches connection")
     stamp = now()
     start = monotonic()
     try:
@@ -201,7 +208,7 @@ async def check(session, owner, listing_id, publish):
         connection.config_json = {
             k: v for k, v in connection.config_json.items() if k != "renewal"
         }
-    return view(refreshed)
+    return view(refreshed, connection)
 
 
 async def resolve_step_offer(session, owner, offer_id, *, draft=False):
@@ -346,7 +353,7 @@ async def catalog(session, offset, limit, *, runtime="all", sort="price", model_
         matched = {str(key): (cfg or {}).get("qwen_demand_pricing") for key, cfg in candidates}
     return [
         public_offer(
-            row,
+            row, conn,
             demand_price_cap_acp=CAP if reciprocal_opt_in(
                 opted.get(str(row.id)), matched.get(partners.get(str(row.id))), str(row.id)
             ) else None,
@@ -372,23 +379,21 @@ async def inspect_team_offers(session, buyer, keys):
     )).all()
     # Do not expose connection metadata or a reason for missing private offers.
     terms = {
-        str(row.id): public_offer(row, runtime="local" if conn.kind == "pc_qwen" else "hosted")
+        str(row.id): public_offer(row, conn, runtime="local" if conn.kind == "pc_qwen" else "hosted")
         for row, conn in rows if eligible(row, conn)
     }
     return [terms[str(key)] for key in keys
             if str(key) in terms and terms[str(key)].paid_available]
 
 
-def public_offer(row, *, demand_price_cap_acp=None, runtime="hosted"):
+def public_offer(row, conn, *, demand_price_cap_acp=None, runtime="hosted"):
     """Estimate a standalone request in hundredths of ACP, with no tier discount."""
     charge = eur_to_acp(row.price_eur)
     (line,) = allocate([QuoteLine(str(row.id), "ai", int(charge * 100))])
     check_fresh = bool(row.checked_at and row.checked_at > now() - TTL)
     paid_available = (
         get_settings().ff_ai_paid_calls
-        and row.calls_left > 0
-        and row.paid_consent_at is not None
-        and check_fresh
+        and bool(eligible(row, conn))
     )
     return ModelOffer(
         demand_price_cap_acp=demand_price_cap_acp,

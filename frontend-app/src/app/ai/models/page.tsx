@@ -37,6 +37,7 @@ type Offer = {
   check_fresh?: boolean;
 };
 type Listing = Pick<Offer, "id" | "model" | "price_eur"> & {
+  connection_model_matches?: boolean | null;
   paid_enabled?: boolean;
   calls_left?: number;
   daily_limit?: number | null;
@@ -91,8 +92,16 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
     return () => controller.abort();
   }, [revision, onOwned]);
 
-  async function mutate(path: string, body?: object) {
+  const snapshotCurrent = !loading && !busy && !error && snapshot?.revision === revision;
+  async function mutate(path: string, body?: { [key: string]: unknown }) {
     if (busy || loading) return;
+    // A previous or mismatched snapshot cannot authorize a new provider check
+    // or positive call budget. Explicit revoke/stop remains available.
+    const positive = path.endsWith("/checks") ||
+      (path.endsWith("/budget") && body?.calls !== 0) ||
+      (path.endsWith("/consent") && body?.allow_one_call !== false);
+    if (positive && (!snapshotCurrent || !offers.some(row =>
+      path.startsWith("/" + row.id + "/") && row.connection_model_matches === true))) return;
     setBusy(true);
     setError(false);
     try {
@@ -183,15 +192,16 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
     <div aria-live="polite">
       {offers.map(row => {
         const path = "/" + row.id;
+        const canAuthorize = snapshotCurrent && row.connection_model_matches === true;
         const check = (publish: boolean) => mutate(path + "/checks", {
           confirm_provider_call: true, publish_on_success: publish,
         });
         return <fieldset key={row.id} disabled={busy || loading} className="mt-5 grid min-w-0 gap-3 border-t border-[var(--border)] pt-4">
           <div className="break-all font-semibold">{row.model} · €{row.price_eur}</div>
           <div className={muted}>{connections.find(x => x.id === row.connection_id)?.name} · {c[row.status]}</div>
-          <SellerAvailabilityPanel row={row} receivedAt={!loading && !busy && !error && snapshot?.revision === revision ? snapshot.receivedAt : null} />
-          {row.status !== "published" && <button className={button} onClick={() => check(false)}>{c.privateCheck}</button>}
-          <button className={primary} onClick={() => check(true)}>{c.publish}</button>
+          <SellerAvailabilityPanel row={row} receivedAt={snapshotCurrent && snapshot ? snapshot.receivedAt : null} />
+          {row.status !== "published" && <button className={button} disabled={!canAuthorize} onClick={() => check(false)}>{c.privateCheck}</button>}
+          <button className={primary} disabled={!canAuthorize} onClick={() => check(true)}>{c.publish}</button>
           {row.daily_limit && <div className="flex flex-wrap items-center gap-3">
             <strong>{c.autoRenew} {row.calls_left} / {row.daily_limit} · UTC</strong>
             <button type="button" className={button} onClick={()=>void mutate(path+"/budget",{calls:0})}>{c.stopSales}</button>
@@ -208,9 +218,9 @@ function Seller({ refreshCatalog, onOwned }: { refreshCatalog: () => void; onOwn
               }}>
                 <label>{w.limit}<input className={field} type="number" min="2" max="100" required name="calls" defaultValue="5"/></label>
                 {["qwen2.5:3b","qwen2.5:1.5b"].includes(row.model) && <label><input type="checkbox" name="renew"/> {c.dailyQwen}</label>}
-                <button className={button}>{w.grant}</button>
+                <button className={button} disabled={!canAuthorize}>{w.grant}</button>
               </form>}
-            <button className={button} onClick={() => {
+            <button className={button} disabled={!row.paid_consent_at && !canAuthorize} onClick={() => {
               if (row.paid_consent_at || window.confirm(paid[lang].warning))
                 void mutate(path + "/consent", { allow_one_call: !row.paid_consent_at });
             }}>{row.paid_consent_at ? paid[lang].revoke : paid[lang].allow}</button>

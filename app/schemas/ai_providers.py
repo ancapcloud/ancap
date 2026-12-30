@@ -182,6 +182,7 @@ class ModelOffer(BaseModel):
 
 
 class ProviderView(BaseModel):
+    connection_model_matches: bool | None = None
     daily_limit: int | None = None
     calls_left: int = 0
     paid_consent_at: datetime | None = None
