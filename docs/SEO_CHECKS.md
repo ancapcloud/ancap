@@ -15,7 +15,14 @@ indexable to raise an audit score.
   catalog templates that are not in the local reference store. Never replace
   an unknown slug with an invented output or a soft 404.
 - Private pages retain noindex, auth and authorization controls. A sign-in
-  page need not have marketing-length copy. Public Swagger retains the
+  page need not have marketing-length copy. Mail account connection,
+  payment-link creation, individual shared payment links, invoice creation
+  and the merchant dashboard use generic route-level noindex metadata;
+  none belongs in the sitemap. Noindex is an indexing instruction, not
+  access control or an immediate removal guarantee. Keep the public
+  `/pay` landing page separate. Never put payment codes, merchant-entered
+  titles, customer details or credentials in document metadata.
+  Public Swagger retains the
   interactive API reference, OpenAPI file and OAuth redirect.
 - Cloudflare-managed content policy and email obfuscation are separate from
   application code. Do not remove training restrictions or email protection

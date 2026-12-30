@@ -128,3 +128,66 @@ test("business report landing is discoverable while recovery URLs remain private
     expect(privateHead,path).not.toContain('rel="canonical"');
   }
 });
+
+test("mail and commerce action pages use generic noindex initial metadata without hiding Pay landing", async ({request})=>{
+  const headers={"User-Agent":"SEO audit HTML checker","Accept-Language":"en","Cookie":"ancap-lang=en"};
+  const code="seo-metadata-fixture-no-real-link";
+  const routes=[
+    ["/mail/connect","Connect a mail account"],
+    ["/pay/create","Create a payment link"],
+    ["/pay/"+code,"Payment link checkout"],
+    ["/invoices","Create an invoice"],
+    ["/merchant","Merchant dashboard"],
+  ];
+  for(const [path,title] of routes){
+    const res=await request.get(path,{headers});
+    expect(res.status(),path).toBe(200);
+    const head=(await res.text()).split("</head>")[0];
+    expect(head,path).toContain("<title>"+title+" | ANCAP</title>");
+    expect(head,path).toContain('<meta name="robots" content="noindex, follow"');
+    expect(head,path).not.toContain('rel="canonical"');
+    expect(head,path).not.toContain(code);
+  }
+  const landing=await request.get("/pay",{headers});
+  expect(landing.status()).toBe(200);
+  const publicHtml=await landing.text();
+  expect(publicHtml.split("</head>")[0]).toContain("ANCAP Pay | Payment links and invoices");
+  expect(publicHtml.split("</head>")[0]).not.toContain('content="noindex');
+  expect(publicHtml).toContain('href="/pay/create"');
+  const xml=await (await request.get("/sitemap.xml")).text();
+  for(const [path] of routes) expect(xml).not.toContain("<loc>https://ancap.cloud"+path+"</loc>");
+  expect(xml).not.toContain("<loc>https://ancap.cloud/pay/");
+});
+
+test("noindex action pages remain navigable and guest checkout does not submit", async ({page,context,baseURL})=>{
+  await context.addCookies([{name:"ancap-lang",value:"en",url:baseURL!}]);
+  await page.addInitScript(()=>{
+    localStorage.setItem("ancap-lang-v3","en");
+    localStorage.setItem("ancap_cookie_consent_v1",JSON.stringify({necessary:true,analytics:false,marketing:false}));
+  });
+  const writes:string[]=[];
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET") writes.push(path);
+    if(path.endsWith("/mail/accounts/defaults")) return route.fulfill({json:{
+      title:"Mail connection",subtitle:"Connect Any Provider Account",protocol:"IMAP / SMTP",
+      imap_host:"mail.example.test",imap_port:993,smtp_host:"mail.example.test",smtp_port:587,
+      imap_use_ssl:true,smtp_use_tls:true,smtp_use_ssl:false,
+    }});
+    return route.fulfill({status:401,json:{detail:"Not authenticated"}});
+  });
+  await page.goto("/mail/connect");
+  await expect(page.getByRole("heading",{name:"Choose connection"})).toBeVisible();
+  await page.getByRole("button",{name:/IMAP \/ SMTP/}).click();
+  await expect(page.getByRole("heading",{name:"IMAP Setup"})).toBeVisible();
+  // Do not fill or submit any connection form, even with synthetic credentials.
+  await page.goto("/pay/create");
+  await expect(page.getByText("Sign in to create payment links.")).toBeVisible();
+  await page.goto("/pay/seo-metadata-fixture-no-real-link");
+  await expect(page.getByText("Sign in to pay with ACP credits.")).toBeVisible();
+  await page.goto("/invoices");
+  await expect(page.getByRole("link",{name:"Log in to create invoices"})).toBeVisible();
+  await page.goto("/merchant");
+  await expect(page.getByRole("link",{name:"Log in to open merchant dashboard"})).toBeVisible();
+  expect(writes).toEqual([]);
+});
