@@ -3,6 +3,7 @@ from sqlalchemy import desc, select
 
 from app.db.models import WorkflowRunRecord
 from app.schemas import Money, WorkflowTemplatePublic
+from app.schemas.workflow_store import BusinessReportReadiness
 
 REPORTS = {
     "agency-cart-review": (
@@ -20,6 +21,40 @@ REPORTS = {
         ["ranking", "unknowns", "draft"],
     ),
 }
+
+
+def business_report_readiness(settings) -> BusinessReportReadiness:
+    """Configuration preflight only; never contacts a provider or the ledger.
+
+    The report route uses operator settings (not customer BYOK). Match the
+    dispatch in llm._call_with_retry, including the separately enabled reserve.
+    Template fallback cannot deliver a model-required report.
+    """
+    if not settings.external_token_racp_only:
+        return BusinessReportReadiness(status="unavailable", reason="eur_pricing_unavailable")
+
+    def present(value: str | None) -> bool:
+        return bool(value and value.strip())
+
+    provider = (settings.llm_provider or "teneta_claude").strip().lower()
+    if provider == "disabled":
+        return BusinessReportReadiness(status="unavailable", reason="provider_not_configured")
+    if provider == "openai":
+        primary = present(settings.openai_api_key)
+    elif provider == "ollama":
+        primary = present(settings.ollama_base_url)
+    else:
+        # The executor routes every other provider value to its Anthropic adapter.
+        primary = present(settings.anthropic_api_key) and present(settings.anthropic_base_url)
+    primary = primary and present(settings.llm_model)
+    reserve = (
+        settings.llm_openrouter_fallback_enabled
+        and present(settings.openrouter_api_key)
+        and present(settings.llm_openrouter_fallback_model)
+    )
+    if primary or reserve:
+        return BusinessReportReadiness(status="configured", reason="configuration_present")
+    return BusinessReportReadiness(status="unavailable", reason="provider_not_configured")
 
 
 def report_template(slug: str) -> WorkflowTemplatePublic:
