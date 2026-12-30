@@ -28,6 +28,7 @@ export const sitePages = {
   "/tech": ["Technology licensing auctions and escrow", "Explore platform technology licences, review auction terms and learn how bids and ACP escrow are handled."],
   "/token-snapshot": ["Free token risk snapshot for Ethereum and BSC", "Check contract code and token interfaces on Ethereum or BSC and review the evidence behind a preliminary token risk snapshot."],
   "/ai": ["AI automation and workflow tools", "Explore ANCAP AI tools, workflow templates, model comparison and verified execution receipts."],
+  "/ai/reports": ["AI checkout reviews and sales lead assessments", "Review supplied checkout observations or sales leads with AI. Preview fictional report examples, check a one-off quote and inspect the execution receipt."],
   "/ai/workflows": ["AI workflow marketplace and execution receipts", "Browse AI workflow templates, see expected outputs and pricing, and receive a structured result with an execution receipt."],
   "/ai/models": ["AI model marketplace and team comparison", "Compare AI models and providers by price and availability, plan a model team and review terms before ordering."],
   "/ai/studio": ["AI Workflow Studio and automation builder", "Build and revise AI workflows, organize project inputs, define checks and review versions before running or scheduling them."],
