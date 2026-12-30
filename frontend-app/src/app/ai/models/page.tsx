@@ -158,11 +158,6 @@ function Seller({ refreshCatalog, onOwned, owner, recoveryRef }: { refreshCatalo
     const model = String(data.get("model") || "").trim() || DEFAULT_MODELS[hosted];
     const price = String(data.get("price") || "");
     const secretInput = form.elements.namedItem("secret") as HTMLInputElement;
-    let body = JSON.stringify({ name, kind: hosted, secret: String(data.get("secret") || ""), config: { model }, allow_delivery: false });
-    // Clear the DOM immediately, before the first network response. Retain
-    // neither the key nor the FormData for a possible retry.
-    secretInput.value = "";
-    data.delete("secret");
     const controller = new AbortController();
     submission.current = controller;
     submitting.current = true;
@@ -172,10 +167,16 @@ function Seller({ refreshCatalog, onOwned, owner, recoveryRef }: { refreshCatalo
     setError(false);
     const timeout = window.setTimeout(() => controller.abort(), 45_000);
     try {
-      const connectionRequest = apiFetch("/workflow-ops/connections", {
-        method: "POST", body, signal: controller.signal,
-      });
-      body = "";
+      // Keep the secret-bearing body in this synchronous dispatch only.
+      // Clear the DOM and FormData before the first network request.
+      const connectionRequest = (() => {
+        const body = JSON.stringify({ name, kind: hosted, secret: String(data.get("secret") || ""), config: { model }, allow_delivery: false });
+        secretInput.value = "";
+        data.delete("secret");
+        return apiFetch("/workflow-ops/connections", {
+          method: "POST", body, signal: controller.signal,
+        });
+      })();
       const connection = await connectionRequest;
       if (!active.current || controller.signal.aborted) return;
       const id = savedConnectionId(connection, hosted, model, name);
