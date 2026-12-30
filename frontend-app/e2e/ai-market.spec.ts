@@ -1206,9 +1206,9 @@ test("restored business report receipt never infers capture and excludes a misma
     if(path.endsWith("/users/me")) return route.fulfill({json:{id:"buyer",email:"buyer@example.test"}});
     if(path.endsWith("/workflow-store/runs/"+id)) return route.fulfill({json:{
       id, owner_user_id:owner, workflow_slug:"agency-cart-review",status:"completed",
-      inputs:{evidence:"Synthetic example"},price:{amount:"490.00",currency:"ACP"},
+      inputs:{evidence:owner==="buyer" ? "Synthetic own evidence" : "FOREIGN EVIDENCE SENTINEL"},price:{amount:"490.00",currency:"ACP"},
       receipt:{proof:{require_model_result:true,pricing_basis:{amount:"4.90",currency:"EUR"}}},
-      result:{deliverable:{findings:"Synthetic completed report"}}
+      result:{deliverable:{findings:owner==="buyer" ? "Synthetic completed report" : "FOREIGN REPORT SENTINEL"}}
     }});
     return route.fulfill({json:[]});
   });
@@ -1219,8 +1219,18 @@ test("restored business report receipt never infers capture and excludes a misma
   await expect(receipt.getByText("Captured from reservation",{exact:true})).toHaveCount(0);
   owner="other";
   await page.getByRole("button",{name:"Load status"}).click();
-  await expect(page.getByText("This receipt is not available for the current account.")).toBeVisible();
+  await expect(page.getByText("The report response could not be verified. Load the order status.")).toBeVisible();
   await expect(receipt).toHaveCount(0);
+  await expect(page.getByText("Synthetic completed report")).toHaveCount(0);
+  await expect(page.getByText("FOREIGN EVIDENCE SENTINEL")).toHaveCount(0);
+  await expect(page.getByText("FOREIGN REPORT SENTINEL")).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Print / PDF"})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:/Pay and run|Run with reserved credits|Cancel order/})).toHaveCount(0);
+  await expect(page.getByText("Recover order · "+id)).toBeVisible();
+  owner="buyer";
+  await page.getByRole("button",{name:"Load status"}).click();
+  await expect(page.getByText("Synthetic completed report")).toBeVisible();
+  await expect(receipt).toBeVisible();
   expect(writes).toEqual([]);
 });
 
@@ -1518,10 +1528,63 @@ test("business report assessment is explicit and bound to the reviewed owned ver
   await load.click();
   await expect(form).toHaveCount(0);
   await expect(open).toHaveCount(0);
-  await expect(page.getByText("This receipt is not available for the current account.")).toBeVisible();
+  await expect(page.getByText("The report response could not be verified. Load the order status.")).toBeVisible();
   owner="buyer"; status="failed";
   await load.click();
   await expect(page.getByText("No completed report was delivered.",{exact:false})).toBeVisible();
   await expect(open).toHaveCount(0);
   expect(writes).toHaveLength(1);
+});
+
+test("business report rejects a foreign quote and reservation without executing", async ({page}) => {
+  const id = "b21354ec-667f-418c-92b8-d2b627cbc446";
+  const foreignId = "a12354ec-667f-418c-92b8-d2b627cbc446";
+  const evidence = "Synthetic checkout observations from mobile";
+  const run = {id,owner_user_id:"buyer",workflow_slug:"agency-cart-review",status:"quoted",
+    inputs:{evidence},price:{amount:"490.000000000000000000",currency:"ACP"},
+    receipt:{proof:{require_model_result:true,pricing_basis:{amount:"4.90",currency:"EUR"}}}};
+  let quotes=0, reservations=0, executions=0, reads=0;
+  const keys:string[]=[];
+  await page.route("**/v1/**", route => {
+    const req=route.request(), path=new URL(req.url()).pathname;
+    const ok=(json:unknown)=>route.fulfill({json});
+    if(path.endsWith("/users/me")) return ok({id:"buyer",email:"buyer@example.test"});
+    if(path.endsWith("/workflow-store/runs") && req.method()==="POST"){
+      quotes++;
+      keys.push(req.headers()["idempotency-key"]);
+      return ok(quotes===1?{...run,id:foreignId,owner_user_id:"other"}:run);
+    }
+    if(path.endsWith("/payment-intents")){
+      reservations++;
+      return ok({reserved:true,run:{...run,owner_user_id:"other",status:"paid",inputs:{evidence:"FOREIGN RESERVATION SENTINEL"}}});
+    }
+    if(path.endsWith("/execute")){
+      executions++;
+      return ok({item:{...run,status:"completed"}});
+    }
+    if(path.endsWith("/workflow-store/runs/"+id)){
+      reads++;
+      return ok({...run,status:"paid"});
+    }
+    return ok([]);
+  });
+  await page.goto("/ai/reports");
+  await page.getByLabel(/Public data only/).fill(evidence);
+  await page.getByRole("button",{name:/Review quote/}).click();
+  await expect(page.getByText("Quote unavailable. Payment was not started.")).toBeVisible();
+  await expect(page.getByText(foreignId,{exact:false})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:/Pay and run/})).toHaveCount(0);
+  expect([quotes,reservations,executions,reads]).toEqual([1,0,0,0]);
+  await page.getByRole("button",{name:/Review quote/}).click();
+  await page.getByLabel(/I approve AI/).check();
+  await page.getByRole("button",{name:/Pay and run/}).click();
+  await expect(page.getByText("The report response could not be verified. Load the order status.")).toBeVisible();
+  await expect(page.getByText("FOREIGN RESERVATION SENTINEL")).toHaveCount(0);
+  await expect(page.getByRole("button",{name:/Pay and run|Run with reserved credits|Cancel order/})).toHaveCount(0);
+  expect([quotes,reservations,executions,reads]).toEqual([2,1,0,0]);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  await page.getByRole("button",{name:"Load status"}).click();
+  await expect(page.getByRole("button",{name:"Run with reserved credits"})).toBeVisible();
+  expect([quotes,reservations,executions,reads]).toEqual([2,1,0,1]);
 });
