@@ -1253,7 +1253,10 @@ for (const outcome of ["listed", "saved", "unknown", "scope"] as const) {
         const saved = seller.getByLabel("Saved connection");
         await expect(saved).toHaveValue(outcome === "saved" ? id : "");
         await saved.selectOption(id);
-        await page.locator("form").filter({has:saved}).getByLabel("EUR per request").fill("0.13");
+        await expect(saved).toHaveValue(id);
+        const savedForm = seller.locator("form").filter({has:page.getByLabel("Saved connection")});
+        await expect(savedForm).toHaveCount(1);
+        await savedForm.getByLabel("EUR per request").fill("0.13");
         await seller.getByRole("button", {name:"Create private offer", exact:true}).click();
         await expect(seller.getByText(/Recovery connection · Pending check/)).toBeVisible();
         expect(listingPosts).toBe(outcome === "saved" ? 2 : 1);
