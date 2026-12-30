@@ -25,7 +25,7 @@ export function MeasurementComparison({lang,before,after,onBefore,onAfter}:{lang
         </label>
         {time.status==="invalid"&&<p className="text-xs">{c.invalidTime}</p>}
         <label className="block text-xs">{label}: {c.currency}
-          <select className={input} value={value.currency} onChange={e=>update({...value,currency:e.target.value as Currency,cost:""})}><option>EUR</option><option>ACP</option></select>
+          <select className={input} aria-label={label+": "+c.currency} value={value.currency} onChange={e=>update({...value,currency:e.target.value as Currency,cost:""})}><option>EUR</option><option>ACP</option></select>
         </label>
         <label className="block text-xs">{label}: {c.cost}
           <input className={input} inputMode="decimal" autoComplete="off" value={value.cost} aria-invalid={cost.status==="invalid"} onChange={e=>update({...value,cost:e.target.value})}/>

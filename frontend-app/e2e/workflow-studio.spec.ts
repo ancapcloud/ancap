@@ -793,11 +793,15 @@ test("guest can download and preview a starter without saving, replacing only af
   await afterCost.fill("0.000000001");
   await expect(afterCost).toHaveAttribute("aria-invalid","true");
   await expect(measurements).toContainText("Cost change (after − before): Two valid measurements required");
-  await measurements.getByLabel("Revised: Currency",{exact:true}).selectOption("ACP");
+  const revisedCurrency=measurements.getByRole("combobox",{name:"Revised: Currency",exact:true});
+  await expect(revisedCurrency).toHaveValue("EUR");
+  await revisedCurrency.selectOption("ACP");
+  await expect(revisedCurrency).toHaveValue("ACP");
   await expect(afterCost).toHaveValue("");
   await afterCost.fill("0");
   await expect(measurements).toContainText("Different currencies: no cost comparison or conversion.");
-  await measurements.getByLabel("Revised: Currency",{exact:true}).selectOption("EUR");
+  await revisedCurrency.selectOption("EUR");
+  await expect(revisedCurrency).toHaveValue("EUR");
   await afterCost.fill("0");
   await expect(measurements).toContainText("Cost change (after − before): −0.30000001 EUR");
   await sample.fill("TOKEN BIO QUALITY_SAMPLE_SENTINEL");
