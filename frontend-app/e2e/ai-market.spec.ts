@@ -24,8 +24,9 @@ const accountKey = {
 for (const action of ["accept", "dispute"]) {
   test("paid request and " + action, async ({ page }) => {
     let status = "";
-    const order = () => ({ status, quote_id: "quote", charge_acp: "13.00", model: "test-model",
-      created_at: "2026-12-01T10:00:00Z", due_at: "2026-12-03T10:00:00Z", answer: "A private answer" });
+    const quoteId = "b21354ec-667f-418c-92b8-d2b627cbc446";
+    const order = () => ({ status, quote_id: quoteId, charge_acp: "13.00", model: "test-model",
+      created_at: "2026-12-01T10:00:00Z", due_at: status === "review" ? "2026-12-03T10:00:00Z" : null, answer: "A private answer" });
     await page.route("**/v1/**", route => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
@@ -37,14 +38,14 @@ for (const action of ["accept", "dispute"]) {
       if (path.endsWith("/ai-providers")) return ok([]);
       if (path.endsWith("/compute/orders")) return ok({items:[{id:"compute-test",operation:"stats",status:"paid",counts:{words:7}}]});
       if (path.endsWith("/orders")) return ok(status ? [order()] : []);
-      if (path.endsWith("/quotes")) return ok({ id: "quote", status: "current", estimate: offer.per_request, offer_terms:[{id:offer.id,model:offer.model,price_eur:offer.price_eur}] });
-      if (path.endsWith("/quote/execute")) {
+      if (path.endsWith("/quotes")) return ok({ id: quoteId, status: "current", estimate: offer.per_request, offer_terms:[{id:offer.id,model:offer.model,price_eur:offer.price_eur}] });
+      if (path.endsWith("/"+quoteId+"/execute")) {
         expect(request.postDataJSON()).toEqual({ offer_id: "listing", confirmed_acp: "13.00",
           prompt: "My question", confirm_external_review_48h: true,compute_order_id:action==="accept"?"compute-test":undefined });
         status = "review";
         return ok(order());
       }
-      if (path.endsWith("/quote/decision")) {
+      if (path.endsWith("/"+quoteId+"/decision")) {
         expect(request.postDataJSON().action).toBe(action);
         status = action === "accept" ? "paid" : "disputed";
         return ok(order());
@@ -91,6 +92,96 @@ for (const action of ["accept", "dispute"]) {
     }
   });
 }
+
+test("uncertain acceptance stays locked until an exact owner read confirms the order", async ({page}) => {
+  const id="b21354ec-667f-418c-92b8-d2b627cbc446", other="b21354ec-667f-418c-92b8-d2b627cbc447";
+  const order={quote_id:id,status:"review",charge_acp:"13.00",model:"Test model",
+    created_at:"2026-12-30T10:00:00Z",due_at:"2027-01-01T10:00:00Z",answer:"Private result"};
+  let decisions=0, reads=0, release:()=>void=()=>{};
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  let checked:unknown={...order,quote_id:other}, responseStatus=200;
+  await page.route("**/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith("/users/me")) return route.fulfill({json:{id:"buyer",email:"buyer@example.test"}});
+    if(path.endsWith("/ai-models/orders")) return route.fulfill({json:[order]}); // intentionally stale
+    if(path.endsWith("/ai-models/orders/"+id+"/decision")){
+      decisions++;
+      expect(req.postDataJSON()).toEqual({action:"accept"});
+      return route.fulfill({status:503,json:{detail:"response lost"}});
+    }
+    if(path.endsWith("/ai-models/orders/"+id)){
+      if(++reads===1) await gate;
+      return route.fulfill({status:responseStatus,json:checked});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/ai/models");
+  const orders=page.locator("#orders"), accept=orders.getByRole("button",{name:"Accept and pay · 13.00 ACP",exact:true});
+  await expect(accept).toBeEnabled();
+  await orders.getByText("Dispute",{exact:true}).first().click();
+  await orders.getByLabel("Reason for dispute").fill("Incorrect answer");
+  await accept.click();
+  await expect.poll(()=>reads).toBe(1);
+  await expect(accept).toBeDisabled();
+  await expect(orders.getByRole("button",{name:"Dispute",exact:true})).toBeDisabled();
+  await orders.getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect(accept).toBeDisabled();
+  release();
+  await expect(orders.getByText("Decision not confirmed. Check this exact order before proceeding.",{exact:true})).toBeVisible();
+  await expect(orders.getByRole("button",{name:/Repeat the same/})).toHaveCount(0);
+  responseStatus=404; checked={detail:"Order not found"};
+  await orders.getByRole("button",{name:"Check order status",exact:true}).click();
+  await expect.poll(()=>reads).toBe(2);
+  await expect(orders.getByText("Decision not confirmed. Check this exact order before proceeding.",{exact:true})).toBeVisible();
+  await expect(accept).toBeDisabled();
+  responseStatus=200; checked={...order,status:"paid",due_at:null};
+  await orders.getByRole("button",{name:"Check order status",exact:true}).click();
+  await expect(orders.getByText("Test model · 13.00 ACP · Paid",{exact:true})).toBeVisible();
+  await orders.getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect(orders.getByText("Test model · 13.00 ACP · Paid",{exact:true})).toBeVisible();
+  await expect(accept).toHaveCount(0);
+  expect(reads).toBe(3);
+  expect(decisions).toBe(1);
+});
+
+test("uncertain dispute permits only explicitly repeating the same verified review decision", async ({page}) => {
+  const id="b21354ec-667f-418c-92b8-d2b627cbc448";
+  const order={quote_id:id,status:"review",charge_acp:"1.00",model:"Test model",
+    created_at:"2026-12-30T10:00:00Z",due_at:"2027-01-01T10:00:00Z",answer:"Private result"};
+  const bodies:unknown[]=[]; let reads=0;
+  let checked:unknown={...order,answer:"Different answer"};
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith("/users/me")) return route.fulfill({json:{id:"buyer",email:"buyer@example.test"}});
+    if(path.endsWith("/ai-models/orders")) return route.fulfill({json:[order]});
+    if(path.endsWith("/ai-models/orders/"+id+"/decision")){
+      bodies.push(req.postDataJSON());
+      // An HTTP success with the wrong identity is not a confirmation.
+      return route.fulfill({json:bodies.length===1 ? {...order,quote_id:"b21354ec-667f-418c-92b8-d2b627cbc447",status:"disputed",due_at:null} : {...order,status:"disputed",due_at:null}});
+    }
+    if(path.endsWith("/ai-models/orders/"+id)){reads++;return route.fulfill({json:checked});}
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/ai/models");
+  const orders=page.locator("#orders");
+  await orders.locator("summary").click();
+  await orders.getByLabel("Reason for dispute").fill("Original dispute reason");
+  await orders.getByRole("button",{name:"Dispute",exact:true}).click();
+  await expect(orders.getByText("Decision not confirmed. Check this exact order before proceeding.",{exact:true})).toBeVisible();
+  await expect(orders.getByRole("button",{name:"Repeat the same dispute",exact:true})).toHaveCount(0);
+  checked=order;
+  await orders.getByRole("button",{name:"Check order status",exact:true}).click();
+  await expect(orders.getByText("The same order is still awaiting review. Only the original decision may be repeated explicitly.",{exact:true})).toBeVisible();
+  await expect(orders.getByRole("button",{name:/Accept and pay/})).toBeDisabled();
+  await expect(orders.getByRole("button",{name:"Dispute",exact:true})).toBeDisabled();
+  await expect(orders.getByLabel("Reason for dispute")).toBeDisabled();
+  await expect(orders.getByRole("button",{name:/Repeat the same acceptance/})).toHaveCount(0);
+  expect(bodies).toEqual([{action:"dispute",reason:"Original dispute reason"}]);
+  await orders.getByRole("button",{name:"Repeat the same dispute",exact:true}).click();
+  await expect(orders.getByText("Test model · 1.00 ACP · In dispute",{exact:true})).toBeVisible();
+  expect(bodies).toEqual([{action:"dispute",reason:"Original dispute reason"},{action:"dispute",reason:"Original dispute reason"}]);
+  expect(reads).toBe(2);
+});
 
 for (const mismatch of ["model", "price", "missing", "id"]) test("single model requires fresh consent after a quote mismatch " + mismatch, async ({page}) => {
   let quotes=0, executions=0;
