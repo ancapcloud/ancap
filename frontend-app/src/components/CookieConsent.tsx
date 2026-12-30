@@ -13,6 +13,31 @@ type CookieChoice = {
 
 const STORAGE_KEY = "ancap_cookie_consent_v1";
 
+function loadAnalytics(choice: CookieChoice | null) {
+  const id = "GTM-PSQMW5MZ";
+  if (choice?.analytics !== true || document.getElementById(id)) return;
+
+  const browser = window as Window & { dataLayer?: unknown[] };
+  const queue = (browser.dataLayer ??= []);
+  const ads = choice.marketing === true ? "granted" : "denied";
+  // Google consent commands use an Arguments object in the data layer.
+  function gtag(..._args: unknown[]) {
+    queue.push(arguments);
+  }
+  gtag("consent", "default", {
+    analytics_storage: "granted",
+    ad_storage: ads,
+    ad_user_data: ads,
+    ad_personalization: ads,
+  });
+  queue.push({ "gtm.start": Date.now(), event: "gtm.js" });
+  const script = document.createElement("script");
+  script.id = id;
+  script.async = true;
+  script.src = `https://www.googletagmanager.com/gtm.js?id=${id}`;
+  document.head.appendChild(script);
+}
+
 function saveChoice(choice: Omit<CookieChoice, "necessary" | "savedAt">) {
   const payload: CookieChoice = {
     necessary: true,
@@ -21,6 +46,7 @@ function saveChoice(choice: Omit<CookieChoice, "necessary" | "savedAt">) {
     savedAt: new Date().toISOString(),
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  loadAnalytics(payload);
   window.dispatchEvent(new CustomEvent("ancap-cookie-consent", { detail: payload }));
 }
 
@@ -36,6 +62,7 @@ export function CookieConsent() {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (!stored) delete document.documentElement.dataset.cookieChoice;
       setVisible(!stored);
+      if (stored) loadAnalytics(JSON.parse(stored));
     } catch {
       // Optional processing stays disabled when storage is unavailable.
       setVisible(true);
