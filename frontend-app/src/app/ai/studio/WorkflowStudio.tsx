@@ -1202,6 +1202,7 @@ export function WorkflowStudio() {
                 {label(
                   c.project,
                   <select
+                    aria-label={c.project}
                     className={field}
                     value={projectId}
                     onChange={(e) => selectProject(e.target.value)}

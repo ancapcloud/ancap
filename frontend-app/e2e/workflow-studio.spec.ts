@@ -168,10 +168,13 @@ test("import preserves step inputs and extra context; publishing alone cannot sp
   expect(localStorageSnapshot).not.toContain("REVISED_PRIVATE_SAMPLE_SENTINEL");
   expect(writes).toEqual([]);
   expect(exports).toEqual(["1"]);
-  await page.getByLabel("Project",{exact:true}).selectOption(project.id);
+  const projectField=page.getByRole("combobox",{name:"Project",exact:true});
+  await projectField.selectOption(project.id);
+  await expect(projectField).toHaveValue(project.id);
   await expect(qualityPreview.getByLabel("Sample result for local check")).toHaveValue("");
   await expect(qualityCompare).toHaveCount(0);
-  await page.getByLabel("Project",{exact:true}).selectOption("");
+  await projectField.selectOption("");
+  await expect(projectField).toHaveValue("");
   // A malformed replacement may not silently change the current editor.
   const importPlan = page.getByLabel("Import workflow plan",{exact:true});
   await importPlan.setInputFiles({
