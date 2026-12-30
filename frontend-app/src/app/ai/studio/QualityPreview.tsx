@@ -1,5 +1,7 @@
 "use client";
 import { useState } from "react";
+import { MeasurementComparison } from "./MeasurementComparison";
+import { emptyObservation } from "./observedMeasurements";
 import type { Language } from "@/locales/translations";
 import { previewDraftQuality, compareQualityPreviews, QUALITY_PREVIEW_MAX_BYTES, type DraftQualityCase, type QualityPreview as Preview } from "./qualityCases";
 
@@ -61,12 +63,14 @@ export function QualityPreview({lang,cases}: {lang:Language;cases:DraftQualityCa
   const [comparing,setComparing]=useState(false);
   const [revised,setRevised]=useState("");
   const [revisedRejected,setRevisedRejected]=useState(false);
+  const [beforeObservation,setBeforeObservation]=useState(emptyObservation);
+  const [afterObservation,setAfterObservation]=useState(emptyObservation);
   const result:Preview=rejected ? {status:"too_large"} : previewDraftQuality(cases,sample);
   const after:Preview=revisedRejected ? {status:"too_large"} : previewDraftQuality(cases,revised);
   const comparison=comparing ? compareQualityPreviews(result,after) : {status:"unavailable" as const};
   const reason=(p:Preview)=>p.status==="too_large"?c.large:p.status==="invalid_checks"?c.invalid:p.status==="no_checks"?c.none:p.status==="empty"?c.empty:"";
   const groupLabels={gained:labels.newlyPassing,lost:labels.newlyFailing,stillFound:labels.stillPassing,stillMissing:labels.stillFailing};
-  function clearRevised() { setRevised(""); setRevisedRejected(false); }
+  function clearRevised() { setRevised(""); setRevisedRejected(false); setAfterObservation(emptyObservation()); }
   return <section id="studio-quality-preview" className="space-y-3 rounded-xl border border-[var(--border)] p-3">
     <h3 className="text-sm font-medium">{c.title}</h3>
     <p className="text-xs leading-6 text-[var(--text-muted)]">{c.note}</p>
@@ -74,12 +78,13 @@ export function QualityPreview({lang,cases}: {lang:Language;cases:DraftQualityCa
       <textarea className="mt-1 block w-full min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2 text-sm" rows={4} value={sample}
         onChange={e=>{
           const next=e.target.value;
+          setBeforeObservation(emptyObservation());
           if(oversized(next)){
             setSample(""); setRejected(true);
           }else{setSample(next);setRejected(false);}
         }}/>
     </label>
-    <button type="button" className="rounded-xl border border-[var(--border)] px-3 py-2 text-xs" onClick={()=>{setSample("");setRejected(false);}}>{c.clear}</button>
+    <button type="button" className="rounded-xl border border-[var(--border)] px-3 py-2 text-xs" onClick={()=>{setSample("");setRejected(false);setBeforeObservation(emptyObservation());}}>{c.clear}</button>
     <div role="status" className="text-sm">
       {result.status==="checked" ? <>
         <p className="font-medium">{c.groups}: {result.groups.filter(g=>g.passed).length}/{result.groups.length}</p>
@@ -91,7 +96,7 @@ export function QualityPreview({lang,cases}: {lang:Language;cases:DraftQualityCa
     </div>
     <button type="button" aria-expanded={comparing} aria-controls={comparing?"studio-quality-comparison":undefined}
       className="rounded-xl border border-[var(--border)] px-3 py-2 text-xs"
-      onClick={()=>{ if(comparing) clearRevised(); setComparing(!comparing); }}>
+      onClick={()=>{ if(comparing) {clearRevised();setBeforeObservation(emptyObservation());} setComparing(!comparing); }}>
       {comparing?labels.close:labels.open}
     </button>
     {comparing && <section id="studio-quality-comparison" aria-labelledby="studio-quality-comparison-title" className="space-y-3 rounded-xl border border-[var(--border)] p-3">
@@ -101,6 +106,7 @@ export function QualityPreview({lang,cases}: {lang:Language;cases:DraftQualityCa
         <textarea className="mt-1 block w-full min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2 text-sm" rows={4} value={revised}
           onChange={e=>{
             const next=e.target.value;
+            setAfterObservation(emptyObservation());
             if(oversized(next)){setRevised("");setRevisedRejected(true);}
             else{setRevised(next);setRevisedRejected(false);}
           }}/>
@@ -121,6 +127,7 @@ export function QualityPreview({lang,cases}: {lang:Language;cases:DraftQualityCa
           {after.status!=="checked" && <p className="text-xs">{labels.after}: {reason(after)}</p>}
         </>}
       </div>
+      {comparison.status==="checked" && <MeasurementComparison lang={lang} before={beforeObservation} after={afterObservation} onBefore={setBeforeObservation} onAfter={setAfterObservation}/>}
     </section>}
   </section>;
 }
