@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 
 test.beforeEach(async ({ page, context, baseURL }, info) => {
   const lang = info.title.startsWith("Russian") ? "ru" : "en";
@@ -528,6 +529,49 @@ test("private notice opens an older exact AI order without submitting or accepti
   status = 200; reply = order;
   await page.getByRole("button",{name:"Refresh",exact:true}).click();
   await expect(page.getByText("The earlier order result",{exact:true})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("private AI order exports exact stored answer bytes only after SHA-256 matches", async ({page}) => {
+  const id="b21354ec-667f-418c-92b8-d2b627cbc446";
+  const answer=" \r\nПривет 👋 中文\n ";
+  const hash=createHash("sha256").update(answer,"utf8").digest("hex");
+  const order={quote_id:id,status:"paid",charge_acp:"1.00",model:"Private model",
+    created_at:"2026-12-01T10:00:00Z",due_at:null,receipt:null,mode:"sequential",
+    answer,answer_sha256:hash,step_receipts:[]};
+  let reply: unknown=order;
+  const writes:string[]=[];
+  await page.route("**/v1/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET") writes.push(path);
+    if(path.endsWith("/users/me")) return route.fulfill({json:{id:"buyer",email:"buyer@example.test"}});
+    if(path.endsWith("/ai-models/orders/"+id)) return route.fulfill({json:reply});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/ai/orders/"+id);
+  await expect(page.getByText("Saved answer matches SHA-256.",{exact:true})).toBeVisible();
+  const textButton=page.getByRole("button",{name:"Download exact answer (.txt)",exact:true});
+  const recordButton=page.getByRole("button",{name:"Download hash record (.json)",exact:true});
+  const [file]=await Promise.all([page.waitForEvent("download"),textButton.click()]);
+  expect(file.suggestedFilename()).toBe("ancap-answer-"+hash+".txt");
+  const bytes=await readFile((await file.path())!);
+  expect(bytes.equals(Buffer.from(answer,"utf8"))).toBe(true);
+  const [record]=await Promise.all([page.waitForEvent("download"),recordButton.click()]);
+  const json=JSON.parse(await readFile((await record.path())!,"utf8"));
+  expect(json.answer).toEqual({filename:file.suggestedFilename(),encoding:"UTF-8",sha256:hash});
+  expect(createHash("sha256").update(bytes).digest("hex")).toBe(json.answer.sha256);
+  expect(json.independent_attestation).toBe(false);
+  expect(JSON.stringify(json)).not.toContain(id);
+  expect(json).not.toHaveProperty("charge_acp");
+  reply={...order,answer:"Edited result"};
+  await page.getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("A matching answer hash is unavailable.");
+  await expect(textButton).toHaveCount(0);
+  await expect(recordButton).toHaveCount(0);
+  reply={...order,answer_sha256:null};
+  await page.getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect(page.getByText("A matching answer hash is unavailable. The answer cannot be exported as verified.",{exact:true})).toBeVisible();
+  await expect(textButton).toHaveCount(0);
   expect(writes).toEqual([]);
 });
 

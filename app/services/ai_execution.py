@@ -1,6 +1,7 @@
 """Single-call text pilot. Commit the claim before external I/O, never retry a claim."""
 
 import asyncio
+import hashlib
 from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -101,6 +102,7 @@ def buyer_view(order, quote):
         mode=route.get("mode", "sequential"),
         **OrderView.model_validate(order).model_dump(),
         answer=answer,
+        answer_sha256=hashlib.sha256(answer.encode("utf-8")).hexdigest() if answer is not None else None,
         model=" → ".join(
             route["offers"][route["executed"][i]]["model"]
             if i < len(route.get("executed", []))

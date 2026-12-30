@@ -174,6 +174,10 @@ class BuyerOrder(OrderView):
         default_factory=list, description="Recorded per-step response metadata; null is unknown, not necessarily failure."
     )
     answer: str | None
+    answer_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$",
+        description="SHA-256 of exact stored answer UTF-8 bytes at read time; not a signature or independent attestation.",
+    )
     model: str = Field(description="Legacy route summary; may include planned models. See step_receipts for recorded responses.")
     receipt: UUID | None
 

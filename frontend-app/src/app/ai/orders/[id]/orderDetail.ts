@@ -9,6 +9,7 @@ export type OrderDetail = {
   charge_acp: string;
   model: string;
   answer: string | null;
+  answer_sha256: string | null;
   created_at: string;
   due_at: string | null;
   receipt: string | null;
@@ -31,7 +32,9 @@ export function readOrderDetail(value: unknown, expected: string): OrderDetail |
       typeof row.mode !== "string" || !["sequential", "parallel", "synthesis"].includes(row.mode)) return null;
   return {
     quote_id: orderId(expected)!, status: row.status as Status, charge_acp: row.charge_acp,
-    model: row.model, answer: row.answer, created_at: row.created_at, due_at: row.due_at,
+    model: row.model, answer: row.answer,
+    answer_sha256: typeof row.answer_sha256 === "string" && /^[0-9a-f]{64}$/.test(row.answer_sha256) && row.answer !== null ? row.answer_sha256 : null,
+    created_at: row.created_at, due_at: row.due_at,
     receipt: orderId(row.receipt), mode: row.mode, steps: readStepReceipts(row.step_receipts),
   };
 }
