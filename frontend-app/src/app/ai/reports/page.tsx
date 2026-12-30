@@ -7,6 +7,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
 import { ApiError, apiFetch } from "@/lib/api";
 import { ReportExample } from "./ReportExample";
+import { ReportReceipt } from "./ReportReceipt";
 
 const base = "/workflow-store/runs";
 const roles = {
@@ -36,11 +37,11 @@ export default function ReportPage() {
   const { lang } = useLanguage();
   return <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
     <Navigation />
-    <Reports key={user?.id ?? "guest"} ru={lang === "ru"} member={!!user} loading={isLoading}/>
+    <Reports key={user?.id ?? "guest"} ru={lang === "ru"} member={!!user} ownerId={user?.id ?? ""} loading={isLoading}/>
   </div>;
 }
 
-function Reports({ ru, member, loading }: {ru:boolean; member:boolean; loading:boolean}) {
+function Reports({ ru, member, ownerId, loading }: {ru:boolean; member:boolean; ownerId:string; loading:boolean}) {
   const t = (a:string, b:string) => ru ? a : b;
   const [role, setRole] = useState<Role>("agency-cart-review");
   const [input, edit] = useState("");
@@ -147,6 +148,7 @@ function Reports({ ru, member, loading }: {ru:boolean; member:boolean; loading:b
             {run.status==="paid" && <button className={primary} disabled={!!error} onClick={()=>action("execute")}>{t("Выполнить из резерва","Run with reserved credits")}</button>}
             {["quoted","paid","queued","running"].includes(run.status) && <button className={secondary} onClick={()=>action("cancel")}>{t("Отменить заказ","Cancel order")}</button>}
             {run.receipt.proof.payment_intent_status==="refunded" && <p>{t("Резерв возвращён","Reservation refunded")}</p>}
+            {["completed","failed","cancelled"].includes(run.status) && <ReportReceipt run={run} ownerId={ownerId} ru={ru}/>}
             {run.status==="completed" && <>
               {Object.entries(run.result?.deliverable ?? {}).filter(([,v])=>typeof v==="string").map(([k,v])=><article key={k}><h2 className="font-semibold capitalize text-emerald-400">{k}</h2><p className="whitespace-pre-wrap break-words">{v}</p></article>)}
               <p>{t("Проверьте выводы модели по первоисточникам.","Check the model’s conclusions against the sources.")}</p>

@@ -1140,8 +1140,11 @@ for (const refund of [false, true]) test("business report confirms one reservati
   let executions = 0;
   const slug = refund ? "agency-lead-review" : "agency-cart-review";
   const evidence = "Public observations from a test shop on mobile";
-  const run = {id:"b21354ec-667f-418c-92b8-d2b627cbc446", workflow_slug:slug, status:"quoted", inputs:{evidence},
-    price:{amount:"490.00",currency:"ACP"},receipt:{proof:{require_model_result:true,pricing_basis:{amount:"4.90",currency:"EUR"},payment_intent_status:""}}};
+  const run = {id:"b21354ec-667f-418c-92b8-d2b627cbc446", owner_user_id:"buyer", workflow_slug:slug, status:"quoted", inputs:{evidence},
+    price:{amount:"490.00",currency:"ACP"},receipt:{proof:{require_model_result:true,pricing_basis:{amount:"4.90",currency:"EUR"},payment_intent_status:"",
+      input_hash:"a".repeat(64), executed_at:"2026-12-29T10:20:30+00:00",
+      payment_confirmation:{payment_amount:{amount:"490.000000000000000000",currency:"ACP"},reference:"private-ref"},
+      llm_usage:{provider:"anthropic",model:"claude-test",status:"succeeded",fallback_used:false,event_id:"private-event"}}}};
   await page.route("**/v1/**", route => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
@@ -1161,7 +1164,7 @@ for (const refund of [false, true]) test("business report confirms one reservati
       executions++;
       run.status=refund?"failed":"completed";
       run.receipt.proof.payment_intent_status=refund?"refunded":"captured";
-      return ok({item:{...run,result:refund?{}:{deliverable:{findings:"Mobile button missing"}}}});
+      return ok({item:{...run,result_hash:"b".repeat(64),result:refund?{status:"failed"}:{deliverable:{findings:"Mobile button missing"}}}});
     }
     return ok([]);
   });
@@ -1175,7 +1178,50 @@ for (const refund of [false, true]) test("business report confirms one reservati
   await page.getByLabel(/I approve AI/).check();
   await pay.click();
   await expect(page.getByText(refund?"Reservation refunded":"Mobile button missing")).toBeVisible();
+  const receipt = page.getByRole("region", {name:"Order receipt"});
+  await expect(receipt.getByText(refund?"Refunded ACP":"Captured from reservation",{exact:true})).toBeVisible();
+  await expect(receipt.getByText("490.000000000000000000 ACP",{exact:true})).toBeVisible();
+  await expect(receipt.getByText("claude-test",{exact:true})).toBeVisible();
+  await expect(receipt.getByText("Model returned a response",{exact:true})).toBeVisible();
+  await expect(receipt.getByText("a".repeat(64),{exact:true})).toBeVisible();
+  if (refund) {
+    await expect(receipt.getByText("No completed report was delivered.",{exact:false})).toBeVisible();
+    await expect(receipt.getByText("b".repeat(64),{exact:true})).toHaveCount(0);
+  } else {
+    await expect(receipt.getByText("b".repeat(64),{exact:true})).toBeVisible();
+  }
+  await expect(receipt.getByText("private-ref",{exact:false})).toHaveCount(0);
+  await expect(receipt.getByText("private-event",{exact:false})).toHaveCount(0);
+  await expect(receipt.getByRole("link",{name:"Open private run details"})).toHaveAttribute("href","/ai/runs/"+run.id);
   expect([reservations,executions]).toEqual([1,1]);
+});
+
+test("restored business report receipt never infers capture and excludes a mismatched account", async ({page}) => {
+  const id = "b21354ec-667f-418c-92b8-d2b627cbc446";
+  let owner = "buyer";
+  const writes:string[] = [];
+  await page.route("**/v1/**", route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if(req.method() !== "GET") writes.push(path);
+    if(path.endsWith("/users/me")) return route.fulfill({json:{id:"buyer",email:"buyer@example.test"}});
+    if(path.endsWith("/workflow-store/runs/"+id)) return route.fulfill({json:{
+      id, owner_user_id:owner, workflow_slug:"agency-cart-review",status:"completed",
+      inputs:{evidence:"Synthetic example"},price:{amount:"490.00",currency:"ACP"},
+      receipt:{proof:{require_model_result:true,pricing_basis:{amount:"4.90",currency:"EUR"}}},
+      result:{deliverable:{findings:"Synthetic completed report"}}
+    }});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/ai/reports?run="+id);
+  await page.getByRole("button",{name:"Load status"}).click();
+  const receipt=page.getByRole("region",{name:"Order receipt"});
+  await expect(receipt.getByText("Not recorded",{exact:true})).toHaveCount(9);
+  await expect(receipt.getByText("Captured from reservation",{exact:true})).toHaveCount(0);
+  owner="other";
+  await page.getByRole("button",{name:"Load status"}).click();
+  await expect(page.getByText("This receipt is not available for the current account.")).toBeVisible();
+  await expect(receipt).toHaveCount(0);
+  expect(writes).toEqual([]);
 });
 
 test("guest can inspect both fictional business reports without creating an order", async ({ page }) => {
