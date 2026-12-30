@@ -2,7 +2,7 @@ export type Currency = "EUR" | "ACP";
 export type Observation = { seconds: string; cost: string; currency: Currency };
 export const emptyObservation = (): Observation => ({seconds:"",cost:"",currency:"EUR"});
 
-type Parsed = { status:"empty" | "invalid" } | { status:"valid"; units:bigint };
+export type Parsed = { status:"empty" | "invalid" } | { status:"valid"; units:bigint };
 
 // No floating-point arithmetic, exponent notation, thousands separators or
 // implicit zeros. Accept a decimal point or comma, not both.
@@ -17,11 +17,16 @@ export function parseObservation(raw:string, kind:"time"|"cost"):Parsed {
   return {status:"valid",units};
 }
 
-function formatDelta(units:bigint, scale:number):string {
-  const sign=units<0n?"−":units>0n?"+":"";
+export function observationDecimal(units:bigint, scale:number):string {
+  const sign=units<0n?"-":"";
   const digits=(units<0n?-units:units).toString().padStart(scale+1,"0");
   const fraction=digits.slice(-scale).replace(/0+$/,"");
   return sign+digits.slice(0,-scale)+(fraction?"."+fraction:"");
+}
+
+function formatDelta(units:bigint, scale:number):string {
+  const amount=observationDecimal(units,scale);
+  return units<0n?"−"+amount.slice(1):units>0n?"+"+amount:amount;
 }
 
 export function compareObservations(before:Observation,after:Observation) {
