@@ -1442,3 +1442,86 @@ test("guest report history does not fetch report records", async ({page}) => {
   await expect(page.getByRole("button",{name:"Load report history"})).toHaveCount(0);
   expect(requests).toEqual([]);
 });
+
+test("business report assessment is explicit and bound to the reviewed owned version", async ({page}) => {
+  const id = "b21354ec-667f-418c-92b8-d2b627cbc446";
+  const firstHash = "a".repeat(64), secondHash = "b".repeat(64);
+  let hash = firstHash, owner = "buyer", status = "completed", reads = 0;
+  let saved: Record<string,unknown> | null = null;
+  const writes: {path:string; body:unknown}[] = [];
+  await page.route("**/v1/**", route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if(path.endsWith("/users/me")) return route.fulfill({json:{id:"buyer", email:"buyer@example.test"}});
+    if(req.method() !== "GET") {
+      const body = req.postDataJSON();
+      writes.push({path,body});
+      if(!path.endsWith("/assessment")) return route.fulfill({status:400,json:{detail:"Unexpected write"}});
+      saved = {id:"assessment-fixture",workflow_run_id:id,created_at:"2026-12-30T01:00:00Z",...body};
+      return route.fulfill({status:201,json:saved});
+    }
+    if(path.endsWith("/assessment")) {
+      reads++;
+      return route.fulfill({json:{result_hash:hash,assessment:saved?.result_hash===hash?saved:null,has_stale_assessment:!!saved && saved.result_hash!==hash}});
+    }
+    if(path.endsWith("/workflow-store/runs/"+id)) return route.fulfill({json:{
+      id,owner_user_id:owner,workflow_slug:"agency-cart-review",status,result_hash:hash,
+      inputs:{evidence:"Synthetic example"},price:{amount:"490",currency:"ACP"},
+      receipt:{proof:{require_model_result:true,pricing_basis:{amount:"4.90",currency:"EUR"}}},
+      result:{status:"completed",workflow_slug:"agency-cart-review",deliverable:{findings:"Synthetic checkout findings",risks:"Synthetic checkout risks",retest:"Synthetic retest steps"}}
+    }});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/ai/reports?run="+id);
+  const load=page.getByRole("button",{name:"Load status"});
+  await load.click();
+  const open=page.getByRole("button",{name:"Open report assessment"});
+  await expect(open).toBeVisible();
+  expect(reads).toBe(0);
+  await open.click();
+  const form=page.getByRole("region",{name:"Assess this result"});
+  const decision=form.getByLabel("Your decision");
+  const submit=form.getByRole("button",{name:"Save assessment"});
+  await expect(decision).toHaveValue("");
+  await expect(submit).toBeDisabled();
+  await expect(form.getByLabel("Labor unit (USD, EUR, ACP…)")).toHaveValue("EUR");
+  await decision.selectOption("revision_requested");
+  await form.getByLabel("Minutes without ANCAP (optional)").fill("25");
+  await form.getByLabel("Minutes with ANCAP, including review (optional)").fill("40");
+  await form.getByLabel("Hourly labor cost (optional)").fill("30");
+  await form.getByLabel("Private note (optional)").fill("Synthetic buyer feedback");
+  expect(writes).toEqual([]);
+  await submit.click();
+  await expect(form).toContainText("Saved assessment: Needs revision");
+  expect(writes).toHaveLength(1);
+  expect(writes[0].path).toMatch(new RegExp("/workflow-store/runs/"+id+"/assessment$"));
+  expect(writes[0].body).toEqual({
+    result_hash:firstHash,verdict:"revision_requested",baseline_minutes:"25",assisted_minutes:"40",
+    hourly_rate:"30",hourly_currency:"EUR",note:"Synthetic buyer feedback"
+  });
+  await expect(submit).toHaveCount(0);
+  await page.emulateMedia({media:"print"});
+  await expect(form).toBeHidden();
+  await expect(page.getByText("Synthetic checkout findings")).toBeVisible();
+  await page.emulateMedia({media:"screen"});
+  hash=secondHash;
+  await load.click();
+  await expect(open).toBeVisible();
+  await expect(form).toHaveCount(0);
+  expect(reads).toBe(1);
+  await open.click();
+  await expect(decision).toHaveValue("");
+  await expect(form.getByLabel("Minutes without ANCAP (optional)")).toHaveValue("");
+  await expect(form.getByLabel("Private note (optional)")).toHaveValue("");
+  await expect(submit).toBeDisabled();
+  await expect(form).toContainText("The result changed.");
+  owner="other";
+  await load.click();
+  await expect(form).toHaveCount(0);
+  await expect(open).toHaveCount(0);
+  await expect(page.getByText("This receipt is not available for the current account.")).toBeVisible();
+  owner="buyer"; status="failed";
+  await load.click();
+  await expect(page.getByText("No completed report was delivered.",{exact:false})).toBeVisible();
+  await expect(open).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+});

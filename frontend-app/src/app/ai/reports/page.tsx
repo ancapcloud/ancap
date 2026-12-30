@@ -8,6 +8,7 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { ApiError, apiFetch } from "@/lib/api";
 import { ReportExample } from "./ReportExample";
 import { ReportReceipt } from "./ReportReceipt";
+import { ReportAssessment } from "./ReportAssessment";
 
 const base = "/workflow-store/runs";
 const roles = {
@@ -154,6 +155,7 @@ function Reports({ ru, member, ownerId, loading }: {ru:boolean; member:boolean; 
               {Object.entries(run.result?.deliverable ?? {}).filter(([,v])=>typeof v==="string").map(([k,v])=><article key={k}><h2 className="font-semibold capitalize text-emerald-400">{k}</h2><p className="whitespace-pre-wrap break-words">{v}</p></article>)}
               <p>{t("Проверьте выводы модели по первоисточникам.","Check the model’s conclusions against the sources.")}</p>
               <button className={secondary} onClick={()=>window.print()}>{t("Печать / PDF","Print / PDF")}</button>
+              <ReportAssessment run={run} ownerId={ownerId} ru={ru}/>
             </>}
           </>}
       </>}
