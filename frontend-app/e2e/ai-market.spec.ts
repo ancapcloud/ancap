@@ -1413,11 +1413,11 @@ test("business report history requires explicit load and opens existing order wi
   await expect(open).toHaveAttribute("href","/ai/reports?run="+id);
   mode="foreign";
   await load.click();
-  await expect(page.getByRole("alert")).toContainText("History unavailable");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("History unavailable");
   await expect(open).toHaveCount(0);
   mode="error";
   await load.click();
-  await expect(page.getByRole("alert")).toContainText("History unavailable");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("History unavailable");
   await expect(open).toHaveCount(0);
   mode="found";
   await load.click();
