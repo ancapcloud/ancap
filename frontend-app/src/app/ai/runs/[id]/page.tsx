@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ListingForm } from "@/components/workflow/RobinhoodListing";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -10,6 +10,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { useLanguage } from "@/components/LanguageProvider";
 import { payments, workflowStore } from "@/lib/api";
 import { useRunEvents } from "@/lib/useRunEvents";
+import { checkOwnedRun, checkRunArtifacts, checkRunRefund, responseMismatch, validRunId } from "./runIdentity";
 
 type WorkflowRunStatus = "quoted" | "paid" | "queued" | "running" | "completed" | "failed" | "cancelled";
 
@@ -142,7 +143,17 @@ const NEXT_ACTIONS: Record<WorkflowRunStatus, WorkflowRunStatus[]> = {
 export default function WorkflowRunDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const { isAuthenticated, isLoading } = useAuth();
+  const { user, isAuthenticated, isLoading } = useAuth();
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) router.push("/login");
+  }, [isAuthenticated, isLoading, router]);
+  if (isLoading || !isAuthenticated || !user?.id || !params?.id) return null;
+  const runId = params.id.toLowerCase();
+  return <OwnedRunDetail key={JSON.stringify([user.id,runId])} ownerId={user.id} runId={runId}/>;
+}
+
+function OwnedRunDetail({ ownerId, runId }: { ownerId:string; runId:string }) {
+  const router = useRouter();
   const { t } = useLanguage();
   const [run, setRun] = useState<WorkflowRun | null>(null);
   const [receiptTrail, setReceiptTrail] = useState<WorkflowRunReceiptTrail | null>(null);
@@ -163,200 +174,158 @@ export default function WorkflowRunDetailPage() {
   const [refundLoading, setRefundLoading] = useState(false);
   const [refundRequest, setRefundRequest] = useState<RefundRequest | null>(null);
 
-  useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
-      router.push("/login");
-    }
-  }, [isAuthenticated, isLoading, router]);
+  const active = useRef(false);
+  const sequence = useRef(0);
+  const pending = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; pending.current = null; sequence.current++; };
+  }, []);
+  const begin = useCallback(() => {
+    if (!active.current || pending.current !== null) return null;
+    const token = ++sequence.current;
+    pending.current = token;
+    return token;
+  }, []);
+  const current = useCallback((token:number) => active.current && pending.current === token, []);
+  const finish = useCallback((token:number) => {
+    if (current(token)) pending.current = null;
+  }, [current]);
+  const clearSnapshot = useCallback(() => {
+    setRun(null); setReceiptTrail(null); setProofBundle(null); setRefundRequest(null);
+    setProofBundleActionMessage("");
+  }, []);
 
   const loadRun = useCallback(async () => {
-    if (!params?.id) return;
+    const token = begin();
+    if (token === null) return;
     try {
       setLoading(true);
       setError("");
+      if (!validRunId(runId)) throw Error(responseMismatch);
       const [data, trail, bundle] = await Promise.all([
-        workflowStore.getRun(params.id),
-        workflowStore.getReceiptTrail(params.id),
-        workflowStore.getProofBundle(params.id),
+        workflowStore.getRun(runId),
+        workflowStore.getReceiptTrail(runId),
+        workflowStore.getProofBundle(runId),
       ]);
-      setRun(data);
-      setReceiptTrail(trail);
-      setProofBundle(bundle);
-
-      const paymentIntentId = typeof data?.receipt?.proof?.payment_intent_id === "string" ? data.receipt.proof.payment_intent_id : "";
+      if (!current(token)) return;
+      checkOwnedRun(data,ownerId,runId);
+      checkRunArtifacts(trail,bundle,ownerId,runId);
+      const paymentIntentId = typeof data.receipt.proof.payment_intent_id === "string" ? data.receipt.proof.payment_intent_id : "";
+      let refund: RefundRequest | null = null;
       if (paymentIntentId) {
-        try {
-          const refundResponse = await payments.listMyRefundRequests(undefined, paymentIntentId) as { items?: RefundRequest[] };
-          const items = Array.isArray(refundResponse.items) ? refundResponse.items : [];
-          setRefundRequest(items[0] || null);
-        } catch {
-          setRefundRequest(null);
-        }
-      } else {
-        setRefundRequest(null);
+        const response = await payments.listMyRefundRequests(undefined,paymentIntentId) as { items?: RefundRequest[] };
+        if (!current(token)) return;
+        if (!Array.isArray(response?.items)) throw Error(responseMismatch);
+        for (const item of response.items) checkRunRefund(item,ownerId,paymentIntentId);
+        refund = response.items[0] || null;
       }
+      if (!current(token)) return;
+      setRun(data); setReceiptTrail(trail); setProofBundle(bundle); setRefundRequest(refund);
     } catch (e: any) {
-      setError(e?.message || String(e));
+      if (current(token)) { clearSnapshot(); setError(e?.message || String(e)); }
     } finally {
-      setLoading(false);
+      if (current(token)) { setLoading(false); finish(token); }
     }
-  }, [params?.id]);
+  }, [runId,ownerId,begin,current,finish,clearSnapshot]);
 
-  useEffect(() => {
-    if (!isAuthenticated || !params?.id) return;
-    void loadRun();
-  }, [isAuthenticated, params?.id, loadRun]);
+  useEffect(() => { void loadRun(); }, [loadRun]);
+  useEffect(() => { setRefundReason(""); }, [run?.id]);
 
-  useEffect(() => {
-    setRefundReason("");
-  }, [run?.id]);
-
-  async function refreshProofArtifacts(runId: string) {
-    const [trail, bundle] = await Promise.all([
-      workflowStore.getReceiptTrail(runId),
-      workflowStore.getProofBundle(runId),
+  // A mutation response must not change the destination of the follow-up
+  // reads. Bind the run and its proof artifacts before committing any of them.
+  async function applyMutation(value: any, token: number) {
+    if (!current(token)) return;
+    checkOwnedRun(value,ownerId,runId);
+    if (value.workflow_slug !== run?.workflow_slug) throw Error(responseMismatch);
+    const [trail,bundle] = await Promise.all([
+      workflowStore.getReceiptTrail(runId), workflowStore.getProofBundle(runId),
     ]);
-    setReceiptTrail(trail);
-    setProofBundle(bundle);
+    if (!current(token)) return;
+    checkRunArtifacts(trail,bundle,ownerId,runId);
+    if (value.receipt.proof.payment_intent_id !== run?.receipt.proof.payment_intent_id) setRefundRequest(null);
+    setRun(value); setReceiptTrail(trail); setProofBundle(bundle);
   }
 
-  async function updateStatus(status: WorkflowRunStatus) {
+  async function mutate(setBusy: (busy: boolean) => void, operation: (token:number) => Promise<void>) {
     if (!run) return;
+    const token = begin();
+    if (token === null) return;
+    setBusy(true); setError("");
     try {
-      setActionLoading(status);
-      setError("");
-      const response = await workflowStore.updateRunStatus(run.id, status);
-      const nextRun = response.item || response;
-      setRun(nextRun);
-      await refreshProofArtifacts(nextRun.id);
+      // Supply the operation's token through the closure, not a mutable run.
+      await operation(token);
     } catch (e: any) {
-      setError(e?.message || String(e));
+      if (current(token)) { clearSnapshot(); setError(e?.message || String(e)); }
     } finally {
-      setActionLoading(null);
+      if (current(token)) { setBusy(false); finish(token); }
     }
+  }
+  async function updateStatus(status: WorkflowRunStatus) {
+    await mutate(busy=>setActionLoading(busy?status:null), async(token)=>{
+      const response=await workflowStore.updateRunStatus(runId,status);
+      await applyMutation(response?.item || response,token);
+    });
   }
 
   async function executeRun() {
-    if (!run) return;
-    try {
-      setExecuteLoading(true);
-      setError("");
-      const response = await workflowStore.executeRun(run.id);
-      const nextRun = response.item || response;
-      setRun(nextRun);
-      await refreshProofArtifacts(nextRun.id);
-    } catch (e: any) {
-      setError(e?.message || String(e));
-    } finally {
-      setExecuteLoading(false);
-    }
+    await mutate(setExecuteLoading,async(token)=>{
+      const response=await workflowStore.executeRun(runId);
+      await applyMutation(response?.item || response,token);
+    });
   }
 
   async function confirmPayment() {
     if (!run) return;
-    if (!paymentReference.trim()) {
-      setError(t("workflowRunDetail.paymentReferenceRequired"));
-      return;
-    }
-    try {
-      setPaymentLoading(true);
-      setError("");
-      const response = await workflowStore.confirmRunPayment(run.id, {
-        payment_reference: paymentReference.trim(),
-        payment_method: paymentMethod.trim() || "manual",
-        payment_amount: { amount: run.price.amount, currency: run.payment_currency },
-        note: paymentNote.trim() || undefined,
+    if (!paymentReference.trim()) { setError(t("workflowRunDetail.paymentReferenceRequired")); return; }
+    await mutate(setPaymentLoading,async(token)=>{
+      const response=await workflowStore.confirmRunPayment(runId,{
+        payment_reference:paymentReference.trim(),payment_method:paymentMethod.trim() || "manual",
+        payment_amount:{amount:run.price.amount,currency:run.payment_currency},note:paymentNote.trim() || undefined,
       });
-      const nextRun = response.item || response;
-      setRun(nextRun);
-      await refreshProofArtifacts(nextRun.id);
-    } catch (e: any) {
-      setError(e?.message || String(e));
-    } finally {
-      setPaymentLoading(false);
-    }
+      await applyMutation(response?.item || response,token);
+    });
   }
 
   async function reserveCredits() {
-    if (!run) return;
-    try {
-      setReserveCreditsLoading(true);
-      setError("");
-      const response = await workflowStore.createPaymentIntent(run.id, {
-        payment_method: "credits",
-        note: "Reserved from workflow credits.",
-      });
-      const nextRun = response.run || response.item?.run || response;
-      setRun(nextRun);
-      await refreshProofArtifacts(nextRun.id);
-    } catch (e: any) {
-      setError(e?.message || String(e));
-      await loadRun();
-    } finally {
-      setReserveCreditsLoading(false);
-    }
+    await mutate(setReserveCreditsLoading,async(token)=>{
+      const response=await workflowStore.createPaymentIntent(runId,{payment_method:"credits",note:"Reserved from workflow credits."});
+      await applyMutation(response?.run || response?.item?.run || response,token);
+    });
   }
 
   async function retrySettlement() {
-    if (!run) return;
-    try {
-      setRetrySettlementLoading(true);
-      setError("");
-      const response = await workflowStore.retrySettlement(run.id);
-      const nextRun = response.item || response;
-      setRun(nextRun);
-      await refreshProofArtifacts(nextRun.id);
-    } catch (e: any) {
-      setError(e?.message || String(e));
-      await loadRun();
-    } finally {
-      setRetrySettlementLoading(false);
-    }
+    await mutate(setRetrySettlementLoading,async(token)=>{
+      const response=await workflowStore.retrySettlement(runId);
+      await applyMutation(response?.item || response,token);
+    });
   }
 
   async function repeatRun() {
-    if (!run) return;
-    try {
-      setRepeatLoading(true);
-      setError("");
-      const created = await workflowStore.repeatRun(run.id);
-      router.push(`/ai/runs/${created.id}`);
-    } catch (e: any) {
-      setError(e?.message || String(e));
-    } finally {
-      setRepeatLoading(false);
-    }
+    await mutate(setRepeatLoading,async(token)=>{
+      const created=await workflowStore.repeatRun(runId);
+      if (!current(token)) return;
+      const newId=checkOwnedRun(created,ownerId);
+      if (newId===runId || created.workflow_slug!==run?.workflow_slug || created.status!=="quoted") throw Error(responseMismatch);
+      router.push(`/ai/runs/${newId}`);
+    });
   }
 
   async function submitRefundRequest() {
     if (!run) return;
     const paymentIntentId = typeof run.receipt?.proof?.payment_intent_id === "string" ? run.receipt.proof.payment_intent_id : "";
-    if (!paymentIntentId) {
-      setError(t("workflowRunDetail.refundUnavailable"));
-      return;
-    }
-    if (refundReason.trim().length < 3) {
-      setError(t("workflowRunDetail.refundReasonMin"));
-      return;
-    }
-    try {
-      setRefundLoading(true);
-      setError("");
-      const created = await payments.createRefundRequest({
-        payment_intent_id: paymentIntentId,
-        reason: refundReason.trim(),
-      }) as RefundRequest;
-      setRefundRequest(created);
-      setRefundReason("");
-    } catch (e: any) {
-      setError(e?.message || String(e));
-    } finally {
-      setRefundLoading(false);
-    }
+    if (!paymentIntentId) { setError(t("workflowRunDetail.refundUnavailable")); return; }
+    if (refundReason.trim().length < 3) { setError(t("workflowRunDetail.refundReasonMin")); return; }
+    await mutate(setRefundLoading,async(token)=>{
+      const created=await payments.createRefundRequest({payment_intent_id:paymentIntentId,reason:refundReason.trim()}) as RefundRequest;
+      if (!current(token)) return;
+      checkRunRefund(created,ownerId,paymentIntentId);
+      setRefundRequest(created); setRefundReason("");
+    });
   }
 
   function editAndRepeatRun() {
-    if (!run) return;
+    if (!run || pending.current !== null || !active.current) return;
     const params = new URLSearchParams({
       fromRun: run.id,
       prefill: "1",
@@ -412,7 +381,7 @@ export default function WorkflowRunDetailPage() {
     if (runEvent.status !== run.status || runEvent.receipt_ready) {
       void loadRun();
     }
-  }, [loadRun, run, runEvent]);
+  }, [loadRun, run?.id, run?.status, runEvent]);
 
   useEffect(() => {
     if (!shouldPollRun) return;
@@ -423,7 +392,7 @@ export default function WorkflowRunDetailPage() {
   }, [shouldPollRun, loadRun]);
 
   async function copyProofBundle() {
-    if (!proofBundleText) return;
+    if (!proofBundleText || pending.current !== null || !active.current) return;
     try {
       await navigator.clipboard.writeText(proofBundleText);
       setProofBundleActionMessage(t("workflowRunDetail.proofBundleCopied"));
@@ -433,7 +402,7 @@ export default function WorkflowRunDetailPage() {
   }
 
   async function copyProofHash() {
-    if (!proofBundle?.proof_hash) return;
+    if (!proofBundle?.proof_hash || pending.current !== null || !active.current) return;
     try {
       await navigator.clipboard.writeText(proofBundle.proof_hash);
       setProofBundleActionMessage(t("workflowRunDetail.proofHashCopied"));
@@ -443,7 +412,7 @@ export default function WorkflowRunDetailPage() {
   }
 
   function downloadProofBundle() {
-    if (!proofBundleText || !proofBundle) return;
+    if (!proofBundleText || !proofBundle || pending.current !== null || !active.current) return;
     const blob = new Blob([proofBundleText], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -455,8 +424,6 @@ export default function WorkflowRunDetailPage() {
     URL.revokeObjectURL(url);
     setProofBundleActionMessage(t("workflowRunDetail.proofBundleDownloaded"));
   }
-
-  if (isLoading || !isAuthenticated) return null;
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
@@ -491,12 +458,12 @@ export default function WorkflowRunDetailPage() {
           </div>
         </div>
 
-        {error && <div className="mb-6 rounded-2xl border border-red-400/25 bg-red-500/10 p-4 text-sm text-red-200">{error}</div>}
+        {error && <div className="mb-6 rounded-2xl border border-red-400/25 bg-red-500/10 p-4 text-sm text-red-200">{error === responseMismatch ? t("workflowRunDetail.responseMismatch") : error}</div>}
 
         {loading ? (
           <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-6 text-white/55">{t("workflowRunDetail.loading")}</div>
         ) : !run ? (
-          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-6 text-white/55">{t("workflowRunDetail.notFound")}</div>
+          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-6 text-white/55">{t("workflowRunDetail.notFound")}<button className="ml-3 underline" type="button" onClick={()=>void loadRun()}>{t("workflowRunDetail.pollStatus")}</button></div>
         ) : (
           <div className="grid gap-6 lg:grid-cols-[1fr_0.9fr]">
             <section className="rounded-3xl border border-white/10 bg-white/[0.03] p-6">
