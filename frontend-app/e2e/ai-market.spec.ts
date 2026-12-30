@@ -384,6 +384,114 @@ test("private order notice links to acceptance", async ({ page }) => {
   await expect(page.getByRole("link", { name: /Open orders · quote/ })).toHaveAttribute("href", "/ai/models#orders");
 });
 
+test("private notice opens an older exact AI order without submitting or accepting it", async ({ page }) => {
+  const id = "b21354ec-667f-418c-92b8-d2b627cbc446";
+  const recent = "b21354ec-667f-418c-92b8-d2b627cbc447";
+  const order = { quote_id:id,status:"review",charge_acp:"1.00",model:"Archived model",
+    created_at:"2026-12-01T10:00:00Z",due_at:"2026-12-03T10:00:00Z",
+    receipt:null,mode:"sequential",answer:"The earlier order result",step_receipts:[] };
+  const writes:string[] = [], reads:string[] = [];
+  let reply: unknown = order, status = 200;
+  await page.route("**/v1/**", route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if(req.method() !== "GET") writes.push(path);
+    if(path.endsWith("/users/me")) return route.fulfill({json:{id:"buyer",email:"buyer@example.test"}});
+    if(path.endsWith("/notifications")) return route.fulfill({json:[{
+      id:"notice",type:"ai_order_review",payload:{quote_id:id,url:"https://example.test/untrusted"},
+      priority:"normal",is_read:false,created_at:"2026-12-01T10:00:00Z",
+    }]});
+    if(path.endsWith("/ai-models/orders")) {
+      reads.push(path);
+      return route.fulfill({json:Array.from({length:11}, (_,i) => ({
+        ...order,quote_id:recent.slice(0,-2)+String(i).padStart(2,"0"),answer:"Recent order"
+      }))});
+    }
+    if(path.endsWith("/ai-models/orders/"+id)) {
+      reads.push(path);
+      return route.fulfill({status,json:reply});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/notifications");
+  const link=page.getByRole("link",{name:"Open orders · "+id});
+  await expect(link).toHaveAttribute("href","/ai/orders/"+id);
+  await link.click();
+  await expect(page.getByRole("heading",{name:"AI order",exact:true})).toBeVisible();
+  await expect(page.getByText("The earlier order result",{exact:true})).toBeVisible();
+  await expect(page.getByText("Order amount: 1.00 ACP",{exact:true})).toBeVisible();
+  await expect(page.getByText("Archived model · Awaiting review",{exact:true})).toBeVisible();
+  await expect(page.locator("meta[name=robots]")).toHaveAttribute("content",/noindex/);
+  await expect(page.getByRole("button",{name:/Accept and pay|Dispute|Reserve/})).toHaveCount(0);
+  expect(reads).toHaveLength(1);
+  expect(reads[0]).toMatch(new RegExp("/v1/ai-models/orders/"+id+"$"));
+  // Reject a successful HTTP response referring to another order, and clear the old answer.
+  reply = {...order,quote_id:recent,answer:"Other order answer"};
+  await page.getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("This order is unavailable");
+  await expect(page.getByText("The earlier order result",{exact:true})).toHaveCount(0);
+  await expect(page.getByText("Other order answer",{exact:true})).toHaveCount(0);
+  // An ownership denial has exactly the same unavailable state.
+  status = 404; reply = {detail:"Order not found"};
+  await page.getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("This order is unavailable");
+  status = 200; reply = order;
+  await page.getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect(page.getByText("The earlier order result",{exact:true})).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("private AI order discards a late result on sign-out", async ({page}) => {
+  const id = "b21354ec-667f-418c-92b8-d2b627cbc446";
+  const order = {quote_id:id,status:"paid",charge_acp:"1.00",model:"Private model",
+    created_at:"2026-12-01T10:00:00Z",due_at:null,receipt:null,mode:"sequential",
+    answer:"Private initial answer",step_receipts:[]};
+  let count=0, release:()=>void=()=>{};
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  let signedIn=true;
+  const writes:string[]=[];
+  await page.route("**/v1/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path.endsWith("/auth/logout")) {signedIn=false; return route.fulfill({json:{}});}
+    if(req.method()!=="GET") writes.push(path);
+    if(path.endsWith("/users/me")) return route.fulfill(signedIn
+      ? {json:{id:"buyer",email:"buyer@example.test"}}
+      : {status:401,json:{}});
+    if(path.endsWith("/ai-models/orders/"+id)){
+      if(++count===1) return route.fulfill({json:order});
+      await gate;
+      await route.fulfill({json:{...order,answer:"Late private answer"}}).catch(()=>{});
+      return;
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/ai/orders/"+id);
+  await expect(page.getByText("Private initial answer",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Refresh",exact:true}).click();
+  await expect.poll(()=>count).toBe(2);
+  await page.getByRole("button",{name:"Logout",exact:true}).click();
+  await expect(page.getByRole("link",{name:"Sign in to view this order"})).toBeVisible();
+  release();
+  await expect(page.getByText("Private initial answer",{exact:true})).toHaveCount(0);
+  await expect(page.getByText("Late private answer",{exact:true})).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
+test("private AI order links require sign-in and reject invalid identifiers", async ({page}) => {
+  const id = "b21354ec-667f-418c-92b8-d2b627cbc446";
+  const reads:string[]=[];
+  await page.route("**/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith("/users/me")) return route.fulfill({status:401,json:{}});
+    if(path.includes("/ai-models/orders")) reads.push(path);
+    return route.fulfill({json:[]});
+  });
+  await page.goto("/ai/orders/"+id);
+  await expect(page.getByRole("link",{name:"Sign in to view this order"})).toHaveAttribute("href","/login?next="+encodeURIComponent("/ai/orders/"+id));
+  await page.goto("/ai/orders/invalid");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("Invalid order link.");
+  expect(reads).toEqual([]);
+});
+
 test("Russian catalog can recover from a temporary API failure", async ({page}) => {
   await page.route("**/v1/**", route => {
     const url = new URL(route.request().url());

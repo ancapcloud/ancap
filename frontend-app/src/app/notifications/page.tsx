@@ -8,6 +8,7 @@ import { growthNotifications } from "@/lib/api";
 import Link from "next/link";
 import { useLanguage } from "@/components/LanguageProvider";
 import { paid } from "../ai/models/paid";
+import { orderLink } from "../ai/models/orderLink";
 
 type Notification = {
   id: string;
@@ -20,6 +21,19 @@ type Notification = {
 };
 
 export default function NotificationsPage() {
+  const { user, isAuthenticated, isLoading } = useAuth();
+  const router = useRouter();
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) router.push("/login");
+  }, [isAuthenticated, isLoading, router]);
+  // Old notifications must not survive a change of signed-in account.
+  return <div className="page">
+    <Navigation />
+    {!isLoading && isAuthenticated && user?.id && <PrivateNotifications key={user.id}/>}
+  </div>;
+}
+
+function PrivateNotifications() {
   const { lang } = useLanguage();
   const t = paid[lang];
   const orderLabels: Record<string, string> = {
@@ -28,14 +42,8 @@ export default function NotificationsPage() {
     ai_order_disputed: t.disputed,
     ai_order_refunded: t.refunded,
   };
-  const { isAuthenticated, isLoading } = useAuth();
-  const router = useRouter();
   const [items, setItems] = useState<Notification[]>([]);
   const [error, setError] = useState<string>("");
-
-  useEffect(() => {
-    if (!isLoading && !isAuthenticated) router.push("/login");
-  }, [isAuthenticated, isLoading, router]);
 
   async function refresh() {
     try {
@@ -48,10 +56,9 @@ export default function NotificationsPage() {
   }
 
   useEffect(() => {
-    if (!isAuthenticated) return;
     refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated]);
+  }, []);
 
   async function markRead(id: string) {
     try {
@@ -63,9 +70,7 @@ export default function NotificationsPage() {
   }
 
   return (
-    <div className="page">
-      <Navigation />
-      <main className="container" style={{ paddingTop: 24, paddingBottom: 24 }}>
+    <main className="container" style={{ paddingTop: 24, paddingBottom: 24 }}>
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
             <h1 style={{ marginTop: 0 }}>Notifications</h1>
@@ -82,7 +87,7 @@ export default function NotificationsPage() {
                   </div>
                 </div>
                 {Object.hasOwn(orderLabels, n.type) ? <div className="my-2 break-all">
-                  <Link className="underline" href="/ai/models#orders">{t.open} · {String(n.payload?.quote_id ?? "")}</Link>
+                  <Link className="underline" href={orderLink(n.payload?.quote_id)} prefetch={false}>{t.open} · {String(n.payload?.quote_id ?? "")}</Link>
                 </div> : <pre style={{ marginTop: 8, fontSize: 12, overflowX: "auto" }}>
                   {JSON.stringify(n.payload || {}, null, 2)}
                 </pre>}
@@ -96,8 +101,7 @@ export default function NotificationsPage() {
             {items.length === 0 && !error && <div style={{ color: "var(--text-muted)" }}>No notifications.</div>}
           </div>
         </div>
-      </main>
-    </div>
+    </main>
   );
 }
 
