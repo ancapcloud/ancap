@@ -623,8 +623,18 @@ async def claim_ancap_chat(
 
     if not compute_reassembly.coordinator_available():
         return {"wait": "coordinator offline"}
-    if not await health_reserve.may_take_optional(session, node):
-        return {"wait": "capacity reserved or node offline"}
+    # This dedicated desktop may serve a visitor while the fleet is thin.
+    # Require membership in the fresh, consented, idle and benchmarked set.
+    state = await health_reserve.refresh(session)
+    if home_chat_pc.NODE not in state["online_ids"]:
+        return {"wait": "node offline"}
+    if state["status"] == "thin":
+        if home_chat_pc.NODE not in state["reserved_ids"]:
+            return {"wait": "not ready"}
+    elif state["status"] != "sufficient" or home_chat_pc.NODE not in state["remainder_ids"]:
+        return {"wait": "capacity reserved"}
+    if await home_chat_pc.system_work_waiting(session):
+        return {"wait": "system work queued"}
 
     # A separate worker cannot preempt an in-flight local inference. Leave it
     # untouched and let the visitor use the fallback if this host stays busy.
