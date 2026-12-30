@@ -884,7 +884,11 @@ for(const unavailable of [false,true]) test("optimizer rechecks current capacity
     await page.getByLabel("Step "+n).selectOption("original");
     await page.getByLabel("Instruction "+n).fill("Do not change instruction "+n);
   }
-  await page.getByLabel("Backup",{exact:false}).first().selectOption("backup");
+  const backupField=page.getByRole("combobox",{name:"Backup 1",exact:true});
+  await backupField.selectOption("backup");
+  await expect(backupField).toHaveValue("backup");
+  await expect(page.getByLabel("Step 1")).toHaveValue("original");
+  await expect(page.getByLabel("Step 2")).toHaveValue("original");
   await page.getByLabel("Selection priority").selectOption("price");
   const compare=page.getByRole("button",{name:"Compare same-model offers",exact:true});
   await compare.click();
@@ -894,7 +898,7 @@ for(const unavailable of [false,true]) test("optimizer rechecks current capacity
   expect(comparisons).toBe(2);
   await expect(page.getByLabel("Step 1")).toHaveValue("original");
   await expect(page.getByLabel("Step 2")).toHaveValue("original");
-  await expect(page.getByLabel("Backup",{exact:false}).first()).toHaveValue("backup");
+  await expect(backupField).toHaveValue("backup");
   await expect(page.getByLabel("Instruction 1")).toHaveValue("Do not change instruction 1");
   await expect(page.getByLabel("Instruction 2")).toHaveValue("Do not change instruction 2");
   await expect(page.getByRole("button",{name:"Apply and clear backups",exact:true})).toHaveCount(0);
@@ -905,7 +909,7 @@ for(const unavailable of [false,true]) test("optimizer rechecks current capacity
   await page.getByRole("button",{name:"Apply and clear backups",exact:true}).click();
   await expect(page.getByLabel("Step 1")).toHaveValue("reduced");
   await expect(page.getByLabel("Step 2")).toHaveValue("reduced");
-  await expect(page.getByLabel("Backup",{exact:false}).first()).toHaveValue("");
+  await expect(backupField).toHaveValue("");
   await expect(page.getByLabel("Instruction 1")).toHaveValue("Do not change instruction 1");
   expect(comparisons).toBe(4);
   expect(purchaseRequests).toEqual([]);

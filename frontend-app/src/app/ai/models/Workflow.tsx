@@ -389,7 +389,7 @@ export function Workflow({ ownerId, offers: initial, done, preset, comparisonIds
             </select>
           </label>
           <label>{t.backup}
-            <select className={field} value={s.fallback_id} onChange={e => patch({fallback_id:e.target.value})}>
+            <select className={field} aria-label={t.backup+" "+(i+1)} value={s.fallback_id} onChange={e => patch({fallback_id:e.target.value})}>
               <option value="">{t.none}</option>
               {offers.filter(o => o.id !== s.offer_id && o.model === primary?.model && o.price_eur === primary.price_eur).map(option)}
             </select>
