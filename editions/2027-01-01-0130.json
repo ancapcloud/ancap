@@ -1,0 +1,11 @@
+[
+  {
+    "topic": "ai",
+    "title": "OpenAI disables Codex feature that sent code changes even with analytics off",
+    "summary": "Codex lead Tibo Sottiaux said a bug introduced in June caused the app to send local code changes to OpenAI even when users disabled analytics. He said OpenAI did not use the data and now discards incoming reports.",
+    "published": "2026-12-31T23:30:02+00:00",
+    "sources": [
+      "https://cryptoslate.com/openais-codex-sent-private-code-changes-to-its-servers-despite-users-disabling-analytics/"
+    ]
+  }
+]
