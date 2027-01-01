@@ -1,0 +1,13 @@
+[
+  {
+    "topic": "ai",
+    "title": "New York’s 72-hour reporting rule takes effect for frontier AI developers",
+    "summary": "New York’s RAISE Act took effect on January 1. Frontier AI developers operating in the state must notify regulators within 72 hours of determining that a critical safety incident occurred. Larger developers must also submit quarterly assessments of catastrophic risks.",
+    "published": "2027-01-01T11:10:24Z",
+    "sources": [
+      "https://www.reuters.com/legal/litigation/new-yorks-ai-safety-law-takes-effect-requiring-developers-report-critical-2027-01-01/",
+      "https://www.governor.ny.gov/news/governor-hochul-signs-nation-leading-legislation-require-ai-frameworks-ai-frontier-models",
+      "https://www.ft.com/content/470ddea8-5ff0-41c5-9807-4b1a2f30723d"
+    ]
+  }
+]
