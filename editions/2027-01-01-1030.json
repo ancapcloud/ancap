@@ -1,0 +1,11 @@
+[
+  {
+    "topic": "ai",
+    "title": "Apodex releases a 200-billion-parameter AI model for scientific research",
+    "summary": "Apodex said it made Flash 1.0 available through its API for tasks such as reviewing scientific papers, testing hypotheses and debugging research code. The company said the model uses about 7 billion of its 200 billion parameters to generate each token.",
+    "published": "2027-01-01T03:01:00-05:00",
+    "sources": [
+      "https://www.prnewswire.com/news-releases/introducing-apodex-flash-1-0--the-first-foundation-model-of-2027--born-in-silicon-valley-and-built-for-scientific-discovery-302977212.html"
+    ]
+  }
+]
